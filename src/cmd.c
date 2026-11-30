@@ -178,7 +178,7 @@ char *midcmd_fmt_to_str(const char *fmt, ...)
 
     int len = vsnprintf(str, 0, fmt, args);
     str = mid_malloc((len + 1) * sizeof(*str));
-    vsprintf(str, fmt, argscpy);
+    vsnprintf(str, len + 1, fmt, argscpy);
 
     va_end(argscpy);
     va_end(args);

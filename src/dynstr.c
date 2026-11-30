@@ -66,7 +66,7 @@ void midstr_append_printf(struct mid_Dynstr *self, const char *fmt, ...)
 
     int new_len = vsnprintf(new_str, 0, fmt, args);
     new_str = mid_malloc((new_len + 1) * sizeof(*new_str));
-    vsprintf(new_str, fmt, argscpy);
+    vsnprintf(new_str, new_len + 1, fmt, argscpy);
 
     midstr_append(self, new_str);
 

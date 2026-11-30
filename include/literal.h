@@ -10,7 +10,11 @@
 #include "parser/expr_type.h"
 #include "sema/class_lit.h"
 #include "types.h"
+#ifdef __APPLE__
+#include "custom_uchar.h"
+#else
 #include <uchar.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {

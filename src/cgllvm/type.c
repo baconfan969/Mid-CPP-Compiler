@@ -12,8 +12,8 @@
 #include "sema/scope.h"
 #include "sema/type.h"
 #include "types.h"
-#include <llvm-c-20/llvm-c/Core.h>
-#include <llvm-c-20/llvm-c/Types.h>
+#include <llvm-c/Core.h>
+#include <llvm-c/Types.h>
 #include <string.h>
 
 static bool is_ptr(const struct midpar_Type *type, bool ref_is_ptr)

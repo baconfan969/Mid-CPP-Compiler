@@ -206,7 +206,7 @@ struct midflt_IEEE midflt_ieee_init(double val, enum midflt_IEEEKind kind,
     } else if (isinf(val)) {
         ret.val_cat = MIDFLT_IEEE_VAL_INF;
         return ret;
-    } else if (iszero(val)) {
+    } else if (val == 0.f) {
         ret.val_cat = MIDFLT_IEEE_VAL_ZERO;
         return ret;
     }

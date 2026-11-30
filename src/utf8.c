@@ -5,7 +5,11 @@
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef __APPLE__
+#include "custom_uchar.h"
+#else
 #include <uchar.h>
+#endif
 
 struct UnicodeChar {
     unsigned z : 4;
@@ -126,7 +130,12 @@ void midutf8_fprint_char(FILE *out, uint32_t c)
     mbstate_t ps;
     memset(&ps, 0, sizeof(ps));
 
+#ifdef __APPLE__
+    macos_c32rtomb(buf, c, &ps);
+#else
     c32rtomb(buf, c, &ps);
+#endif
+
     fprintf(out, "%s", buf);
 }
 
@@ -141,7 +150,11 @@ char *midutf8_char_to_str(uint32_t c)
     mbstate_t ps;
     memset(&ps, 0, sizeof(ps));
 
+#ifdef __APPLE__
+    macos_c32rtomb(ret, c, &ps);
+#else
     c32rtomb(ret, c, &ps);
+#endif
 
     return ret;
 }

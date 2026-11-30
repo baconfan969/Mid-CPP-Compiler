@@ -1,7 +1,7 @@
 #pragma once
 
 #include "generics/dynarray.h"
-#include <llvm-c-20/llvm-c/Types.h>
+#include <llvm-c/Types.h>
 
 #ifdef __cplusplus
 extern "C" {
