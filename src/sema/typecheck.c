@@ -1386,8 +1386,14 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
     else if (inst->init.expr)
         midsema_typecheck_expr(inst->init.expr, scope, diags);
 
-    if (inst->type.squals.is_constexpr)
+    if (inst->type.squals.is_constexpr) {
         typecheck_constexpr_var(inst, scope, diags);
+    } else if (inst->type.squals.is_static) {
+        // static variables can still be referenced by constexpr pointers and
+        // references, so they need to hold empty runtime values
+        inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
+        *inst->constexpr_val = midlit_create_rtval(&inst->type);
+    }
 }
 
 static struct mid_Diag

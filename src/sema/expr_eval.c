@@ -59,6 +59,10 @@ eval_subscr_ref(const struct midlit_TaggedValue *lhs,
     if (arr->kind == MIDLIT_VALUE_PTR) {
         struct midlit_TaggedValue elem_ptr = midlit_copy_value(arr);
         if (!midlit_inc_ptr(&elem_ptr.v.ptr, midint_to_sint(&idx->v.i))) {
+            /*
+            printf("failed to inc ptr. %d, inc amt = %" PRId64 "\n",
+                   arr->is_rtval, midint_to_sint(&idx->v.i));
+            */
             *failed = true;
             midlit_TaggedValue_deinit(&elem_ptr);
             return (struct midlit_TaggedValue){};

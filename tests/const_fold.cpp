@@ -59,4 +59,12 @@ void func()
     constexpr int func_call2 = const_func(2);
     constexpr int func_call3 = const_func(3);
     constexpr int func_call4 = const_func(4);
+
+    static int rt_val = 10;
+    constexpr int *ptr_to_rt = &rt_val;
+
+    /*
+    static int rt_val_arr[5];
+    constexpr int *ptr_to_rt_elem = &rt_val_arr[2];
+    */
 }

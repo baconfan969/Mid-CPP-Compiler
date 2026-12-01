@@ -31,6 +31,19 @@ midsema_copy_structlit(const struct midsema_StructLit *src)
     return dst;
 }
 
+struct midsema_StructLit midsema_alloc_structlit(struct midpar_Class *struct_)
+{
+    struct midpar_VarDeclInstPVec dfields = midsema_nonstatic_dfields(struct_);
+
+    struct midsema_StructLit ret = {};
+    ret.class_ = struct_;
+    ret.n_dfields = dfields.len;
+    ret.dfields = mid_malloc(ret.n_dfields * sizeof(*ret.dfields));
+
+    midgen_dyndeinit(&dfields);
+    return ret;
+}
+
 bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
                                            struct midsema_StructLit *out_val)
 {

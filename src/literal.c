@@ -7,8 +7,12 @@
 #include "lexer/token_type.h"
 #include "macros.h"
 #include "mid_alloc.h"
+#include "parser/ast.h"
 #include "parser/class.h"
 #include "parser/expr_type.h"
+#include "parser/type.h"
+#include "parser/var_decl.h"
+#include "sema/class.h"
 #include "sema/class_lit.h"
 #include "sema/ident.h"
 #include "sema/type.h"
@@ -19,6 +23,23 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <wchar.h>
+
+static bool ptr_uses_arr_info(const struct midlit_Ptr *self)
+{
+    return self->idx_used && !self->to_rtval;
+}
+
+static const struct midlit_ValueArrInfo *
+get_ptr_arr_info(const struct midlit_Ptr *self)
+{
+    if (ptr_uses_arr_info(self)) {
+        return &self->arr_info;
+    } else if (self->raw_val && self->raw_val->in_arr) {
+        return &self->raw_val->arr_info;
+    } else {
+        return nullptr;
+    }
+}
 
 void midlit_Array_deinit(struct midlit_Array *self)
 {
@@ -79,7 +100,8 @@ void midlit_Value_deinit(union midlit_Value *self, enum midlit_ValueKind kind)
 
 void midlit_TaggedValue_deinit(struct midlit_TaggedValue *self)
 {
-    midlit_Value_deinit(&self->v, self->kind);
+    if (!self->in_arr)
+        midlit_Value_deinit(&self->v, self->kind);
 }
 
 static bool str_type_signed(enum midlit_StringType type)
@@ -163,8 +185,10 @@ struct midlit_Ptr midlit_copy_ptr(const struct midlit_Ptr *src)
 
 struct midlit_Ptr midlit_null_ptr()
 {
-    return (struct midlit_Ptr){
-        .raw_val = nullptr, .idx_used = false, .past_end = false};
+    return (struct midlit_Ptr){.raw_val = nullptr,
+                               .idx_used = false,
+                               .past_end = false,
+                               .is_null = true};
 }
 
 struct midlit_TaggedValue
@@ -254,21 +278,25 @@ void midlit_String_deinit(struct midlit_String *self)
 
 struct midlit_TaggedValue *midlit_deref_ptr(const struct midlit_Ptr *self)
 {
+    if (midlit_ptr_is_null(self))
+        return nullptr;
+
     if (self->past_end)
         return nullptr;
 
     if (!self->idx_used)
         return self->raw_val;
     else
-        return &self->arr_info.elems[self->val_idx];
+        return &get_ptr_arr_info(self)->elems[self->val_idx];
 }
 
 enum midlit_ValueKind midlit_deref_ptr_kind(const struct midlit_Ptr *self)
 {
     assert(!midlit_ptr_is_null(self));
+    assert(!midlit_ptr_is_to_rtval(self));
 
     if (self->idx_used) {
-        return self->arr_info.elems[0].kind;
+        return get_ptr_arr_info(self)->elems[0].kind;
     } else {
         return self->raw_val->kind;
     }
@@ -276,26 +304,37 @@ enum midlit_ValueKind midlit_deref_ptr_kind(const struct midlit_Ptr *self)
 
 bool midlit_ptr_is_null(const struct midlit_Ptr *self)
 {
-    if (self->idx_used) {
-        return !self->arr_info.elems;
-    } else {
-        return !self->raw_val;
-    }
+    if (self->to_rtval)
+        assert(!self->is_null);
+
+    return self->is_null;
+}
+
+bool midlit_ptr_is_to_rtval(const struct midlit_Ptr *self)
+{
+    if (self->is_null)
+        assert(!self->to_rtval);
+
+    return self->to_rtval;
 }
 
 struct midlit_TaggedValue midlit_ref_val(struct midlit_TaggedValue *self)
 {
     if (!self)
         return (struct midlit_TaggedValue){.kind = MIDLIT_VALUE_PTR,
-                                           .v.ptr.raw_val = nullptr};
+                                           .v.ptr = midlit_null_ptr()};
 
     struct midlit_TaggedValue ret = {.kind = MIDLIT_VALUE_PTR};
     struct midlit_Ptr *ptr = &ret.v.ptr;
     ptr->idx_used = self->in_arr;
     ptr->past_end = false;
+    ptr->to_rtval = self->is_rtval;
 
-    if (self->in_arr) {
+    if (ptr_uses_arr_info(ptr)) {
         ptr->arr_info = self->arr_info;
+        ptr->val_idx = self - self->arr_info.elems;
+        assert(ptr->val_idx < ptr->arr_info.len);
+    } else if (ptr->idx_used) {
         ptr->val_idx = self - self->arr_info.elems;
         assert(ptr->val_idx < ptr->arr_info.len);
     } else {
@@ -386,6 +425,19 @@ void midlit_print_ptr(const struct midlit_Ptr *self)
 
 void midlit_tagged_fprint(FILE *out, const struct midlit_TaggedValue *val)
 {
+    if (val->is_rtval) {
+        if (val->in_arr) {
+            if (val->arr_info.kind == MIDLIT_VALUE_STR)
+                fprintf(out, "(runtime value in str)");
+            else
+                fprintf(out, "(runtime value in arr)");
+        } else {
+            fprintf(out, "(runtime value)");
+        }
+
+        return;
+    }
+
     switch (val->kind) {
     case MIDLIT_VALUE_NONE:
         fprintf(out, "(none)");
@@ -776,9 +828,9 @@ static bool inc_ptr_with_idx(struct midlit_Ptr *self, int_least64_t inc)
     if (overflow)
         return false;
 
-    if (new_idx > self->arr_info.len)
+    if (new_idx > get_ptr_arr_info(self)->len)
         return false;
-    else if (new_idx == self->arr_info.len)
+    else if (new_idx == get_ptr_arr_info(self)->len)
         self->past_end = true;
     else
         self->val_idx = new_idx;
@@ -1024,4 +1076,115 @@ bool midlit_can_convert_value(const struct midlit_TaggedValue *val,
     case MIDLIT_VALUE_PTR:
         return target_kind == MIDLIT_VALUE_PTR;
     }
+}
+
+/*
+struct midlit_TaggedValue midlit_create_basic_rtval(enum midlit_ValueKind kind)
+{
+    return (struct midlit_TaggedValue){.kind = kind, .is_rtval = true};
+}
+*/
+
+static struct midlit_TaggedValue
+create_rtval_array(const struct midpar_Type *type)
+{
+    assert(midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_ARRAY);
+
+    struct midlit_TaggedValue ret = {.kind = MIDLIT_VALUE_ARRAY,
+                                     .is_rtval = true};
+
+    ret.v.arr.len = type->array->len;
+    // FIXME: allocating a bunch of copies of the same value seems extremely
+    // wasteful memory wise
+    ret.v.arr.elems = mid_malloc(ret.v.arr.len * sizeof(*ret.v.arr.elems));
+
+    for (uint_least64_t i = 0; i < ret.v.arr.len; ++i) {
+        ret.v.arr.elems[i] = midlit_create_rtval(&type->array->elem);
+    }
+
+    return ret;
+}
+
+static struct midlit_TaggedValue
+create_rtval_struct(const struct midpar_Type *type)
+{
+    assert(midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_STRUCT);
+
+    struct midlit_TaggedValue ret = {.kind = MIDLIT_VALUE_STRUCT,
+                                     .is_rtval = true};
+
+    struct midpar_ASTNode *node = midsema_deref_identptr(&type->named)->def;
+    assert(node && "cant create an instance of an undefined struct");
+    struct midpar_Class *struct_ = &node->class_;
+
+    ret.v.struct_ = midsema_alloc_structlit(struct_);
+
+    struct midpar_VarDeclInstPVec dfields = midsema_nonstatic_dfields(struct_);
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        ret.v.struct_.dfields[i] = midlit_create_rtval(&dfields.arr[i]->type);
+    }
+
+    midgen_dyndeinit(&dfields);
+    return ret;
+}
+
+struct midlit_TaggedValue midlit_create_rtval(const struct midpar_Type *type)
+{
+    struct midlit_TaggedValue ret = {.is_rtval = true};
+
+    if (midsema_n_indir(type) > 0) {
+        ret.kind = MIDLIT_VALUE_PTR;
+        return ret;
+    }
+
+    switch (type->spec) {
+    case MIDPAR_TYPESPEC_CHAR:
+        ret.kind = midtype_char_signed ? MIDLIT_VALUE_SIGNED_INT
+                                       : MIDLIT_VALUE_UNSIGNED_INT;
+        break;
+
+    case MIDPAR_TYPESPEC_WCHAR:
+        ret.kind = midtype_wchar_signed ? MIDLIT_VALUE_SIGNED_INT
+                                        : MIDLIT_VALUE_UNSIGNED_INT;
+        break;
+
+    case MIDPAR_TYPESPEC_SCHAR:
+    case MIDPAR_TYPESPEC_SHORT:
+    case MIDPAR_TYPESPEC_INT:
+    case MIDPAR_TYPESPEC_LONG:
+    case MIDPAR_TYPESPEC_LONGLONG:
+        ret.kind = MIDLIT_VALUE_SIGNED_INT;
+        break;
+
+    case MIDPAR_TYPESPEC_UCHAR:
+    case MIDPAR_TYPESPEC_USHORT:
+    case MIDPAR_TYPESPEC_UINT:
+    case MIDPAR_TYPESPEC_ULONG:
+    case MIDPAR_TYPESPEC_ULONGLONG:
+        ret.kind = MIDLIT_VALUE_UNSIGNED_INT;
+        break;
+
+    case MIDPAR_TYPESPEC_FLOAT:
+    case MIDPAR_TYPESPEC_DOUBLE:
+    case MIDPAR_TYPESPEC_LONGDOUBLE:
+        ret.kind = MIDLIT_VALUE_FLOAT;
+        break;
+
+    case MIDPAR_TYPESPEC_STRUCT:
+        ret = create_rtval_struct(type);
+        break;
+
+    case MIDPAR_TYPESPEC_UNION:
+        MID_CRASH("creating runtime unions not implemented yet");
+        break;
+
+    case MIDPAR_TYPESPEC_ARRAY:
+        ret = create_rtval_array(type);
+        break;
+
+    default:
+        MID_CRASH("cant create a runtime value from type");
+    }
+
+    return ret;
 }

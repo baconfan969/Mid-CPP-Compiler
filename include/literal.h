@@ -10,6 +10,7 @@
 #include "parser/expr_type.h"
 #include "sema/class_lit.h"
 #include "types.h"
+#include <stdint.h>
 #ifdef __APPLE__
 #include "custom_uchar.h"
 #else
@@ -19,6 +20,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+struct midpar_Type;
 
 enum midlit_StringType {
     MIDLIT_STRINGTYPE_CHAR,
@@ -78,7 +81,7 @@ enum midlit_ValueKind {
 // used by values in an array or string
 struct midlit_ValueArrInfo {
     uint_least64_t len;
-    struct midlit_TaggedValue *elems; // non-owning
+    struct midlit_TaggedValue *elems; // non-owning.
     enum midlit_ValueKind kind;       // can be either MIDLIT_VALUE_ARRAY or
                                       // MIDLIT_VALUE_STR
 };
@@ -87,8 +90,10 @@ struct midlit_Ptr {
     union {
         struct midlit_TaggedValue *raw_val; // used if idx_used is false.
                                             // non-owning ptr to the value we're
-                                            // pointing to
-        struct midlit_ValueArrInfo arr_info; // used if idx_used is true.
+                                            // pointing to.
+                                            // NULL for null pointers
+        struct midlit_ValueArrInfo arr_info; // used if idx_used is true and
+                                             // is_rtval is false.
                                              // info abt the array or string
                                              // we're pointing to
     };
@@ -97,6 +102,8 @@ struct midlit_Ptr {
     bool idx_used;
     bool past_end; // are we pointing past the end of val or the array val is
                    // in?
+    bool is_null;
+    bool to_rtval; // are we pointing to a statically allocated runtime value
 };
 
 void midlit_Ptr_deinit(struct midlit_Ptr *self);
@@ -105,6 +112,7 @@ struct midlit_Ptr midlit_null_ptr();
 void midlit_fprint_ptr(FILE *out, const struct midlit_Ptr *self);
 void midlit_print_ptr(const struct midlit_Ptr *self);
 bool midlit_ptr_is_null(const struct midlit_Ptr *self);
+bool midlit_ptr_is_to_rtval(const struct midlit_Ptr *self);
 // returns nullptr on failure
 struct midlit_TaggedValue *midlit_deref_ptr(const struct midlit_Ptr *self);
 // value kind of the value pointed to
@@ -116,14 +124,14 @@ bool midlit_inc_ptr(struct midlit_Ptr *self, int_least64_t inc);
 bool midlit_dec_ptr(struct midlit_Ptr *self, int_least64_t dec);
 
 union midlit_Value {
-    struct mid_APInt i;
-    struct mid_APFloat flt;
+    struct mid_APInt i;     // empty for runtime values
+    struct mid_APFloat flt; // empty for runtime values
 
     struct midlit_String str;
 
     struct midlit_Array arr;
 
-    struct midlit_Ptr ptr;
+    struct midlit_Ptr ptr; // empty for runtime values
 
     struct midsema_StructLit struct_;
     struct midsema_UnionLit union_;
@@ -136,13 +144,17 @@ struct midlit_TaggedValue {
     struct midlit_ValueArrInfo arr_info; // only used if in_arr is true
     union midlit_Value v;
     enum midlit_ValueKind kind;
-    bool in_arr; // true if the value is in an array or a string
+    bool in_arr;   // true if the value is in an array or a string
+    bool is_rtval; // is this a statically allocated runtime value rather than
+                   // a constexpr value
 };
 midgen_dynarray_struct_named(midlit_TaggedValueVec, struct midlit_TaggedValue);
 
 void midlit_TaggedValue_deinit(struct midlit_TaggedValue *self);
 struct midlit_TaggedValue
 midlit_copy_value(const struct midlit_TaggedValue *src);
+
+struct midlit_TaggedValue midlit_create_rtval(const struct midpar_Type *type);
 
 void midlit_tagged_fprint(FILE *out, const struct midlit_TaggedValue *val);
 void midlit_tagged_print(const struct midlit_TaggedValue *val);

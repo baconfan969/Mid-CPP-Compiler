@@ -131,7 +131,7 @@ void midutf8_fprint_char(FILE *out, uint32_t c)
     memset(&ps, 0, sizeof(ps));
 
 #ifdef __APPLE__
-    macos_c32rtomb(buf, c, &ps);
+    mid_macos_c32rtomb(buf, c, &ps);
 #else
     c32rtomb(buf, c, &ps);
 #endif
@@ -151,7 +151,7 @@ char *midutf8_char_to_str(uint32_t c)
     memset(&ps, 0, sizeof(ps));
 
 #ifdef __APPLE__
-    macos_c32rtomb(ret, c, &ps);
+    mid_macos_c32rtomb(ret, c, &ps);
 #else
     c32rtomb(ret, c, &ps);
 #endif

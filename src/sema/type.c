@@ -676,9 +676,15 @@ midsema_type_lit_value_kind(const struct midpar_Type *type)
 
     switch (type->spec) {
     case MIDPAR_TYPESPEC_CHAR:
+        return midtype_char_signed ? MIDLIT_VALUE_SIGNED_INT
+                                   : MIDLIT_VALUE_UNSIGNED_INT;
+
+    case MIDPAR_TYPESPEC_WCHAR:
+        return midtype_wchar_signed ? MIDLIT_VALUE_SIGNED_INT
+                                    : MIDLIT_VALUE_UNSIGNED_INT;
+
     case MIDPAR_TYPESPEC_SCHAR:
     case MIDPAR_TYPESPEC_UCHAR:
-    case MIDPAR_TYPESPEC_WCHAR:
     case MIDPAR_TYPESPEC_CHAR16:
     case MIDPAR_TYPESPEC_CHAR32:
     case MIDPAR_TYPESPEC_SHORT:
