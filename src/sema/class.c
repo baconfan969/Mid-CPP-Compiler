@@ -689,9 +689,9 @@ static bool default_init_class_inst(const struct midpar_VarDeclInst *inst,
         &midsema_deref_identptr(&inst->type.named)->def->class_;
 
     assert(inst_class->type != MIDPAR_CLASSTYPE_UNION);
-    out_val->kind = MIDLIT_VALUE_STRUCT;
+    out_val->raw_kind = MIDLIT_VALUE_STRUCT;
     return midsema_constexpr_default_init_struct(inst_class,
-                                                 &out_val->v.struct_);
+                                                 &out_val->raw_v.struct_);
 }
 
 static bool get_default_memb_init_value(const struct midpar_Class *self,

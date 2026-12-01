@@ -29,7 +29,7 @@ static struct midpar_Expr lit_tok_to_expr(const struct midlex_Token *tok)
     assert(midlex_is_lit(tok->type));
 
     struct midpar_Expr ret = {.tok = tok,
-                              .info.val.v = tok->val,
+                              .info.val.raw_v = tok->val,
                               .valtype = MIDPAR_EXPRVALUE_PRVALUE};
 
     switch (tok->type) {
@@ -113,7 +113,7 @@ static struct midpar_Expr lit_tok_to_expr(const struct midlex_Token *tok)
         MID_CRASH("token is not literal");
     }
 
-    ret.info.val.kind = midsema_lit_expr_value_kind(ret.type);
+    ret.info.val.raw_kind = midsema_lit_expr_value_kind(ret.type);
 
     return ret;
 }

@@ -122,9 +122,9 @@ void midsema_fprint_struclit_w_indent(FILE *out,
     for (mid_isize i = 0; i < dfields.len; ++i) {
         print_indent(out, indent + 4);
         fprintf(out, "'%s' = ", dfields.arr[i]->name);
-        if (self->dfields[i].kind == MIDLIT_VALUE_STRUCT)
-            midsema_fprint_struclit_w_indent(out, &self->dfields[i].v.struct_,
-                                             indent + 4);
+        if (midlit_kind(&self->dfields[i]) == MIDLIT_VALUE_STRUCT)
+            midsema_fprint_struclit_w_indent(
+                out, &midlit_v(&self->dfields[i])->struct_, indent + 4);
         else
             midlit_tagged_fprint(out, &self->dfields[i]);
         fprintf(out, "\n");

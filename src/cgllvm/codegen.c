@@ -193,17 +193,17 @@ static LLVMValueRef codegen_lit_expr(const struct midpar_Expr *expr,
     if (midsema_is_signed_integral_typespec(expr->ret.spec))
         return LLVMConstInt(
             midllvm_convert_parser_type(&expr->ret, context, false),
-            midint_to_sint(&expr->info.val.v.i), true);
+            midint_to_sint(&midlit_v(&expr->info.val)->i), true);
     else if (midsema_is_unsigned_integral_typespec(expr->ret.spec))
         return LLVMConstInt(
             midllvm_convert_parser_type(&expr->ret, context, false),
-            midint_to_uint(&expr->info.val.v.i), false);
+            midint_to_uint(&midlit_v(&expr->info.val)->i), false);
     else if (midsema_is_floating_typespec(expr->ret.spec))
         return LLVMConstReal(
             midllvm_convert_parser_type(&expr->ret, context, false),
-            midflt_to_dbl(&expr->info.val.v.flt));
+            midflt_to_dbl(&midlit_v(&expr->info.val)->flt));
     else if (midsema_is_strlit(expr->type))
-        return codegen_strlit(&expr->info.val.v.str, context, mod);
+        return codegen_strlit(&midlit_v(&expr->info.val)->str, context, mod);
     else if (expr->type == MIDPAR_EXPRTYPE_NULLPTR_LIT)
         return LLVMConstPointerNull(LLVMVoidType());
     else

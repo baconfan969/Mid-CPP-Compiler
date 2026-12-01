@@ -46,34 +46,34 @@ static struct midlit_TaggedValue
 eval_subscr_ref(const struct midlit_TaggedValue *lhs,
                 const struct midlit_TaggedValue *rhs, bool *failed)
 {
-    bool lhs_int = lhs->kind == MIDLIT_VALUE_SIGNED_INT ||
-                   lhs->kind == MIDLIT_VALUE_UNSIGNED_INT;
+    bool lhs_int = midlit_kind(lhs) == MIDLIT_VALUE_SIGNED_INT ||
+                   midlit_kind(lhs) == MIDLIT_VALUE_UNSIGNED_INT;
     const struct midlit_TaggedValue *arr = lhs_int ? rhs : lhs;
     const struct midlit_TaggedValue *idx = lhs_int ? lhs : rhs;
 
-    assert(idx->kind == MIDLIT_VALUE_SIGNED_INT ||
-           idx->kind == MIDLIT_VALUE_UNSIGNED_INT);
-    assert(arr->kind == MIDLIT_VALUE_PTR || arr->kind == MIDLIT_VALUE_ARRAY ||
-           arr->kind == MIDLIT_VALUE_STR);
+    assert(midlit_kind(idx) == MIDLIT_VALUE_SIGNED_INT ||
+           midlit_kind(idx) == MIDLIT_VALUE_UNSIGNED_INT);
+    assert(midlit_kind(arr) == MIDLIT_VALUE_PTR ||
+           midlit_kind(arr) == MIDLIT_VALUE_ARRAY ||
+           midlit_kind(arr) == MIDLIT_VALUE_STR);
 
-    if (arr->kind == MIDLIT_VALUE_PTR) {
+    if (midlit_kind(arr) == MIDLIT_VALUE_PTR) {
         struct midlit_TaggedValue elem_ptr = midlit_copy_value(arr);
-        if (!midlit_inc_ptr(&elem_ptr.v.ptr, midint_to_sint(&idx->v.i))) {
-            /*
-            printf("failed to inc ptr. %d, inc amt = %" PRId64 "\n",
-                   arr->is_rtval, midint_to_sint(&idx->v.i));
-            */
+        if (!midlit_inc_ptr(&midlit_v(&elem_ptr)->ptr,
+                            midint_to_sint(&midlit_v(idx)->i))) {
             *failed = true;
             midlit_TaggedValue_deinit(&elem_ptr);
             return (struct midlit_TaggedValue){};
         }
 
         return elem_ptr;
-    } else if (arr->kind == MIDLIT_VALUE_STR) {
-        struct midlit_TaggedValue ptr = midlit_ref_val(&arr->v.str.nums[0]);
+    } else if (midlit_kind(arr) == MIDLIT_VALUE_STR) {
+        struct midlit_TaggedValue ptr =
+            midlit_ref_val(&midlit_v(arr)->str.nums[0]);
         return eval_subscr_ref(&ptr, rhs, failed);
     } else {
-        struct midlit_TaggedValue ptr = midlit_ref_val(&arr->v.arr.elems[0]);
+        struct midlit_TaggedValue ptr =
+            midlit_ref_val(&midlit_v(arr)->arr.elems[0]);
         return eval_subscr_ref(&ptr, rhs, failed);
     }
 }
@@ -84,14 +84,14 @@ eval_subscr(const struct midlit_TaggedValue *lhs,
             struct midlit_TaggedValueVec *deinit_queue, bool *failed)
 {
     struct midlit_TaggedValue elem_ptr = eval_subscr_ref(lhs, rhs, failed);
-    if (*failed || midlit_ptr_is_null(&elem_ptr.v.ptr) ||
-        elem_ptr.v.ptr.past_end) {
+    if (*failed || midlit_ptr_is_null(&midlit_v(&elem_ptr)->ptr) ||
+        midlit_v(&elem_ptr)->ptr.past_end) {
         *failed = true;
         return (struct midlit_TaggedValue){};
     }
 
     midgen_dynpush(deinit_queue, elem_ptr);
-    return midlit_copy_value(midlit_deref_ptr(&elem_ptr.v.ptr));
+    return midlit_copy_value(midlit_deref_ptr(&midlit_v(&elem_ptr)->ptr));
 }
 
 static struct midlit_TaggedValue *
@@ -123,18 +123,19 @@ get_ident_value(const struct midpar_Expr *expr,
                 const struct midsema_Scope *scope,
                 const struct FuncArgValVec *f_args, bool *failed)
 {
-    const struct midlit_TaggedValue *raw =
+    struct midlit_TaggedValue *raw =
         get_ident_value_raw(expr, scope, f_args, failed);
     if (*failed)
         return (struct midlit_TaggedValue){};
 
-    return midlit_copy_value(raw);
+    // return midlit_copy_value(raw);
+    return midlit_create_ref(raw);
 }
 
 static struct midlit_TaggedValue create_nullptr_val()
 {
-    return (struct midlit_TaggedValue){.kind = MIDLIT_VALUE_PTR,
-                                       .v.ptr = midlit_null_ptr()};
+    return (struct midlit_TaggedValue){.raw_kind = MIDLIT_VALUE_PTR,
+                                       .raw_v.ptr = midlit_null_ptr()};
 }
 
 static struct midlit_TaggedValue eval_leaf(const struct midpar_Expr *expr,
@@ -179,12 +180,12 @@ eval_memb_sel_ref(const struct midpar_Expr *expr,
     if (expr->info.args.arr[0].ret.spec != MIDPAR_TYPESPEC_STRUCT)
         MID_CRASH("fetching fields of unions not yet supported");
 
-    if (lhs->kind == MIDLIT_VALUE_PTR)
-        lhs = midlit_deref_ptr(&lhs->v.ptr);
+    if (midlit_kind(lhs) == MIDLIT_VALUE_PTR)
+        lhs = midlit_deref_ptr(&midlit_v(lhs)->ptr);
 
     const char *field_name = expr->info.args.arr[1].info.ident;
     struct midlit_TaggedValue *field =
-        midsema_get_structlit_field(&lhs->v.struct_, field_name);
+        midsema_get_structlit_field(&midlit_v(lhs)->struct_, field_name);
     assert(field);
 
     return field;
@@ -252,7 +253,7 @@ ref_eval_subscr(const struct midpar_Expr *expr,
 
     midgen_dynpush(deinit_queue, lhs);
     midgen_dynpush(deinit_queue, rhs);
-    return midlit_deref_ptr(&res.v.ptr);
+    return midlit_deref_ptr(&midlit_v(&res)->ptr);
 }
 
 static struct midlit_TaggedValue *
@@ -302,37 +303,41 @@ eval_unaryop(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
 
     const struct midpar_Expr *child = &expr->info.args.arr[0];
 
-    struct midlit_TaggedValue res;
+    struct midlit_TaggedValue res = {};
     if (expr->type != MIDPAR_EXPRTYPE_SIZEOF)
         res = eval_expr(child, scope, deinit_queue, f_args, failed,
                         recursion_depth);
     if (*failed)
         return (struct midlit_TaggedValue){};
 
-    bool is_integral = res.kind == MIDLIT_VALUE_SIGNED_INT ||
-                       res.kind == MIDLIT_VALUE_UNSIGNED_INT;
+    // make sure we dont modify a reference
+    if (res.raw_kind == MIDLIT_VALUE_REF)
+        res = midlit_copy_value(&res);
+
+    bool is_integral = midlit_kind(&res) == MIDLIT_VALUE_SIGNED_INT ||
+                       midlit_kind(&res) == MIDLIT_VALUE_UNSIGNED_INT;
 
     switch (expr->type) {
     case MIDPAR_EXPRTYPE_BITWISE_NOT:
         assert(is_integral);
-        midint_not(&res.v.i);
+        midint_not(&res.raw_v.i);
         break;
 
     case MIDPAR_EXPRTYPE_LOGICAL_NOT:
         if (is_integral) {
-            midint_assign_uimm(&res.v.i, !midint_is_zero(&res.v.i));
-        } else if (res.kind == MIDLIT_VALUE_FLOAT) {
-            bool is_zero = midflt_is_zero(&res.v.flt);
-            enum midflt_Kind kind = res.v.flt.kind;
-            enum midflt_Rounding rounding = midflt_get_rounding(&res.v.flt);
-            mid_APFloat_deinit(&res.v.flt);
-            res.v.flt = midflt_init(!is_zero, kind, rounding);
+            midint_assign_uimm(&res.raw_v.i, !midint_is_zero(&res.raw_v.i));
+        } else if (res.raw_kind == MIDLIT_VALUE_FLOAT) {
+            bool is_zero = midflt_is_zero(&res.raw_v.flt);
+            enum midflt_Kind kind = res.raw_v.flt.kind;
+            enum midflt_Rounding rounding = midflt_get_rounding(&res.raw_v.flt);
+            mid_APFloat_deinit(&res.raw_v.flt);
+            res.raw_v.flt = midflt_init(!is_zero, kind, rounding);
         } else {
-            assert(res.kind == MIDLIT_VALUE_STR);
+            assert(res.raw_kind == MIDLIT_VALUE_STR);
             // !"asdf" is always false
             midgen_dynpush(deinit_queue, res);
-            res.kind = MIDLIT_VALUE_SIGNED_INT;
-            res.v.i = midint_init(midtype_bool_size * 8, 0, true);
+            res.raw_kind = MIDLIT_VALUE_SIGNED_INT;
+            res.raw_v.i = midint_init(midtype_bool_size * 8, 0, true);
         }
         break;
 
@@ -341,14 +346,14 @@ eval_unaryop(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
 
     case MIDPAR_EXPRTYPE_UNARY_MINUS:
         if (is_integral)
-            midint_negate(&res.v.i);
+            midint_negate(&res.raw_v.i);
         else
-            midflt_flip_sign(&res.v.flt);
+            midflt_flip_sign(&res.raw_v.flt);
         break;
 
     case MIDPAR_EXPRTYPE_SIZEOF:
-        res.v.i = midsema_sizeof_type(&child->ret);
-        res.kind = MIDLIT_VALUE_UNSIGNED_INT;
+        res.raw_v.i = midsema_sizeof_type(&child->ret);
+        res.raw_kind = MIDLIT_VALUE_UNSIGNED_INT;
         break;
 
     case MIDPAR_EXPRTYPE_REF: {
@@ -358,7 +363,7 @@ eval_unaryop(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
     }
 
     case MIDPAR_EXPRTYPE_DEREF: {
-        struct midlit_TaggedValue *val = midlit_deref_ptr(&res.v.ptr);
+        struct midlit_TaggedValue *val = midlit_deref_ptr(&res.raw_v.ptr);
         if (!val) {
             *failed = true;
             midlit_TaggedValue_deinit(&res);
@@ -378,8 +383,8 @@ eval_unaryop(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
 
 static struct midlit_TaggedValue ptr_to_val(struct midlit_Ptr *self)
 {
-    return (struct midlit_TaggedValue){.v.ptr = *self,
-                                       .kind = MIDLIT_VALUE_PTR};
+    return (struct midlit_TaggedValue){.raw_v.ptr = *self,
+                                       .raw_kind = MIDLIT_VALUE_PTR};
 }
 
 static struct midlit_TaggedValue
@@ -389,34 +394,34 @@ eval_arith_ptr_binop(const struct midpar_Expr *expr,
                      struct midlit_TaggedValueVec *deinit_queue, bool *failed)
 {
     const struct midlit_TaggedValue *ptr =
-        lhs->kind == MIDLIT_VALUE_PTR ? lhs : rhs;
+        midlit_kind(lhs) == MIDLIT_VALUE_PTR ? lhs : rhs;
     const struct midlit_TaggedValue *off =
-        lhs->kind == MIDLIT_VALUE_PTR ? rhs : lhs;
+        midlit_kind(lhs) == MIDLIT_VALUE_PTR ? rhs : lhs;
 
-    assert(off->kind == MIDLIT_VALUE_SIGNED_INT ||
-           off->kind == MIDLIT_VALUE_UNSIGNED_INT);
+    assert(midlit_kind(off) == MIDLIT_VALUE_SIGNED_INT ||
+           midlit_kind(off) == MIDLIT_VALUE_UNSIGNED_INT);
 
     struct midlit_TaggedValue res = {};
     if (expr->type != MIDPAR_EXPRTYPE_ARRAY_SUBSCR)
         res = midlit_copy_value(ptr);
 
-    int_least64_t off_val = off->kind == MIDLIT_VALUE_UNSIGNED_INT
-                                ? midint_to_uint(&off->v.i)
-                                : midint_to_sint(&off->v.i);
+    int_least64_t off_val = midlit_kind(off) == MIDLIT_VALUE_UNSIGNED_INT
+                                ? midint_to_uint(&midlit_v(off)->i)
+                                : midint_to_sint(&midlit_v(off)->i);
 
     switch (expr->type) {
     case MIDPAR_EXPRTYPE_ADD:
-        if (!midlit_inc_ptr(&res.v.ptr, off_val))
+        if (!midlit_inc_ptr(&res.raw_v.ptr, off_val))
             *failed = true;
         break;
 
     case MIDPAR_EXPRTYPE_SUB:
-        if (!midlit_dec_ptr(&res.v.ptr, off_val))
+        if (!midlit_dec_ptr(&res.raw_v.ptr, off_val))
             *failed = true;
         break;
 
     case MIDPAR_EXPRTYPE_ARRAY_SUBSCR: {
-        struct midlit_Ptr tmp = midlit_copy_ptr(&ptr->v.ptr);
+        struct midlit_Ptr tmp = midlit_copy_ptr(&midlit_v(ptr)->ptr);
         if (!midlit_inc_ptr(&tmp, off_val)) {
             *failed = true;
             break;
@@ -445,11 +450,12 @@ eval_arith_arr_binop(const struct midpar_Expr *expr,
                      struct midlit_TaggedValueVec *deinit_queue, bool *failed)
 {
     const struct midlit_TaggedValue *arr =
-        lhs->kind == MIDLIT_VALUE_ARRAY ? lhs : rhs;
+        midlit_kind(lhs) == MIDLIT_VALUE_ARRAY ? lhs : rhs;
     const struct midlit_TaggedValue *off =
-        lhs->kind == MIDLIT_VALUE_ARRAY ? rhs : lhs;
+        midlit_kind(lhs) == MIDLIT_VALUE_ARRAY ? rhs : lhs;
 
-    struct midlit_TaggedValue ptr = midlit_ref_val(&arr->v.arr.elems[0]);
+    struct midlit_TaggedValue ptr =
+        midlit_ref_val(&midlit_v(arr)->arr.elems[0]);
 
     struct midlit_TaggedValue res =
         eval_arith_ptr_binop(expr, &ptr, off, deinit_queue, failed);
@@ -465,11 +471,11 @@ eval_arith_str_binop(const struct midpar_Expr *expr,
                      struct midlit_TaggedValueVec *deinit_queue, bool *failed)
 {
     const struct midlit_TaggedValue *str =
-        lhs->kind == MIDLIT_VALUE_STR ? lhs : rhs;
+        midlit_kind(lhs) == MIDLIT_VALUE_STR ? lhs : rhs;
     const struct midlit_TaggedValue *off =
-        lhs->kind == MIDLIT_VALUE_STR ? rhs : lhs;
+        midlit_kind(lhs) == MIDLIT_VALUE_STR ? rhs : lhs;
 
-    struct midlit_TaggedValue ptr = midlit_ref_val(&str->v.str.nums[0]);
+    struct midlit_TaggedValue ptr = midlit_ref_val(&midlit_v(str)->str.nums[0]);
 
     struct midlit_TaggedValue res =
         eval_arith_ptr_binop(expr, &ptr, off, deinit_queue, failed);
@@ -481,19 +487,22 @@ eval_arith_str_binop(const struct midpar_Expr *expr,
 static bool binop_has_ptr_arg(const struct midlit_TaggedValue *lhs,
                               const struct midlit_TaggedValue *rhs)
 {
-    return lhs->kind == MIDLIT_VALUE_PTR || rhs->kind == MIDLIT_VALUE_PTR;
+    return midlit_kind(lhs) == MIDLIT_VALUE_PTR ||
+           midlit_kind(rhs) == MIDLIT_VALUE_PTR;
 }
 
 static bool binop_has_arr_arg(const struct midlit_TaggedValue *lhs,
                               const struct midlit_TaggedValue *rhs)
 {
-    return lhs->kind == MIDLIT_VALUE_ARRAY || rhs->kind == MIDLIT_VALUE_ARRAY;
+    return midlit_kind(lhs) == MIDLIT_VALUE_ARRAY ||
+           midlit_kind(rhs) == MIDLIT_VALUE_ARRAY;
 }
 
 static bool binop_has_str_arg(const struct midlit_TaggedValue *lhs,
                               const struct midlit_TaggedValue *rhs)
 {
-    return lhs->kind == MIDLIT_VALUE_STR || rhs->kind == MIDLIT_VALUE_STR;
+    return midlit_kind(lhs) == MIDLIT_VALUE_STR ||
+           midlit_kind(rhs) == MIDLIT_VALUE_STR;
 }
 
 static struct midlit_TaggedValue
@@ -518,80 +527,84 @@ eval_arith_binop(const struct midpar_Expr *expr, struct midlit_TaggedValue *lhs,
     midlit_convert_value_deinit_queue(lhs, &expr->ret, deinit_queue);
     midlit_convert_value_deinit_queue(rhs, &expr->ret, deinit_queue);
 
-    struct midlit_TaggedValue res = {.kind = res_kind};
+    struct midlit_TaggedValue res = {.raw_kind = res_kind};
 
     switch (expr->type) {
     case MIDPAR_EXPRTYPE_ADD:
         if (is_integral)
-            res.v.i = midint_nip_add(&lhs->v.i, &rhs->v.i);
+            res.raw_v.i = midint_nip_add(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
-            res.v.flt = midflt_nip_add(&lhs->v.flt, &rhs->v.flt);
+            res.raw_v.flt =
+                midflt_nip_add(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
         break;
 
     case MIDPAR_EXPRTYPE_SUB:
         if (is_integral)
-            res.v.i = midint_nip_sub(&lhs->v.i, &rhs->v.i);
+            res.raw_v.i = midint_nip_sub(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
-            res.v.flt = midflt_nip_sub(&lhs->v.flt, &rhs->v.flt);
+            res.raw_v.flt =
+                midflt_nip_sub(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
         break;
 
     case MIDPAR_EXPRTYPE_MUL:
         if (is_integral)
-            res.v.i = midint_nip_mul(&lhs->v.i, &rhs->v.i);
+            res.raw_v.i = midint_nip_mul(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
-            res.v.flt = midflt_nip_mul(&lhs->v.flt, &rhs->v.flt);
+            res.raw_v.flt =
+                midflt_nip_mul(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
         break;
 
     case MIDPAR_EXPRTYPE_DIV:
-        if (res.kind == MIDLIT_VALUE_SIGNED_INT)
-            res.v.i = midint_nip_sdiv(&lhs->v.i, &rhs->v.i);
-        else if (res.kind == MIDLIT_VALUE_UNSIGNED_INT)
-            res.v.i = midint_nip_udiv(&lhs->v.i, &rhs->v.i);
+        if (res.raw_kind == MIDLIT_VALUE_SIGNED_INT)
+            res.raw_v.i = midint_nip_sdiv(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
+        else if (res.raw_kind == MIDLIT_VALUE_UNSIGNED_INT)
+            res.raw_v.i = midint_nip_udiv(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
-            res.v.flt = midflt_nip_div(&lhs->v.flt, &rhs->v.flt);
+            res.raw_v.flt =
+                midflt_nip_div(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
         break;
 
     case MIDPAR_EXPRTYPE_MOD:
-        if (res.kind == MIDLIT_VALUE_SIGNED_INT)
-            res.v.i = midint_nip_srem(&lhs->v.i, &rhs->v.i);
-        else if (res.kind == MIDLIT_VALUE_UNSIGNED_INT)
-            res.v.i = midint_nip_urem(&lhs->v.i, &rhs->v.i);
+        if (res.raw_kind == MIDLIT_VALUE_SIGNED_INT)
+            res.raw_v.i = midint_nip_srem(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
+        else if (res.raw_kind == MIDLIT_VALUE_UNSIGNED_INT)
+            res.raw_v.i = midint_nip_urem(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
             MID_CRASH("can't compute remainder of floats");
         break;
 
     case MIDPAR_EXPRTYPE_LEFT_SHIFT:
         if (is_integral)
-            res.v.i = midint_nip_shl(&lhs->v.i, &rhs->v.i);
+            res.raw_v.i = midint_nip_shl(&midlit_v(lhs)->i, &midlit_v(lhs)->i);
         else
             MID_CRASH("can't left shift a float");
 
     case MIDPAR_EXPRTYPE_RIGHT_SHIFT:
-        if (res.kind == MIDLIT_VALUE_SIGNED_INT)
-            res.v.i = midint_nip_ashr(&lhs->v.i, &rhs->v.i);
-        else if (res.kind == MIDLIT_VALUE_UNSIGNED_INT)
-            res.v.i = midint_nip_lshr(&lhs->v.i, &rhs->v.i);
+        if (res.raw_kind == MIDLIT_VALUE_SIGNED_INT)
+            res.raw_v.i = midint_nip_ashr(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
+        else if (res.raw_kind == MIDLIT_VALUE_UNSIGNED_INT)
+            res.raw_v.i = midint_nip_lshr(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
             MID_CRASH("can't right shift a float");
         break;
 
     case MIDPAR_EXPRTYPE_BITWISE_AND:
         if (is_integral)
-            res.v.i = midint_nip_and(&lhs->v.i, &rhs->v.i);
+            res.raw_v.i = midint_nip_and(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
             MID_CRASH("can't bitwise AND a float");
         break;
 
     case MIDPAR_EXPRTYPE_BITWISE_XOR:
         if (is_integral)
-            res.v.i = midint_nip_xor(&lhs->v.i, &rhs->v.i);
+            res.raw_v.i = midint_nip_xor(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
             MID_CRASH("can't bitwise XOR a float");
         break;
 
     case MIDPAR_EXPRTYPE_BITWISE_OR:
         if (is_integral)
-            res.v.i = midint_nip_or(&lhs->v.i, &rhs->v.i);
+            res.raw_v.i = midint_nip_or(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
         else
             MID_CRASH("can't bitwise OR a float");
         break;

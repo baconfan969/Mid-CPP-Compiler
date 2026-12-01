@@ -63,8 +63,6 @@ void func()
     static int rt_val = 10;
     constexpr int *ptr_to_rt = &rt_val;
 
-    /*
     static int rt_val_arr[5];
     constexpr int *ptr_to_rt_elem = &rt_val_arr[2];
-    */
 }

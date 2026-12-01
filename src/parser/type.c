@@ -565,10 +565,11 @@ static void set_array_len(struct midpar_TypeArray *arr,
             midsema_eval_expr(arr->len_expr, scope, &failed);
         assert(!failed);
 
-        if (val.kind == MIDLIT_VALUE_SIGNED_INT && midint_is_negative(&val.v.i))
+        if (midlit_kind(&val) == MIDLIT_VALUE_SIGNED_INT &&
+            midint_is_negative(&midlit_v(&val)->i))
             midgen_dynpush(diags, negative_arr_len_err(arr->len_expr->tok));
         else
-            arr->len = midint_to_uint(&val.v.i);
+            arr->len = midint_to_uint(&midlit_v(&val)->i);
     }
 }
 

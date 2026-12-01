@@ -120,7 +120,8 @@ static void typecheck_strlit_expr(struct midpar_Expr *expr)
 
     expr->ret.array = malloc(sizeof(*expr->ret.array));
     // account for '\0'
-    expr->ret.array->len = midlit_strlit_len(&expr->info.val.v.str) + 1;
+    expr->ret.array->len =
+        midlit_strlit_len(&midlit_v(&expr->info.val)->str) + 1;
     expr->ret.array->elem = (struct midpar_Type){.spec = elem_spec};
     midgen_dynpush(&expr->ret.array->elem.dquals,
                    (struct midpar_TypeDataQual){.is_const = true});
