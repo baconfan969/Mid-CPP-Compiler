@@ -197,7 +197,7 @@ static struct midlit_TaggedValue
 eval_memb_sel(const struct midpar_Expr *expr,
               const struct midlit_TaggedValue *lhs)
 {
-    return midlit_copy_value(eval_memb_sel_ref(expr, lhs));
+    return midlit_create_ref(eval_memb_sel_ref(expr, lhs));
 }
 
 static struct midlit_TaggedValue *

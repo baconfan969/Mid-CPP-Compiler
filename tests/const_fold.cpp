@@ -53,8 +53,10 @@ void func()
     constexpr const Class *class_p0 = &class_var;
     constexpr const Class *class_p1 = &class_var + 1;
 
-    constexpr auto field = class_var.z + class_var.y;
-    constexpr auto p_field = class_p0->z + class_p0->y;
+    constexpr auto field = class_var.x;
+    constexpr auto p_field = class_p0->y;
+    constexpr auto adding_fields = class_var.z + class_var.y;
+    constexpr auto adding_p_fields = class_p0->z + class_p0->y;
     constexpr const int *field_ptr = &class_var.y;
 
     constexpr long double *flt_p = nullptr;

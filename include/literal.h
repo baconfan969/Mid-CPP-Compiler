@@ -9,6 +9,7 @@
 #include "lexer/token_type.h"
 #include "parser/expr_type.h"
 #include "sema/class_lit.h"
+#include "sema/ident.h"
 #include "types.h"
 #include <stdint.h>
 #ifdef __APPLE__
@@ -87,6 +88,9 @@ struct midlit_ValueArrInfo {
                                       // MIDLIT_VALUE_STR
 };
 
+struct midlit_ValueArrInfo midlit_get_arr_info(struct midlit_Array *arr);
+struct midlit_ValueArrInfo midlit_get_str_arr_info(struct midlit_String *str);
+
 struct midlit_Ptr {
     union {
         struct midlit_TaggedValue *raw_val; // used if idx_used is false.
@@ -133,7 +137,8 @@ union midlit_Value {
 
     struct midlit_Ptr ptr; // empty for runtime values
 
-    const struct midlit_TaggedValue *ref; // must be non NULL
+    const struct midlit_TaggedValue *ref; // must be non NULL.
+                                          // NOTE: references can not be nested.
 
     struct midsema_StructLit struct_;
     struct midsema_UnionLit union_;
@@ -142,13 +147,33 @@ midgen_dynarray_struct_named(midlit_ValueVec, union midlit_Value);
 
 void midlit_Value_deinit(union midlit_Value *self, enum midlit_ValueKind kind);
 
+struct midlit_ValueStructInfo {
+    const struct midpar_Class *class_;
+    struct midlit_TaggedValue *dfields;
+    mid_isize n_dfields;
+};
+
+struct midlit_ValueStructInfo
+midlit_get_struct_info(struct midsema_StructLit *self);
+
+enum midlit_ValueInfoKind {
+    MIDLIT_VALUE_INFO_NONE,
+    MIDLIT_VALUE_INFO_ARRAY,
+    MIDLIT_VALUE_INFO_STRUCT,
+};
+
+union midlit_ValueInfo {
+    struct midlit_ValueArrInfo arr;        // MIDLIT_VALUE_INFO_ARRAY
+    struct midlit_ValueStructInfo struct_; // MIDLIT_VALUE_INFO_STRUCT
+};
+
 struct midlit_TaggedValue {
-    struct midlit_ValueArrInfo arr_info; // only used if in_arr is true
+    union midlit_ValueInfo raw_info;
     union midlit_Value raw_v;
+    struct midsema_IdentPtr raw_ident; // used if the value is a named lvalue,
+                                       // like a variable for example.
     enum midlit_ValueKind raw_kind;
-    bool in_arr;   // true if the value is in an array or a string.
-                   // if raw_kind is MIDLIT_VALUE_REF this is the in_arr value
-                   // of the referenced value.
+    enum midlit_ValueInfoKind raw_info_kind;
     bool is_rtval; // is this a statically allocated runtime value rather than
                    // a constexpr value.
                    // if raw_kind is MIDLIT_VALUE_REF this is the is_rtval value
@@ -166,10 +191,16 @@ struct midlit_TaggedValue midlit_create_rtval(const struct midpar_Type *type);
 enum midlit_ValueKind midlit_kind(const struct midlit_TaggedValue *self);
 // unwraps references to get the true value
 union midlit_Value *midlit_v(const struct midlit_TaggedValue *self);
+// unwraps references to get the true value
+const struct midsema_IdentPtr *
+midlit_ident(const struct midlit_TaggedValue *self);
+// unwraps references to get the true value
+enum midlit_ValueInfoKind
+midlit_info_kind(const struct midlit_TaggedValue *self);
+// unwraps references to get the true value
+union midlit_ValueInfo *midlit_info(const struct midlit_TaggedValue *self);
 // doesnt unwrap references
 bool midlit_raw_is_rtval(const struct midlit_TaggedValue *self);
-// doesnt unwrap references
-bool midlit_raw_in_arr(const struct midlit_TaggedValue *self);
 
 void midlit_tagged_fprint(FILE *out, const struct midlit_TaggedValue *val);
 void midlit_tagged_print(const struct midlit_TaggedValue *val);

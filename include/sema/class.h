@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ints.h"
 #include "literal.h"
 #include "parser/class.h"
 #include "parser/var_decl.h"
@@ -9,6 +10,9 @@ extern "C" {
 #endif
 
 // TODO: add checks for nested classes with a built in variable declaration
+
+const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
+                                                mid_isize idx);
 
 bool midsema_class_is_field_pub(const struct midpar_Class *self,
                                 const struct midpar_ASTNode *child);
@@ -23,6 +27,8 @@ midsema_class_field_access(const struct midpar_Class *self,
 // midpar_FuncDecl if the field is a method
 struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
                                                 const char *name);
+mid_isize midsema_nonstatic_dfield_idx(const struct midpar_Class *self,
+                                       const char *name);
 bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
                                                 const char *name);
 // returns an array of every non-static data field in self

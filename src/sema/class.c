@@ -15,6 +15,35 @@
 #include "sema/var.h"
 #include <string.h>
 
+const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
+                                                mid_isize idx)
+{
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    const char *name = dfields.arr[idx]->name;
+
+    midgen_dyndeinit(&dfields);
+    return name;
+}
+
+mid_isize midsema_nonstatic_dfield_idx(const struct midpar_Class *self,
+                                       const char *name)
+{
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    mid_isize i;
+    for (i = 0; i < dfields.len; ++i) {
+        if (dfields.arr[i]->name == name)
+            break;
+    }
+    assert(i < dfields.len);
+
+    midgen_dyndeinit(&dfields);
+    return i;
+}
+
 static const struct midpar_ASTNode *
 get_base_child_const(const struct midpar_Class *parent,
                      const struct midpar_ASTNode *child)

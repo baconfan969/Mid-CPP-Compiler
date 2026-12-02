@@ -15,20 +15,20 @@ void midsema_StructLit_deinit(struct midsema_StructLit *self)
     free(self->dfields);
 }
 
-struct midsema_StructLit
-midsema_copy_structlit(const struct midsema_StructLit *src)
+static struct midsema_StructLit alloc_structlit(struct midpar_Class *struct_,
+                                                mid_isize n_dfields)
 {
-    struct midsema_StructLit dst = *src;
-    if (src->n_dfields == 0)
-        return dst;
+    struct midsema_StructLit ret = {};
+    ret.class_ = struct_;
+    ret.n_dfields = n_dfields;
+    ret.dfields = mid_calloc(ret.n_dfields, sizeof(*ret.dfields));
 
-    dst.dfields = mid_malloc(src->n_dfields * sizeof(*dst.dfields));
-
-    for (mid_isize i = 0; i < src->n_dfields; ++i) {
-        dst.dfields[i] = midlit_copy_value(&src->dfields[i]);
+    for (mid_isize i = 0; i < ret.n_dfields; ++i) {
+        ret.dfields[i].raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
+        ret.dfields[i].raw_info.struct_ = midlit_get_struct_info(&ret);
     }
 
-    return dst;
+    return ret;
 }
 
 struct midsema_StructLit midsema_alloc_structlit(struct midpar_Class *struct_)
@@ -36,13 +36,28 @@ struct midsema_StructLit midsema_alloc_structlit(struct midpar_Class *struct_)
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
 
-    struct midsema_StructLit ret = {};
-    ret.class_ = struct_;
-    ret.n_dfields = dfields.len;
-    ret.dfields = mid_malloc(ret.n_dfields * sizeof(*ret.dfields));
+    struct midsema_StructLit ret = alloc_structlit(struct_, dfields.len);
 
     midgen_dyndeinit(&dfields);
     return ret;
+}
+
+struct midsema_StructLit
+midsema_copy_structlit(const struct midsema_StructLit *src)
+{
+    struct midsema_StructLit dst = *src;
+    if (src->n_dfields == 0)
+        return dst;
+
+    dst.dfields = mid_calloc(src->n_dfields, sizeof(*dst.dfields));
+
+    for (mid_isize i = 0; i < src->n_dfields; ++i) {
+        dst.dfields[i] = midlit_copy_value(&src->dfields[i]);
+        dst.dfields[i].raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
+        dst.dfields[i].raw_info.struct_ = midlit_get_struct_info(&dst);
+    }
+
+    return dst;
 }
 
 bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
@@ -51,10 +66,7 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
 
-    out_val->class_ = struct_;
-    out_val->n_dfields = dfields.len;
-    out_val->dfields =
-        mid_malloc(out_val->n_dfields * sizeof(*out_val->dfields));
+    *out_val = alloc_structlit(struct_, dfields.len);
 
     bool failed = false;
     for (mid_isize i = 0; i < dfields.len; ++i) {
@@ -63,6 +75,9 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
             failed = true;
             break;
         }
+
+        out_val->dfields[i].raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
+        out_val->dfields[i].raw_info.struct_ = midlit_get_struct_info(out_val);
     }
 
     if (failed)

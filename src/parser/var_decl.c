@@ -28,14 +28,19 @@
 static struct midsema_Ident *add_ident(struct midpar_VarDeclInst *inst,
                                        struct midsema_Scope *scope)
 {
-
-    return midsema_add_ident(
+    struct midsema_Ident *old = midsema_add_ident(
         scope, &(struct midsema_Ident){.name = inst->name,
                                        .decl = MIDPAR_GET_NODE(inst),
                                        .def = NULL,
                                        .type = inst->type.squals.is_typedef
                                                    ? MIDSEMA_IDENTTYPE_TYPEDEF
                                                    : MIDSEMA_IDENTTYPE_VAR});
+
+    if (!old)
+        inst->ident =
+            midsema_create_identptr(&scope->idents.arr[scope->idents.len - 1]);
+
+    return old;
 }
 
 void midpar_VarDeclInst_deinit(struct midpar_VarDeclInst *self)

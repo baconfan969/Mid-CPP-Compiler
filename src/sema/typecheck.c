@@ -1374,11 +1374,14 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
                 // conversions.
                 midlit_convert_value(inst->constexpr_val, &inst->type);
             }
+
+            inst->constexpr_val->raw_ident = inst->ident;
         } else if (midsema_type_is_constexpr_default_constructible(
                        &inst->type)) {
             inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
             assert(midsema_type_constexpr_default_init(&inst->type,
                                                        inst->constexpr_val));
+            inst->constexpr_val->raw_ident = inst->ident;
         } else {
             midgen_dynpush(diags, uninited_constexpr_var_err(
                                       inst->name, MIDPAR_GET_START(inst)));
@@ -1406,6 +1409,7 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
         // references, so they need to hold empty runtime values
         inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
         *inst->constexpr_val = midlit_create_rtval(&inst->type);
+        inst->constexpr_val->raw_ident = inst->ident;
     }
 }
 
