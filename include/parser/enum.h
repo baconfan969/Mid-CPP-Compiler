@@ -12,7 +12,7 @@ struct midpar_Enum {
     bool is_enumclass;
 };
 
-void midpar_Enum_deinit(struct midpar_Enum *self);
+void midpar_enum_deinit(struct midpar_Enum *self);
 void midpar_copy_enum(struct midpar_Enum *dest, const struct midpar_Enum *src,
                       struct midsema_Scope *dest_scope,
                       struct midpar_Allocators *allocs);

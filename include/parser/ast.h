@@ -54,7 +54,7 @@ struct midpar_ASTNode {
     enum midpar_ASTNodeType type;
 };
 
-void midpar_ASTNode_deinit(struct midpar_ASTNode *self);
+void midpar_ast_node_deinit(struct midpar_ASTNode *self);
 void midpar_copy_node(struct midpar_ASTNode *dest,
                       const struct midpar_ASTNode *src,
                       struct midpar_ASTNode *dest_parent,

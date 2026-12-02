@@ -14,7 +14,7 @@ struct midllvm_Ident {
 };
 midgen_dynarray_struct_named(midllvm_IdentVec, struct midllvm_Ident);
 
-void midllvm_Ident_deinit(struct midllvm_Ident *self);
+void midllvm_ident_deinit(struct midllvm_Ident *self);
 
 #ifdef __cplusplus
 }

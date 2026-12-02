@@ -50,9 +50,9 @@ static IEEE *ieee_get_precomp_for_kind(struct IEEEPrecompForKind *vals,
     }
 }
 
-void midflt_IEEE_deinit(struct midflt_IEEE *self)
+void midflt_ieee_deinit(struct midflt_IEEE *self)
 {
-    mid_APInt_deinit(&self->mant);
+    midint_deinit(&self->mant);
 }
 
 struct midflt_IEEE midflt_ieee_copy(const struct midflt_IEEE *src)
@@ -66,10 +66,10 @@ struct midflt_IEEE midflt_ieee_copy(const struct midflt_IEEE *src)
     return ret;
 }
 
-void mid_APFloat_deinit(struct mid_APFloat *self)
+void midflt_deinit(struct mid_APFloat *self)
 {
     if (midflt_kind_is_ieee(self->kind))
-        midflt_IEEE_deinit(&self->ieee);
+        midflt_ieee_deinit(&self->ieee);
     else
         MID_CRASH("invalid APFloat kind");
 }
@@ -594,7 +594,7 @@ static void ieee_mul_base(struct midflt_IEEE *a, const struct midflt_IEEE *b)
     }
 
     midint_lshr_imm(&unnorm, norm_shift);
-    mid_APInt_deinit(&a->mant);
+    midint_deinit(&a->mant);
     a->mant = unnorm;
     midint_ext(&a->mant, norm_bits, false);
 
@@ -619,7 +619,7 @@ void midflt_ieee_mul(struct midflt_IEEE *a, const struct midflt_IEEE *b)
         ieee_mul_base(a, &b_norm);
         ieee_post_op_correct(a);
 
-        midflt_IEEE_deinit(&b_norm);
+        midflt_ieee_deinit(&b_norm);
     }
 }
 
@@ -666,8 +666,8 @@ static void ieee_div_base(struct midflt_IEEE *a, const struct midflt_IEEE *b)
         midint_shl_imm(&unnorm, shift);
     }
 
-    mid_APInt_deinit(&rem);
-    mid_APInt_deinit(&a->mant);
+    midint_deinit(&rem);
+    midint_deinit(&a->mant);
     a->mant = unnorm;
     midint_ext(&a->mant, norm_bits, false);
 }
@@ -690,7 +690,7 @@ void midflt_ieee_div(struct midflt_IEEE *a, const struct midflt_IEEE *b)
         ieee_div_base(a, &b_norm);
         ieee_post_op_correct(a);
 
-        midflt_IEEE_deinit(&b_norm);
+        midflt_ieee_deinit(&b_norm);
     }
 }
 
@@ -770,7 +770,7 @@ static void ieee_add_base(IEEE *a, const IEEE *og_b)
     midint_ext(&a->mant, ieee_mant_n_bits(a->kind), false);
     ieee_post_op_correct(a);
 
-    midflt_IEEE_deinit(&b);
+    midflt_ieee_deinit(&b);
 }
 
 // does no sign checks and doesnt detect special cases
@@ -792,7 +792,7 @@ static void ieee_sub_base(IEEE *a, const IEEE *og_b)
     ieee_post_op_correct(a);
 
     midint_ext(&a->mant, ieee_mant_n_bits(a->kind), false);
-    midflt_IEEE_deinit(&b);
+    midflt_ieee_deinit(&b);
 }
 
 // handles special cases when adding or subtracting.
@@ -875,7 +875,7 @@ void midflt_ieee_add(struct midflt_IEEE *a, const struct midflt_IEEE *b)
             auto tmp_b = midflt_ieee_copy(b);
             ieee_sub_base(&tmp_b, a);
 
-            midflt_IEEE_deinit(a);
+            midflt_ieee_deinit(a);
             *a = tmp_b;
 
             return;
@@ -913,7 +913,7 @@ void midflt_ieee_sub(struct midflt_IEEE *a, const struct midflt_IEEE *b)
         auto tmp_b = midflt_ieee_copy(b);
         ieee_sub_base(&tmp_b, a);
 
-        midflt_IEEE_deinit(a);
+        midflt_ieee_deinit(a);
         *a = tmp_b;
         a->is_neg = true;
     } else if (a->is_neg && b->is_neg && midflt_ieee_is_gt(a, b)) {
@@ -923,7 +923,7 @@ void midflt_ieee_sub(struct midflt_IEEE *a, const struct midflt_IEEE *b)
         a->is_neg = false;
         ieee_sub_base(&tmp_b, a);
 
-        midflt_IEEE_deinit(a);
+        midflt_ieee_deinit(a);
         *a = tmp_b;
     } else if (a->is_neg && !b->is_neg) {
         // -a - +b == -(+b - -a) == -(+b + +a) == -(+a + +b)
@@ -1373,13 +1373,13 @@ static IEEE ieee_approx_log2_base(const IEEE *self, int n_iters)
 
         auto tmp = ieee_pow_neg_two(m, self->kind, self->rounding);
         midflt_ieee_add(&res, &tmp);
-        midflt_IEEE_deinit(&tmp);
+        midflt_ieee_deinit(&tmp);
 
         if (midflt_ieee_is_one(&x))
             break;
     }
 
-    midflt_IEEE_deinit(&x);
+    midflt_ieee_deinit(&x);
     return res;
 }
 
@@ -1406,7 +1406,7 @@ static IEEE ieee_log2_base(const IEEE *self)
         } else {
             auto tmp = ieee_pow_neg_two(m, self->kind, self->rounding);
             midflt_ieee_add(&res, &tmp);
-            midflt_IEEE_deinit(&tmp);
+            midflt_ieee_deinit(&tmp);
         }
 
         if (midflt_ieee_is_one(&x))
@@ -1428,7 +1428,7 @@ static IEEE ieee_log2_base(const IEEE *self)
         midint_ext(&res.mant, res.mant.n_bits - 1, false);
     }
 
-    midflt_IEEE_deinit(&x);
+    midflt_ieee_deinit(&x);
     return res;
 }
 
@@ -1447,7 +1447,7 @@ void midflt_ieee_approx_log2(struct midflt_IEEE *self, int n_iters)
         auto tmp = ieee_approx_log2_base(self, n_iters);
         ieee_post_op_correct(&tmp);
 
-        midflt_IEEE_deinit(self);
+        midflt_ieee_deinit(self);
         *self = tmp;
     }
 }
@@ -1467,7 +1467,7 @@ void midflt_ieee_log2(struct midflt_IEEE *self)
         auto tmp = ieee_log2_base(self);
         ieee_post_op_correct(&tmp);
 
-        midflt_IEEE_deinit(self);
+        midflt_ieee_deinit(self);
         *self = tmp;
     }
 }
@@ -1545,8 +1545,8 @@ static IEEE ieee_compute_ln2(IEEEKind kind, Rounding rounding)
 
     auto ret = midflt_ieee_init_manual(&mant_bits, -1, false, kind, rounding);
 
-    mid_APInt_deinit(&mant_bits);
-    mid_APInt_deinit(&raw_mant_bits);
+    midint_deinit(&mant_bits);
+    midint_deinit(&raw_mant_bits);
     return ret;
 }
 
@@ -1572,8 +1572,8 @@ static IEEE ieee_compute_log10_2(IEEEKind kind, Rounding rounding)
 
     auto ret = midflt_ieee_init_manual(&mant_bits, -2, false, kind, rounding);
 
-    mid_APInt_deinit(&mant_bits);
-    mid_APInt_deinit(&raw_mant_bits);
+    midint_deinit(&mant_bits);
+    midint_deinit(&raw_mant_bits);
     return ret;
 }
 
@@ -1626,7 +1626,7 @@ void midflt_ieee_approx_ln(struct midflt_IEEE *self, int n_iters)
     midflt_ieee_approx_log2(self, n_iters);
     midflt_ieee_mul(self, &ln2);
 
-    midflt_IEEE_deinit(&ln2);
+    midflt_ieee_deinit(&ln2);
 }
 
 void midflt_ieee_ln(struct midflt_IEEE *self)
@@ -1636,7 +1636,7 @@ void midflt_ieee_ln(struct midflt_IEEE *self)
     midflt_ieee_log2(self);
     midflt_ieee_mul(self, &ln2);
 
-    midflt_IEEE_deinit(&ln2);
+    midflt_ieee_deinit(&ln2);
 }
 
 void midflt_approx_ln(struct mid_APFloat *self, int n_iters)
@@ -1662,7 +1662,7 @@ void midflt_ieee_log10(struct midflt_IEEE *self)
     midflt_ieee_log2(self);
     midflt_ieee_mul(self, &log_2);
 
-    midflt_IEEE_deinit(&log_2);
+    midflt_ieee_deinit(&log_2);
 }
 
 void midflt_log10(struct mid_APFloat *self)

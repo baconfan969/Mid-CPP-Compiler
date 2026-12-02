@@ -2,12 +2,12 @@
 #include "apfloat.h"
 #include "lexer/token_type.h"
 
-void midlex_Token_deinit(struct midlex_Token *self)
+void midlex_token_deinit(struct midlex_Token *self)
 {
     if (midlex_is_fltlit(self->type)) {
-        mid_APFloat_deinit(&self->val.flt);
+        midflt_deinit(&self->val.flt);
     } else if (midlex_is_numlit(self->type)) {
-        mid_APInt_deinit(&self->val.i);
+        midint_deinit(&self->val.i);
     }
 }
 

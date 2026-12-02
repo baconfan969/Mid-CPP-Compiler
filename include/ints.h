@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-// good nuff
+// good enough for now
 typedef int64_t mid_isize;
 #define MID_PRIdsz PRId64
 #define MID_PRIisz PRIi64

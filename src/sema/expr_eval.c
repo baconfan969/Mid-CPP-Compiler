@@ -62,7 +62,7 @@ static struct midlit_Value eval_subscr_ref(const struct midlit_Value *lhs,
         if (!midlit_inc_ptr(&midlit_v(&elem_ptr)->ptr,
                             midint_to_sint(&midlit_v(idx)->i))) {
             *failed = true;
-            midlit_Value_deinit(&elem_ptr);
+            midlit_value_deinit(&elem_ptr);
             return (struct midlit_Value){};
         }
 
@@ -182,7 +182,7 @@ static struct midlit_Value *eval_memb_sel_ref(const struct midpar_Expr *expr,
 
     const char *field_name = expr->info.args.arr[1].info.ident;
     struct midlit_Value *field =
-        midsema_get_structlit_field(&midlit_v(lhs)->struct_, field_name);
+        midsema_get_struct_lit_field(&midlit_v(lhs)->struct_, field_name);
     assert(field);
 
     return field;
@@ -237,7 +237,7 @@ static struct midlit_Value *ref_eval_subscr(
         eval_expr(&expr->info.args.arr[1], scope, deinit_queue, f_args, failed,
                   recursion_depth);
     if (*failed) {
-        midlit_Value_deinit(&lhs);
+        midlit_value_deinit(&lhs);
         return nullptr;
     }
 
@@ -327,7 +327,7 @@ static struct midlit_Value eval_unaryop(const struct midpar_Expr *expr,
             bool is_zero = midflt_is_zero(&res.raw_v.flt);
             enum midflt_Kind kind = res.raw_v.flt.kind;
             enum midflt_Rounding rounding = midflt_get_rounding(&res.raw_v.flt);
-            mid_APFloat_deinit(&res.raw_v.flt);
+            midflt_deinit(&res.raw_v.flt);
             res.raw_v.flt = midflt_init(!is_zero, kind, rounding);
         } else {
             assert(res.raw_kind == MIDLIT_VALUE_STR);
@@ -363,7 +363,7 @@ static struct midlit_Value eval_unaryop(const struct midpar_Expr *expr,
         struct midlit_Value *val = midlit_deref_ptr(&res.raw_v.ptr);
         if (!val) {
             *failed = true;
-            midlit_Value_deinit(&res);
+            midlit_value_deinit(&res);
             return (struct midlit_Value){};
         }
         midgen_dynpush(deinit_queue, res);
@@ -433,7 +433,7 @@ eval_arith_ptr_binop(const struct midpar_Expr *expr,
     }
 
     if (*failed) {
-        midlit_Value_deinit(&res);
+        midlit_value_deinit(&res);
         return (struct midlit_Value){};
     }
 
@@ -670,9 +670,9 @@ static struct midlit_Value eval_binop(const struct midpar_Expr *expr,
     return res;
 
 failure:
-    midlit_Value_deinit(&res_lhs);
+    midlit_value_deinit(&res_lhs);
     if (rhs_evaled)
-        midlit_Value_deinit(&res_rhs);
+        midlit_value_deinit(&res_rhs);
 
     return (struct midlit_Value){};
 }
@@ -857,7 +857,7 @@ struct midlit_Value midsema_eval_expr_ex(const struct midpar_Expr *expr,
     struct midlit_Value res =
         eval_expr(expr, scope, &deinit_queue, nullptr, failed, 0);
 
-    midgen_dyndeinit(&deinit_queue, midlit_Value_deinit);
+    midgen_dyndeinit(&deinit_queue, midlit_value_deinit);
 
     if (*failed)
         return (struct midlit_Value){};
@@ -873,7 +873,7 @@ struct midlit_Value midsema_eval_expr_ex(const struct midpar_Expr *expr,
 
         if (res.is_rtval && res.raw_kind != MIDLIT_VALUE_REF) {
             *failed = true;
-            midlit_Value_deinit(&res);
+            midlit_value_deinit(&res);
             res = (struct midlit_Value){};
         }
     }
@@ -920,7 +920,7 @@ static bool fold_expr(struct midpar_Expr *expr,
     struct midpar_Type ret = midpar_copy_type(&expr->ret);
     enum midpar_ExprValueType valtype = expr->valtype;
 
-    midpar_Expr_deinit(expr);
+    midpar_expr_deinit(expr);
 
     *expr = (struct midpar_Expr){.info.val = val,
                                  .tok = tok,

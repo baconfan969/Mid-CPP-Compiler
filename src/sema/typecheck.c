@@ -265,7 +265,7 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
             expr->ret.func.name = midsema_deref_identptr(&type.named)->name;
         }
 
-        midpar_Type_deinit(&type);
+        midpar_type_deinit(&type);
     } else {
         assert(midsema_ident_type(scope, ident, &expr->ret));
     }

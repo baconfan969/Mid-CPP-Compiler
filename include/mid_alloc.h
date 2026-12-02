@@ -10,7 +10,7 @@ extern "C" {
 
 static inline void *mid_malloc(size_t n)
 {
-    void *ret = malloc(n);
+    void *ret = (void *)malloc(n);
     if (!ret) {
         perror("mid_malloc");
         abort();
@@ -20,7 +20,7 @@ static inline void *mid_malloc(size_t n)
 
 static inline void *mid_calloc(size_t nmemb, size_t size)
 {
-    void *ret = calloc(nmemb, size);
+    void *ret = (void *)calloc(nmemb, size);
     if (!ret) {
         perror("mid_calloc");
         abort();
@@ -30,7 +30,7 @@ static inline void *mid_calloc(size_t nmemb, size_t size)
 
 static inline void *mid_realloc(void *p, size_t n)
 {
-    void *ret = realloc(p, n);
+    void *ret = (void *)realloc(p, n);
     if (!ret) {
         perror("mid_realloc");
         abort();

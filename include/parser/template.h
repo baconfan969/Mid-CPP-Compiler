@@ -3,7 +3,6 @@
 #include "astvec.h"
 #include "diag.h"
 #include "generics/dynarray.h"
-#include "ints.h"
 #include "lexer/token.h"
 #include "parser/allocator.h"
 #include "parser/expr.h"
@@ -34,7 +33,7 @@ struct midpar_TmpltArg {
 };
 midgen_dynarray_struct_named(midpar_TmpltArgVec, struct midpar_TmpltArg);
 
-void midpar_TmpltArg_deinit(struct midpar_TmpltArg *self);
+void midpar_tmplt_arg_deinit(struct midpar_TmpltArg *self);
 struct midpar_TmpltArg midpar_copy_tmplt_arg(struct midpar_TmpltArg *src);
 struct midpar_TmpltArgVec
 midpar_copy_tmplt_argvec(const struct midpar_TmpltArgVec *src);
@@ -47,7 +46,7 @@ struct midpar_TmpltInst {
 };
 midgen_dynarray_struct_named(midpar_TmpltInstVec, struct midpar_TmpltInst);
 
-void midpar_TmpltInst_deinit(struct midpar_TmpltInst *self);
+void midpar_tmplt_inst_deinit(struct midpar_TmpltInst *self);
 
 struct midpar_Tmplt {
     struct midpar_TmpltInstVec insts;
@@ -56,7 +55,7 @@ struct midpar_Tmplt {
     struct midsema_Scope *scope;
 };
 
-void midpar_Tmplt_deinit(struct midpar_Tmplt *self);
+void midpar_tmplt_deinit(struct midpar_Tmplt *self);
 void midpar_copy_tmplt(struct midpar_Tmplt *dest,
                        const struct midpar_Tmplt *src,
                        struct midsema_Scope *dest_scope,
@@ -76,7 +75,7 @@ struct midpar_TmpltNonTypeParam {
     bool variadic;
 };
 
-void midpar_TmpltNonTypeParam_deinit(struct midpar_TmpltNonTypeParam *self);
+void midpar_tmplt_non_type_param_deinit(struct midpar_TmpltNonTypeParam *self);
 
 struct midpar_TmpltTypeParam {
     const char *name;
@@ -85,7 +84,7 @@ struct midpar_TmpltTypeParam {
     bool variadic;
 };
 
-void midpar_TmpltTypeParam_deinit(struct midpar_TmpltTypeParam *self);
+void midpar_tmplt_type_param_deinit(struct midpar_TmpltTypeParam *self);
 
 struct midpar_TmpltTmpltParam {
     struct midpar_Tmplt *tmplt;
@@ -95,7 +94,7 @@ struct midpar_TmpltTmpltParam {
     bool variadic;
 };
 
-void midpar_TmpltTmpltParam_deinit(struct midpar_TmpltTmpltParam *self);
+void midpar_tmplt_tmplt_param_deinit(struct midpar_TmpltTmpltParam *self);
 
 struct midpar_TmpltParam {
     // NOTE: THIS UNION NEEDS TO GO FIRST TO ALLOW POINTER CONVERSIONS
@@ -107,7 +106,7 @@ struct midpar_TmpltParam {
     enum midpar_TmpltParamType kind;
 };
 
-void midpar_TmpltParam_deinit(struct midpar_TmpltParam *self);
+void midpar_tmplt_param_deinit(struct midpar_TmpltParam *self);
 void midpar_copy_tmplt_param(struct midpar_TmpltParam *dest,
                              const struct midpar_TmpltParam *src,
                              struct midpar_Allocators *allocs);

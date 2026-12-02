@@ -31,7 +31,7 @@ struct midsema_IdentFuncInfo {
                                        // default argument
 };
 
-void midsema_IdentFuncInfo_deinit(struct midsema_IdentFuncInfo *self);
+void midsema_ident_func_info_deinit(struct midsema_IdentFuncInfo *self);
 
 struct midsema_IdentClassInfo {
     struct midsema_Scope *def_scope;
@@ -51,7 +51,7 @@ struct midsema_Ident {
 };
 midgen_dynarray_struct_named(midsema_IdentVec, struct midsema_Ident);
 
-void midsema_Ident_deinit(struct midsema_Ident *self);
+void midsema_ident_deinit(struct midsema_Ident *self);
 struct midsema_Scope *midsema_ident_scope(const struct midsema_Ident *self);
 bool midsema_ident_is_tmplt(enum midsema_IdentType type);
 
@@ -81,7 +81,7 @@ midgen_dynarray_struct_named(midsema_IdentPtrVec, struct midsema_IdentPtr);
 struct midsema_IdentPtr midsema_create_identptr(struct midsema_Ident *ident);
 // creates an ident ptr pointing to the last identifier in parent
 struct midsema_IdentPtr midsema_identptr_to_last(struct midsema_Scope *parent);
-struct midsema_IdentPtr midsema_IdentPtr_null(struct midsema_Scope *parent);
+struct midsema_IdentPtr midsema_identptr_null(struct midsema_Scope *parent);
 bool midsema_is_identptr_null(const struct midsema_IdentPtr *self);
 struct midsema_Ident *
 midsema_deref_identptr(const struct midsema_IdentPtr *self);

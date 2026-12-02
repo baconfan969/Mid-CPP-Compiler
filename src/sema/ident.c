@@ -14,16 +14,16 @@ bool midsema_is_nce_ident(enum midsema_IdentType type)
            type == MIDSEMA_IDENTTYPE_CLASS || type == MIDSEMA_IDENTTYPE_ENUM;
 }
 
-void midsema_IdentFuncInfo_deinit(struct midsema_IdentFuncInfo *self)
+void midsema_ident_func_info_deinit(struct midsema_IdentFuncInfo *self)
 {
     free(self->default_args);
 }
 
-void midsema_Ident_deinit(struct midsema_Ident *self)
+void midsema_ident_deinit(struct midsema_Ident *self)
 {
     if (self->type == MIDSEMA_IDENTTYPE_FUNC ||
         self->type == MIDSEMA_IDENTTYPE_TMPLT_FUNC)
-        midsema_IdentFuncInfo_deinit(&self->func_info);
+        midsema_ident_func_info_deinit(&self->func_info);
 }
 
 static struct midsema_IdentFuncInfo

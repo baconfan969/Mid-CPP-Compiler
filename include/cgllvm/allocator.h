@@ -12,7 +12,7 @@ struct midllvm_Allocators {
     struct midllvm_ScopeBump scope;
 };
 
-void midllvm_Allocators_deinit(struct midllvm_Allocators *allocs);
+void midllvm_allocators_deinit(struct midllvm_Allocators *allocs);
 
 #ifdef __cplusplus
 }

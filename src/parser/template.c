@@ -58,14 +58,14 @@ midpar_copy_tmplt_argvec(const struct midpar_TmpltArgVec *src)
     return ret;
 }
 
-void midpar_TmpltInst_deinit(struct midpar_TmpltInst *self)
+void midpar_tmplt_inst_deinit(struct midpar_TmpltInst *self)
 {
-    midgen_dyndeinit(&self->args, midpar_TmpltArg_deinit);
+    midgen_dyndeinit(&self->args, midpar_tmplt_arg_deinit);
 }
 
-void midpar_Tmplt_deinit(struct midpar_Tmplt *self)
+void midpar_tmplt_deinit(struct midpar_Tmplt *self)
 {
-    midgen_dyndeinit(&self->insts, midpar_TmpltInst_deinit);
+    midgen_dyndeinit(&self->insts, midpar_tmplt_inst_deinit);
     midgen_dyndeinit(&self->params);
 }
 
@@ -93,37 +93,37 @@ void midpar_copy_tmplt(struct midpar_Tmplt *dest,
                      dest->scope, allocs);
 }
 
-void midpar_TmpltNonTypeParam_deinit(struct midpar_TmpltNonTypeParam *self)
+void midpar_tmplt_non_type_param_deinit(struct midpar_TmpltNonTypeParam *self)
 {
-    midpar_Type_deinit(&self->type);
+    midpar_type_deinit(&self->type);
 }
 
-void midpar_TmpltTypeParam_deinit(struct midpar_TmpltTypeParam *self)
+void midpar_tmplt_type_param_deinit(struct midpar_TmpltTypeParam *self)
 {
     if (self->def_arg) {
-        midpar_Type_deinit(self->def_arg);
+        midpar_type_deinit(self->def_arg);
         free(self->def_arg);
     }
 }
 
-void midpar_TmpltTmpltParam_deinit(struct midpar_TmpltTmpltParam *self)
+void midpar_tmplt_tmplt_param_deinit(struct midpar_TmpltTmpltParam *self)
 {
     (void)self;
 }
 
-void midpar_TmpltParam_deinit(struct midpar_TmpltParam *self)
+void midpar_tmplt_param_deinit(struct midpar_TmpltParam *self)
 {
     switch (self->kind) {
     case MIDPAR_TMPLTPARAM_NONTYPE:
-        midpar_TmpltNonTypeParam_deinit(&self->non_type);
+        midpar_tmplt_non_type_param_deinit(&self->non_type);
         break;
 
     case MIDPAR_TMPLTPARAM_TYPE:
-        midpar_TmpltTypeParam_deinit(&self->type);
+        midpar_tmplt_type_param_deinit(&self->type);
         break;
 
     case MIDPAR_TMPLTPARAM_TMPLT:
-        midpar_TmpltTmpltParam_deinit(&self->tmplt);
+        midpar_tmplt_tmplt_param_deinit(&self->tmplt);
         break;
     }
 }
@@ -505,15 +505,15 @@ midlex_TokenIter midpar_parse_tmplt(struct midpar_Tmplt *self,
     return child_end;
 }
 
-void midpar_TmpltArg_deinit(struct midpar_TmpltArg *self)
+void midpar_tmplt_arg_deinit(struct midpar_TmpltArg *self)
 {
     switch (self->kind) {
     case MIDPAR_TMPLTARG_NONTYPE:
-        midpar_Expr_deinit(&self->non_type);
+        midpar_expr_deinit(&self->non_type);
         break;
 
     case MIDPAR_TMPLTARG_TYPE:
-        midpar_Type_deinit(&self->type);
+        midpar_type_deinit(&self->type);
         break;
 
     case MIDPAR_TMPLTARG_TMPLT:

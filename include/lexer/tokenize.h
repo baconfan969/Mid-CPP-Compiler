@@ -18,7 +18,7 @@ struct midlex_Tokenize {
 
 struct midlex_Tokenize midlex_tokenize(const char *src, const char *file);
 
-void midlex_Tokenize_deinit(struct midlex_Tokenize *self);
+void midlex_tokenize_deinit(struct midlex_Tokenize *self);
 
 #ifdef __cplusplus
 }

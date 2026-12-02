@@ -16,7 +16,7 @@ struct midpar_Allocators {
     struct midsema_ScopeBump scope;
 };
 
-void midpar_Allocators_deinit(struct midpar_Allocators *allocers);
+void midpar_allocators_deinit(struct midpar_Allocators *allocers);
 
 #ifdef __cplusplus
 }

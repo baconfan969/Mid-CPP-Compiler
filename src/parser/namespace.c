@@ -2,7 +2,6 @@
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
-#include "ints.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
 #include "parser/allocator.h"
@@ -12,7 +11,7 @@
 #include "sema/ident.h"
 #include "sema/scope.h"
 
-void midpar_Namespace_deinit(struct midpar_Namespace *self)
+void midpar_namespace_deinit(struct midpar_Namespace *self)
 {
     midgen_dyndeinit(&self->childs);
 }

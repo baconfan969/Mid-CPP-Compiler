@@ -50,7 +50,7 @@ struct midlit_String {
 };
 midgen_dynarray_struct_named(midlit_StringVec, struct midlit_String);
 
-void midlit_String_deinit(struct midlit_String *self);
+void midlit_string_deinit(struct midlit_String *self);
 void midlit_setup_string_nums(struct midlit_String *self);
 mid_isize midlit_strlit_len(const struct midlit_String *strlit);
 void midlit_fprint_strlit(FILE *out, const struct midlit_String *self);
@@ -61,7 +61,7 @@ struct midlit_Array {
     uint_least64_t len;
 };
 
-void midlit_Array_deinit(struct midlit_Array *self);
+void midlit_array_deinit(struct midlit_Array *self);
 struct midlit_Array midlit_copy_array(const struct midlit_Array *src);
 void midlit_fprint_array(FILE *out, const struct midlit_Array *self);
 void midlit_print_array(const struct midlit_Array *self);
@@ -176,7 +176,7 @@ struct midlit_Value {
 };
 midgen_dynarray_struct_named(midlit_ValueVec, struct midlit_Value);
 
-void midlit_Value_deinit(struct midlit_Value *self);
+void midlit_value_deinit(struct midlit_Value *self);
 struct midlit_Value midlit_copy_value(const struct midlit_Value *src);
 
 struct midlit_Value midlit_create_rtval(const struct midpar_Type *type);

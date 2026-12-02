@@ -46,7 +46,7 @@ struct midpar_Class {
     bool has_def;
 };
 
-void midpar_Class_deinit(struct midpar_Class *self);
+void midpar_class_deinit(struct midpar_Class *self);
 void midpar_copy_class(struct midpar_Class *dest,
                        const struct midpar_Class *src,
                        struct midsema_Scope *dest_scope,

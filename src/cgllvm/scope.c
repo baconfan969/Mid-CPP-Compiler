@@ -5,9 +5,9 @@
 #include "parser/ast.h"
 #include <string.h>
 
-void midllvm_Scope_deinit(struct midllvm_Scope *self)
+void midllvm_scope_deinit(struct midllvm_Scope *self)
 {
-    midgen_dyndeinit(&self->idents, midllvm_Ident_deinit);
+    midgen_dyndeinit(&self->idents, midllvm_ident_deinit);
     midgen_dyndeinit(&self->childs);
 }
 

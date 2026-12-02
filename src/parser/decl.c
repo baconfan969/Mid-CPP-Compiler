@@ -49,7 +49,7 @@ static bool is_ambig_param(midlex_TokenIter start, midlex_TokenIter *out_end,
                midsema_n_indir(&inst->type) == 0 && !inst->type.lv_ref &&
                !inst->type.rv_ref && !has_dquals;
 
-    midpar_ASTNode_deinit(&decl);
+    midpar_ast_node_deinit(&decl);
     return ret;
 }
 
@@ -132,6 +132,6 @@ bool midpar_decl_is_func(midlex_TokenIter start, struct midsema_Scope *scope,
 
     if (out_mvp)
         *out_mvp = mvp;
-    midpar_Type_deinit(&type);
+    midpar_type_deinit(&type);
     return ret;
 }

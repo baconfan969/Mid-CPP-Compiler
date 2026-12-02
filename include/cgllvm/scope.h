@@ -21,7 +21,7 @@ struct midllvm_Scope {
                          // func name
 };
 
-void midllvm_Scope_deinit(struct midllvm_Scope *self);
+void midllvm_scope_deinit(struct midllvm_Scope *self);
 
 const struct midllvm_Ident *
 midllvm_find_ident_const(const struct midllvm_Scope *scope, const char *name,

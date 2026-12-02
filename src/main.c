@@ -184,7 +184,7 @@ static void test_struct_lits(struct midpar_ASTNode *root)
     midsema_print_structlit(&lit);
     printf("\n");
 
-    midsema_StructLit_deinit(&lit);
+    midsema_struct_lit_deinit(&lit);
 }
 */
 
@@ -249,13 +249,13 @@ int main(int argc, char **argv)
 parser_failed:
     // the root scope and root node need to be deallocated manually cuz they
     // weren't dynamically allocated
-    midsema_Scope_deinit(&scope);
-    midpar_ASTNode_deinit(&root);
+    midsema_scope_deinit(&scope);
+    midpar_ast_node_deinit(&root);
     midgen_dyndeinit(&parser_diags, middiag_deinit);
 tokenize_failed:
-    midlex_Tokenize_deinit(&lex);
+    midlex_tokenize_deinit(&lex);
     free(src);
 
-    midpar_Allocators_deinit(&allocs);
+    midpar_allocators_deinit(&allocs);
     return ret;
 }

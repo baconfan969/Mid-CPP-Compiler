@@ -43,7 +43,7 @@ struct midpar_VarDeclInst {
 midgen_dynarray_struct_named(midpar_VarDeclInstPVec,
                              struct midpar_VarDeclInst *);
 
-void midpar_VarDeclInst_deinit(struct midpar_VarDeclInst *self);
+void midpar_var_decl_inst_deinit(struct midpar_VarDeclInst *self);
 void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
                                const struct midpar_VarDeclInst *src,
                                struct midsema_Scope *dest_scope,
@@ -55,7 +55,7 @@ struct midpar_VarDecl {
 midgen_dynarray_struct_named(midpar_VarDeclVec, struct midpar_VarDecl);
 midgen_dynarray_struct_named(midpar_VarDeclPVec, struct midpar_VarDecl *);
 
-void midpar_VarDecl_deinit(struct midpar_VarDecl *self);
+void midpar_var_decl_deinit(struct midpar_VarDecl *self);
 void midpar_copy_var_decl(struct midpar_VarDecl *dest,
                           const struct midpar_VarDecl *src,
                           struct midsema_Scope *dest_scope,

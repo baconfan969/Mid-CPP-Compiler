@@ -3,7 +3,7 @@
 #include "parser/ast.h"
 #include "parser/astvec.h"
 
-void midpar_Enum_deinit(struct midpar_Enum *self)
+void midpar_enum_deinit(struct midpar_Enum *self)
 {
     midgen_dyndeinit(&self->nodes);
 }

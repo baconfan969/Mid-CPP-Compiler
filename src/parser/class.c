@@ -20,7 +20,7 @@
 #include "sema/scope.h"
 #include "sema/typecheck.h"
 
-void midpar_Class_deinit(struct midpar_Class *self)
+void midpar_class_deinit(struct midpar_Class *self)
 {
     midgen_dyndeinit(&self->childs);
     midgen_dyndeinit(&self->pub_childs);
@@ -462,7 +462,7 @@ static midlex_TokenIter parse_class_instances(
                                           .skip_init = skip_def},
         allocs, diags);
 
-    midpar_Type_deinit(&base);
+    midpar_type_deinit(&base);
     return end;
 }
 

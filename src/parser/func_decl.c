@@ -38,20 +38,20 @@ static struct mid_Diag missing_default_arg_err(const char *func,
     };
 }
 
-void midpar_CtorMemberInit_deinit(struct midpar_CtorMemberInit *self)
+void midpar_ctor_member_init_deinit(struct midpar_CtorMemberInit *self)
 {
     for (mid_isize i = 0; i < self->n_args; ++i) {
-        midpar_Expr_deinit(&self->args[i]);
+        midpar_expr_deinit(&self->args[i]);
     }
     free(self->args);
 }
 
-void midpar_FuncDecl_deinit(struct midpar_FuncDecl *self)
+void midpar_func_decl_deinit(struct midpar_FuncDecl *self)
 {
     midgen_dyndeinit(&self->nodes);
     midgen_dyndeinit(&self->params);
     midgen_dyndeinit(&self->memb_inits);
-    midpar_Type_deinit(&self->ret);
+    midpar_type_deinit(&self->ret);
 }
 
 void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,

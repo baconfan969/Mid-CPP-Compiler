@@ -1455,10 +1455,10 @@ struct midlex_Tokenize midlex_tokenize(const char *src, const char *file)
     return lex;
 }
 
-void midlex_Tokenize_deinit(struct midlex_Tokenize *self)
+void midlex_tokenize_deinit(struct midlex_Tokenize *self)
 {
-    midgen_dyndeinit(&self->toks, midlex_Token_deinit);
+    midgen_dyndeinit(&self->toks, midlex_token_deinit);
     midgen_dyndeinit(&self->symtbl, midsymb_deinit_symbol);
-    midgen_dyndeinit(&self->str_lits, midlit_String_deinit);
+    midgen_dyndeinit(&self->str_lits, midlit_string_deinit);
     midgen_dyndeinit(&self->diags, middiag_deinit);
 }

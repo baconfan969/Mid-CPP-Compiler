@@ -53,7 +53,7 @@ struct midpar_Expr {
     bool constant;    // can be evaluated at compile time
 };
 
-void midpar_Expr_deinit(struct midpar_Expr *expr);
+void midpar_expr_deinit(struct midpar_Expr *expr);
 struct midpar_Expr midpar_copy_expr(const struct midpar_Expr *expr);
 // stops when reaching end_type
 struct midpar_Expr midpar_parse_expr(midlex_TokenIter start,

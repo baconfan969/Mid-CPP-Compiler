@@ -526,8 +526,8 @@ enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec)
         else
             new_spec = MIDPAR_TYPESPEC_UINT;
 
-        mid_APInt_deinit(&spec_max);
-        mid_APInt_deinit(&spec_min);
+        midint_deinit(&spec_max);
+        midint_deinit(&spec_min);
         return new_spec;
     } else {
         return spec;
@@ -800,7 +800,7 @@ struct mid_APInt midsema_sizeof_type(const struct midpar_Type *type)
     auto char_bytes = midint_init(64, midtype_char_size, false);
     midint_udiv(&bytes, &char_bytes);
 
-    mid_APInt_deinit(&char_bytes);
+    midint_deinit(&char_bytes);
     return bytes;
 }
 

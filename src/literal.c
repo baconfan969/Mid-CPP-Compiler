@@ -22,15 +22,15 @@
 #include <stdio.h>
 #include <wchar.h>
 
-void midlit_Array_deinit(struct midlit_Array *self)
+void midlit_array_deinit(struct midlit_Array *self)
 {
     for (uint_least64_t i = 0; i < self->len; ++i) {
-        midlit_Value_deinit(&self->elems[i]);
+        midlit_value_deinit(&self->elems[i]);
     }
     free(self->elems);
 }
 
-void midlit_Value_deinit(struct midlit_Value *self)
+void midlit_value_deinit(struct midlit_Value *self)
 {
     switch (self->raw_kind) {
     case MIDLIT_VALUE_NONE:
@@ -38,29 +38,29 @@ void midlit_Value_deinit(struct midlit_Value *self)
 
     case MIDLIT_VALUE_SIGNED_INT:
     case MIDLIT_VALUE_UNSIGNED_INT:
-        mid_APInt_deinit(&self->raw_v.i);
+        midint_deinit(&self->raw_v.i);
         break;
 
     case MIDLIT_VALUE_FLOAT:
-        mid_APFloat_deinit(&self->raw_v.flt);
+        midflt_deinit(&self->raw_v.flt);
         break;
 
     case MIDLIT_VALUE_STR:
         break;
 
     case MIDLIT_VALUE_ARRAY:
-        midlit_Array_deinit(&self->raw_v.arr);
+        midlit_array_deinit(&self->raw_v.arr);
         break;
 
     case MIDLIT_VALUE_PTR:
         break;
 
     case MIDLIT_VALUE_STRUCT:
-        midsema_StructLit_deinit(&self->raw_v.struct_);
+        midsema_struct_lit_deinit(&self->raw_v.struct_);
         break;
 
     case MIDLIT_VALUE_UNION:
-        midsema_UnionLit_deinit(&self->raw_v.union_);
+        midsema_union_lit_deinit(&self->raw_v.union_);
         break;
 
     case MIDLIT_VALUE_REF:
@@ -201,7 +201,7 @@ struct midlit_Value midlit_copy_value(const struct midlit_Value *src)
         break;
 
     case MIDLIT_VALUE_STRUCT:
-        ret.raw_v.struct_ = midsema_copy_structlit(&midlit_v(src)->struct_);
+        ret.raw_v.struct_ = midsema_copy_struct_lit(&midlit_v(src)->struct_);
         break;
 
     case MIDLIT_VALUE_UNION:
@@ -231,7 +231,7 @@ int midlit_strtype_char_size(enum midlit_StringType type)
     }
 }
 
-void midlit_String_deinit(struct midlit_String *self)
+void midlit_string_deinit(struct midlit_String *self)
 {
     switch (self->type) {
     case MIDLIT_STRINGTYPE_CHAR:
@@ -252,7 +252,7 @@ void midlit_String_deinit(struct midlit_String *self)
     }
 
     for (uint_least64_t i = 0; i <= self->len; ++i) {
-        midlit_Value_deinit(&self->nums[i]);
+        midlit_value_deinit(&self->nums[i]);
     }
     free(self->nums);
 }
@@ -471,7 +471,7 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val)
         break;
 
     case MIDLIT_VALUE_STRUCT:
-        midsema_fprint_structlit(out, &val->raw_v.struct_);
+        midsema_fprint_struct_lit(out, &val->raw_v.struct_);
         break;
 
     case MIDLIT_VALUE_UNION:
@@ -768,8 +768,8 @@ static struct mid_APInt read_intlit_common(const char *str, mid_isize start,
         midint_assign(&prev, &accum);
     }
 
-    mid_APInt_deinit(&div_res);
-    mid_APInt_deinit(&prev);
+    midint_deinit(&div_res);
+    midint_deinit(&prev);
 
     if (out_end)
         *out_end = i;
@@ -922,7 +922,7 @@ void midlit_convert_value(struct midlit_Value *val,
 
     midlit_convert_value_deinit_queue(val, target, &deinit_queue);
 
-    midgen_dyndeinit(&deinit_queue, midlit_Value_deinit);
+    midgen_dyndeinit(&deinit_queue, midlit_value_deinit);
 }
 
 void midlit_convert_value_deinit_queue(struct midlit_Value *val,
@@ -972,7 +972,7 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
                                               midcmd_get_fpu()->rmode)
                            : midflt_init_uint(&val->raw_v.i, target_flt_kind,
                                               midcmd_get_fpu()->rmode);
-            mid_APInt_deinit(&val->raw_v.i);
+            midint_deinit(&val->raw_v.i);
             val->raw_v.flt = tmp;
         } break;
 
@@ -1006,7 +1006,7 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
         case MIDLIT_VALUE_SIGNED_INT:
         case MIDLIT_VALUE_UNSIGNED_INT: {
             auto tmp = midflt_to_sint(&val->raw_v.flt);
-            mid_APFloat_deinit(&val->raw_v.flt);
+            midflt_deinit(&val->raw_v.flt);
             val->raw_v.i = tmp;
             midint_ext(&val->raw_v.i, target_width,
                        target_kind == MIDLIT_VALUE_SIGNED_INT);
@@ -1134,7 +1134,7 @@ static struct midlit_Value create_rtval_struct(const struct midpar_Type *type)
     assert(node && "cant create an instance of an undefined struct");
     struct midpar_Class *struct_ = &node->class_;
 
-    ret.raw_v.struct_ = midsema_alloc_structlit(struct_);
+    ret.raw_v.struct_ = midsema_alloc_struct_lit(struct_);
 
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(struct_);

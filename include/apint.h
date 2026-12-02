@@ -27,7 +27,7 @@ struct mid_APInt {
     int32_t n_bits; // starts at 1
 };
 
-void mid_APInt_deinit(struct mid_APInt *self);
+void midint_deinit(struct mid_APInt *self);
 struct mid_APInt midint_init(int32_t n_bits, midint_Word val, bool is_signed);
 // doesn't check if val can fit within n_bits
 struct mid_APInt midint_init_no_limit_check(int32_t n_bits, midint_Word val,

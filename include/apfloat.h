@@ -44,7 +44,7 @@ struct midflt_IEEE {
     bool is_neg; // sign bit
 };
 
-void midflt_IEEE_deinit(struct midflt_IEEE *self);
+void midflt_ieee_deinit(struct midflt_IEEE *self);
 struct midflt_IEEE midflt_ieee_init(double val, enum midflt_IEEEKind kind,
                                     enum midflt_Rounding rounding);
 struct midflt_IEEE midflt_ieee_init_uint(const struct mid_APInt *val,
@@ -150,7 +150,7 @@ struct mid_APFloat {
     enum midflt_Kind kind;
 };
 
-void mid_APFloat_deinit(struct mid_APFloat *self);
+void midflt_deinit(struct mid_APFloat *self);
 struct mid_APFloat midflt_init(double val, enum midflt_Kind kind,
                                enum midflt_Rounding rounding);
 struct mid_APFloat midflt_init_uint(const struct mid_APInt *val,

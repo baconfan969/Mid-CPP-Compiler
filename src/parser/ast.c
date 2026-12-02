@@ -24,7 +24,7 @@
 #include <stdio.h>
 #endif
 
-void midpar_ASTNode_deinit(struct midpar_ASTNode *self)
+void midpar_ast_node_deinit(struct midpar_ASTNode *self)
 {
     switch (self->type) {
     case MIDPAR_ASTNODETYPE_ROOT:
@@ -32,46 +32,46 @@ void midpar_ASTNode_deinit(struct midpar_ASTNode *self)
         break;
 
     case MIDPAR_ASTNODETYPE_EXPR:
-        midpar_Expr_deinit(&self->expr);
+        midpar_expr_deinit(&self->expr);
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL:
-        midpar_VarDecl_deinit(&self->var_decl);
+        midpar_var_decl_deinit(&self->var_decl);
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
-        midpar_VarDeclInst_deinit(&self->var_inst);
+        midpar_var_decl_inst_deinit(&self->var_inst);
         break;
 
     case MIDPAR_ASTNODETYPE_FUNC_DECL:
-        midpar_FuncDecl_deinit(&self->func_decl);
+        midpar_func_decl_deinit(&self->func_decl);
         break;
 
     case MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT:
-        midpar_CtorMemberInit_deinit(&self->memb_init);
+        midpar_ctor_member_init_deinit(&self->memb_init);
         break;
 
     case MIDPAR_ASTNODETYPE_ENUM:
-        midpar_Enum_deinit(&self->enum_);
+        midpar_enum_deinit(&self->enum_);
         break;
 
     case MIDPAR_ASTNODETYPE_CLASS:
-        midpar_Class_deinit(&self->class_);
+        midpar_class_deinit(&self->class_);
         break;
 
     case MIDPAR_ASTNODETYPE_NAMESPACE:
-        midpar_Namespace_deinit(&self->nmspace);
+        midpar_namespace_deinit(&self->nmspace);
         break;
 
     case MIDPAR_ASTNODETYPE_RETURN:
         break;
 
     case MIDPAR_ASTNODETYPE_TMPLT:
-        midpar_Tmplt_deinit(&self->tmplt);
+        midpar_tmplt_deinit(&self->tmplt);
         break;
 
     case MIDPAR_ASTNODETYPE_TMPLT_PARAM:
-        midpar_TmpltParam_deinit(&self->tmplt_param);
+        midpar_tmplt_param_deinit(&self->tmplt_param);
         break;
     }
 }

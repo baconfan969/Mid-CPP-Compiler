@@ -124,7 +124,7 @@ struct midpar_TypeArray {
 struct midpar_ASTNode;
 struct midpar_Allocators;
 
-void midpar_Type_deinit(struct midpar_Type *self);
+void midpar_type_deinit(struct midpar_Type *self);
 struct midpar_Type midpar_toktype_to_type(enum midlex_TokenType type);
 struct midpar_Type
 midpar_parse_type(midlex_TokenIter start, midlex_TokenIter *out_end,

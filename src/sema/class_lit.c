@@ -8,15 +8,15 @@
 #include "sema/class.h"
 #include <string.h>
 
-void midsema_StructLit_deinit(struct midsema_StructLit *self)
+void midsema_struct_lit_deinit(struct midsema_StructLit *self)
 {
     for (mid_isize i = 0; i < self->n_dfields; ++i)
-        midlit_Value_deinit(&self->dfields[i]);
+        midlit_value_deinit(&self->dfields[i]);
     free(self->dfields);
 }
 
-static struct midsema_StructLit alloc_structlit(struct midpar_Class *struct_,
-                                                mid_isize n_dfields)
+static struct midsema_StructLit alloc_struct_lit(struct midpar_Class *struct_,
+                                                 mid_isize n_dfields)
 {
     struct midsema_StructLit ret = {};
     ret.class_ = struct_;
@@ -31,19 +31,19 @@ static struct midsema_StructLit alloc_structlit(struct midpar_Class *struct_,
     return ret;
 }
 
-struct midsema_StructLit midsema_alloc_structlit(struct midpar_Class *struct_)
+struct midsema_StructLit midsema_alloc_struct_lit(struct midpar_Class *struct_)
 {
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
 
-    struct midsema_StructLit ret = alloc_structlit(struct_, dfields.len);
+    struct midsema_StructLit ret = alloc_struct_lit(struct_, dfields.len);
 
     midgen_dyndeinit(&dfields);
     return ret;
 }
 
 struct midsema_StructLit
-midsema_copy_structlit(const struct midsema_StructLit *src)
+midsema_copy_struct_lit(const struct midsema_StructLit *src)
 {
     struct midsema_StructLit dst = *src;
     if (src->n_dfields == 0)
@@ -66,7 +66,7 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
 
-    *out_val = alloc_structlit(struct_, dfields.len);
+    *out_val = alloc_struct_lit(struct_, dfields.len);
 
     bool failed = false;
     for (mid_isize i = 0; i < dfields.len; ++i) {
@@ -87,8 +87,8 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
 }
 
 struct midlit_Value *
-midsema_get_structlit_field(const struct midsema_StructLit *self,
-                            const char *field)
+midsema_get_struct_lit_field(const struct midsema_StructLit *self,
+                             const char *field)
 {
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(self->class_);
@@ -106,8 +106,8 @@ midsema_get_structlit_field(const struct midsema_StructLit *self,
         return nullptr;
 }
 
-const char *midsema_structlit_field_name(const struct midsema_StructLit *self,
-                                         mid_isize field)
+const char *midsema_struct_lit_field_name(const struct midsema_StructLit *self,
+                                          mid_isize field)
 {
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(self->class_);
@@ -125,9 +125,9 @@ static void print_indent(FILE *out, int indent)
         fputc(' ', out);
 }
 
-void midsema_fprint_struclit_w_indent(FILE *out,
-                                      const struct midsema_StructLit *self,
-                                      int indent)
+void midsema_fprint_struct_lit_w_indent(FILE *out,
+                                        const struct midsema_StructLit *self,
+                                        int indent)
 {
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(self->class_);
@@ -140,7 +140,7 @@ void midsema_fprint_struclit_w_indent(FILE *out,
         print_indent(out, indent + 4);
         fprintf(out, "'%s' = ", dfields.arr[i]->name);
         if (midlit_kind(&self->dfields[i]) == MIDLIT_VALUE_STRUCT)
-            midsema_fprint_struclit_w_indent(
+            midsema_fprint_struct_lit_w_indent(
                 out, &midlit_v(&self->dfields[i])->struct_, indent + 4);
         else
             midlit_fprint(out, &self->dfields[i]);
@@ -153,19 +153,19 @@ void midsema_fprint_struclit_w_indent(FILE *out,
     midgen_dyndeinit(&dfields);
 }
 
-void midsema_fprint_structlit(FILE *out, const struct midsema_StructLit *self)
+void midsema_fprint_struct_lit(FILE *out, const struct midsema_StructLit *self)
 {
-    midsema_fprint_struclit_w_indent(out, self, 0);
+    midsema_fprint_struct_lit_w_indent(out, self, 0);
 }
 
-void midsema_print_structlit(const struct midsema_StructLit *self)
+void midsema_print_struct_lit(const struct midsema_StructLit *self)
 {
-    midsema_fprint_structlit(stdout, self);
+    midsema_fprint_struct_lit(stdout, self);
 }
 
 struct midlit_Value *
-midsema_structlit_find_field(const struct midsema_StructLit *self,
-                             const char *name)
+midsema_struct_lit_find_field(const struct midsema_StructLit *self,
+                              const char *name)
 {
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(self->class_);
@@ -188,8 +188,8 @@ midsema_structlit_find_field(const struct midsema_StructLit *self,
     return &self->dfields[i];
 }
 
-void midsema_UnionLit_deinit(struct midsema_UnionLit *self)
+void midsema_union_lit_deinit(struct midsema_UnionLit *self)
 {
-    midlit_Value_deinit(self->sel_val);
+    midlit_value_deinit(self->sel_val);
     free(self->sel_val);
 }

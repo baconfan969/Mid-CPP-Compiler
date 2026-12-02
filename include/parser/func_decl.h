@@ -40,7 +40,7 @@ struct midpar_CtorMemberInit {
 midgen_dynarray_struct_named(midpar_CtorMemberInitPVec,
                              struct midpar_CtorMemberInit *);
 
-void midpar_CtorMemberInit_deinit(struct midpar_CtorMemberInit *self);
+void midpar_ctor_member_init_deinit(struct midpar_CtorMemberInit *self);
 void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,
                                 const struct midpar_CtorMemberInit *src);
 
@@ -64,7 +64,7 @@ struct midpar_FuncDecl {
 };
 midgen_dynarray_struct_named(midpar_FuncDeclPVec, struct midpar_FuncDecl *);
 
-void midpar_FuncDecl_deinit(struct midpar_FuncDecl *self);
+void midpar_func_decl_deinit(struct midpar_FuncDecl *self);
 void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
                            const struct midpar_FuncDecl *src,
                            struct midsema_Scope *dest_scope,

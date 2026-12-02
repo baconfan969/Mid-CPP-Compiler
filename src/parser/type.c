@@ -42,14 +42,14 @@ static bool tok_is_namespace_name(const struct midsema_Scope *scope,
            midsema_is_namespace_name(scope, tok->ident);
 }
 
-void midpar_Type_deinit(struct midpar_Type *self)
+void midpar_type_deinit(struct midpar_Type *self)
 {
     if (self->spec == MIDPAR_TYPESPEC_FPTR) {
-        midgen_dyndeinit(&self->fptr->params, midpar_Type_deinit);
-        midpar_Type_deinit(&self->fptr->ret);
+        midgen_dyndeinit(&self->fptr->params, midpar_type_deinit);
+        midpar_type_deinit(&self->fptr->ret);
         free(self->fptr);
     } else if (self->spec == MIDPAR_TYPESPEC_ARRAY) {
-        midpar_Type_deinit(&self->array->elem);
+        midpar_type_deinit(&self->array->elem);
         free(self->array);
     }
 
@@ -352,7 +352,7 @@ static struct midpar_Type type_name_type(midlex_TokenIter start,
     struct midpar_Type ret =
         midsema_instantiate_class_tmplt(tmplt, &args, allocs);
 
-    midgen_dyndeinit(&args, midpar_TmpltArg_deinit);
+    midgen_dyndeinit(&args, midpar_tmplt_arg_deinit);
     return ret;
 }
 
@@ -792,7 +792,7 @@ midpar_parse_type(midlex_TokenIter start, midlex_TokenIter *out_end,
     auto ret = midpar_parse_type_no_base(i, out_end, &base, scope, out_declname,
                                          is_type_id, allocs, diags);
 
-    midpar_Type_deinit(&base);
+    midpar_type_deinit(&base);
     return ret;
 }
 

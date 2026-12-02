@@ -15,10 +15,10 @@
 #include "sema/typecheck.h"
 #include <string.h>
 
-void midsema_Scope_deinit(struct midsema_Scope *self)
+void midsema_scope_deinit(struct midsema_Scope *self)
 {
     midgen_dyndeinit(&self->childs);
-    midgen_dyndeinit(&self->idents, midsema_Ident_deinit);
+    midgen_dyndeinit(&self->idents, midsema_ident_deinit);
 }
 
 void midsema_copy_scope(struct midsema_Scope *dest,

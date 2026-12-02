@@ -43,16 +43,16 @@ static struct midsema_Ident *add_ident(struct midpar_VarDeclInst *inst,
     return old;
 }
 
-void midpar_VarDeclInst_deinit(struct midpar_VarDeclInst *self)
+void midpar_var_decl_inst_deinit(struct midpar_VarDeclInst *self)
 {
     if (self->constexpr_val) {
-        midlit_Value_deinit(self->constexpr_val);
+        midlit_value_deinit(self->constexpr_val);
         free(self->constexpr_val);
     }
 
     if (self->has_ctor)
-        midgen_dyndeinit(&self->ctor.args, midpar_Expr_deinit);
-    midpar_Type_deinit(&self->type);
+        midgen_dyndeinit(&self->ctor.args, midpar_expr_deinit);
+    midpar_type_deinit(&self->type);
 }
 
 void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
@@ -81,7 +81,7 @@ void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
     add_ident(dest, dest_scope);
 }
 
-void midpar_VarDecl_deinit(struct midpar_VarDecl *self)
+void midpar_var_decl_deinit(struct midpar_VarDecl *self)
 {
     midgen_dyndeinit(&self->insts);
 }
@@ -336,7 +336,7 @@ midlex_TokenIter midpar_parse_var_decl(
         base_end, end_types, n_end_types, &base, &self->insts, self,
         parent_scope, flags, allocs, diags);
 
-    midpar_Type_deinit(&base);
+    midpar_type_deinit(&base);
     return end;
 }
 

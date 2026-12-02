@@ -385,7 +385,7 @@ static LLVMValueRef codegen_ptr_arith_expr(const struct midpar_Expr *expr,
         builder, midllvm_convert_parser_type(&deref, context, false), ptr, &off,
         1, "");
 
-    midpar_Type_deinit(&deref);
+    midpar_type_deinit(&deref);
     return ret;
 }
 
@@ -504,7 +504,7 @@ static LLVMValueRef *get_call_args(const struct midpar_Expr *expr,
         auto type = midsema_func_implicit_this_type(&expr->node->func_decl);
         ret[0] = LLVMBuildAlloca(
             builder, midllvm_convert_parser_type(&type, context, false), "");
-        midpar_Type_deinit(&type);
+        midpar_type_deinit(&type);
     } else if (implicit_this) {
         // jank
         auto lhs = &expr->info.args.arr[0];
@@ -537,7 +537,7 @@ static LLVMValueRef codegen_call_expr(const struct midpar_Expr *expr,
         ret = LLVMBuildLoad2(builder,
                              midllvm_convert_parser_type(&type, context, true),
                              args[0], "");
-        midpar_Type_deinit(&type);
+        midpar_type_deinit(&type);
     }
 
     free(args);
@@ -1059,8 +1059,8 @@ void midllvm_codegen(const struct midpar_ASTNode *root)
         codegen_node(root->root.arr[i], &root_scope, &allocs, context, mod,
                      NULL);
 
-    midllvm_Scope_deinit(&root_scope);
-    midllvm_Allocators_deinit(&allocs);
+    midllvm_scope_deinit(&root_scope);
+    midllvm_allocators_deinit(&allocs);
 
     print_module(mod);
     verify_module(mod);

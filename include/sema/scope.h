@@ -32,7 +32,7 @@ struct midsema_Scope {
     enum midsema_ScopeType type;
 };
 
-void midsema_Scope_deinit(struct midsema_Scope *self);
+void midsema_scope_deinit(struct midsema_Scope *self);
 void midsema_copy_scope(struct midsema_Scope *dest,
                         const struct midsema_Scope *src,
                         struct midsema_Scope *dest_parent,
