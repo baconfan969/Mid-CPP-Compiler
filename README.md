@@ -20,9 +20,9 @@ is on C++.
 
 # Building
 
-This compiler has no external dependencies so if you have a C23 compatible
-compiler you should be able to run the following in the project directory to
-build the mcppc binary:
+This compiler has no external dependencies other than CMAKE so if you have a
+C23 compatible compiler you should be able to run the following in the project
+directory to build the mcppc binary:
 
 ```
 cmake .
@@ -35,8 +35,7 @@ The binary should then be in the "bin/" folder:
 bin/mcppc --help
 ```
 
-Note that I have only tested this codebase with CLang 20.1.8 on Linux Mint,
-but it should be completely cross platform.
+Note that I have only tested this codebase with CLang on Linux Mint and macOS.
 
 # Project Structure
 
