@@ -1227,7 +1227,8 @@ struct midlit_TaggedValue midlit_create_rtval(const struct midpar_Type *type)
     return ret;
 }
 
-struct midlit_TaggedValue midlit_create_ref(struct midlit_TaggedValue *self)
+struct midlit_TaggedValue
+midlit_create_ref(const struct midlit_TaggedValue *self)
 {
     while (self->raw_kind == MIDLIT_VALUE_REF)
         self = self->raw_v.ref;
@@ -1252,4 +1253,20 @@ union midlit_Value *midlit_v(const struct midlit_TaggedValue *self)
         return midlit_v(self->raw_v.ref);
 
     return (union midlit_Value *)&self->raw_v;
+}
+
+bool midlit_raw_is_rtval(const struct midlit_TaggedValue *self)
+{
+    if (self->raw_kind == MIDLIT_VALUE_REF)
+        return false;
+
+    return self->is_rtval;
+}
+
+bool midlit_raw_in_arr(const struct midlit_TaggedValue *self)
+{
+    if (self->raw_kind == MIDLIT_VALUE_REF)
+        return false;
+
+    return self->in_arr;
 }

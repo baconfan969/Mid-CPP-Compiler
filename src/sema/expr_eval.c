@@ -128,7 +128,6 @@ get_ident_value(const struct midpar_Expr *expr,
     if (*failed)
         return (struct midlit_TaggedValue){};
 
-    // return midlit_copy_value(raw);
     return midlit_create_ref(raw);
 }
 
@@ -145,8 +144,11 @@ static struct midlit_TaggedValue eval_leaf(const struct midpar_Expr *expr,
 {
     if (expr->type == MIDPAR_EXPRTYPE_NULLPTR_LIT)
         return create_nullptr_val();
-    else if (midsema_is_numlit(expr->type) || midsema_is_strlit(expr->type))
+    // FIXME: strlits should be referenced not copied cuz they're lvalues.
+    else if (midsema_is_numlit(expr->type))
         return midlit_copy_value(&expr->info.val);
+    else if (midsema_is_strlit(expr->type))
+        return midlit_create_ref(&expr->info.val);
     else if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
         return get_ident_value(expr, scope, f_args, failed);
 
@@ -831,7 +833,9 @@ eval_expr(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
     assert(expr->typechecked);
 
     if (expr->type == MIDPAR_EXPRTYPE_CONST_FOLD)
-        return midlit_copy_value(&expr->info.val);
+        return expr->valtype == MIDPAR_EXPRVALUE_LVALUE
+                   ? midlit_create_ref(&expr->info.val)
+                   : midlit_copy_value(&expr->info.val);
 
     // TODO: add support for operator overloading
     if (expr->overloaded)
@@ -852,7 +856,7 @@ eval_expr(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
 
 struct midlit_TaggedValue midsema_eval_expr(const struct midpar_Expr *expr,
                                             const struct midsema_Scope *scope,
-                                            bool *failed)
+                                            bool *failed, bool return_ref)
 {
     struct midlit_TaggedValueVec deinit_queue = {};
 
@@ -860,23 +864,32 @@ struct midlit_TaggedValue midsema_eval_expr(const struct midpar_Expr *expr,
     struct midlit_TaggedValue res =
         eval_expr(expr, scope, &deinit_queue, nullptr, failed, 0);
 
-    if (res.is_rtval) {
-        *failed = true;
-        midlit_TaggedValue_deinit(&res);
-    }
-
     midgen_dyndeinit(&deinit_queue, midlit_TaggedValue_deinit);
+
     if (*failed)
         return (struct midlit_TaggedValue){};
+
+    if (return_ref) {
+        // res should already be a reference, cuz else it's a new value created
+        // within the scope of the current expression in which case it cant be
+        // referenced without pointer invalidation when this function ends.
+        assert(res.raw_kind == MIDLIT_VALUE_REF);
+    } else if (res.is_rtval) {
+        *failed = true;
+        midlit_TaggedValue_deinit(&res);
+        res = (struct midlit_TaggedValue){};
+    }
+
     return res;
 }
 
 struct midlit_TaggedValue
 midsema_eval_expr_mut(struct midpar_Expr *expr,
-                      const struct midsema_Scope *scope)
+                      const struct midsema_Scope *scope, bool return_ref)
 {
     bool failed;
-    struct midlit_TaggedValue res = midsema_eval_expr(expr, scope, &failed);
+    struct midlit_TaggedValue res =
+        midsema_eval_expr(expr, scope, &failed, return_ref);
     expr->constant = !failed;
 
     return res;
@@ -886,7 +899,7 @@ midsema_eval_expr_mut(struct midpar_Expr *expr,
 static bool fold_expr(struct midpar_Expr *expr,
                       const struct midsema_Scope *scope)
 {
-    struct midlit_TaggedValue val = midsema_eval_expr_mut(expr, scope);
+    struct midlit_TaggedValue val = midsema_eval_expr_mut(expr, scope, false);
     if (!expr->constant)
         return false;
 

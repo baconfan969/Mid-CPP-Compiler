@@ -19,7 +19,8 @@ struct midpar_VarDecl;
 struct midpar_VarDeclInst {
     struct midpar_Type type;
     const char *name;
-    struct midlit_TaggedValue *constexpr_val;
+    struct midlit_TaggedValue *constexpr_val; // used by constexpr and static
+                                              // variables. NULL otherwise.
 
     // a var decl can have: an initializer, a ctor, or neither
     union {

@@ -133,7 +133,7 @@ union midlit_Value {
 
     struct midlit_Ptr ptr; // empty for runtime values
 
-    struct midlit_TaggedValue *ref; // must be non NULL
+    const struct midlit_TaggedValue *ref; // must be non NULL
 
     struct midsema_StructLit struct_;
     struct midsema_UnionLit union_;
@@ -166,6 +166,10 @@ struct midlit_TaggedValue midlit_create_rtval(const struct midpar_Type *type);
 enum midlit_ValueKind midlit_kind(const struct midlit_TaggedValue *self);
 // unwraps references to get the true value
 union midlit_Value *midlit_v(const struct midlit_TaggedValue *self);
+// doesnt unwrap references
+bool midlit_raw_is_rtval(const struct midlit_TaggedValue *self);
+// doesnt unwrap references
+bool midlit_raw_in_arr(const struct midlit_TaggedValue *self);
 
 void midlit_tagged_fprint(FILE *out, const struct midlit_TaggedValue *val);
 void midlit_tagged_print(const struct midlit_TaggedValue *val);
@@ -187,7 +191,8 @@ bool midlit_can_convert_value(const struct midlit_TaggedValue *val,
                               const struct midpar_Type *target);
 
 // creates a reference to another value. not to be confused with a midlit_Ptr.
-struct midlit_TaggedValue midlit_create_ref(struct midlit_TaggedValue *self);
+struct midlit_TaggedValue
+midlit_create_ref(const struct midlit_TaggedValue *self);
 
 struct midlit_ReadIntLitInfo {
     struct mid_APInt value;

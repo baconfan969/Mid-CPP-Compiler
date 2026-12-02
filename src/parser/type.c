@@ -562,7 +562,7 @@ static void set_array_len(struct midpar_TypeArray *arr,
     else {
         bool failed;
         struct midlit_TaggedValue val =
-            midsema_eval_expr(arr->len_expr, scope, &failed);
+            midsema_eval_expr(arr->len_expr, scope, &failed, false);
         assert(!failed);
 
         if (midlit_kind(&val) == MIDLIT_VALUE_SIGNED_INT &&

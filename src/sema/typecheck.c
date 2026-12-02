@@ -1350,18 +1350,22 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
                                                       MIDPAR_GET_START(inst)));
 
     if (!inst->has_ctor) {
-        if (inst->init.expr && !inst->init.expr->constant) {
-            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
-                                      inst->name, MIDPAR_GET_START(inst)));
-        } else if (inst->init.expr) {
+        if (inst->init.expr) {
             inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
+
             bool failed;
-            *inst->constexpr_val =
-                midsema_eval_expr(inst->init.expr, scope, &failed);
-            assert(!failed);
-            // we gotta apply any potential implicit type conversions to make
-            // sure the value is the right type
-            midlit_convert_value(inst->constexpr_val, &inst->type);
+            *inst->constexpr_val = midsema_eval_expr(
+                inst->init.expr, scope, &failed, inst->type.lv_ref);
+
+            if (failed) {
+                midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
+                                          inst->name, MIDPAR_GET_START(inst)));
+            } else if (inst->constexpr_val->raw_kind != MIDLIT_VALUE_REF) {
+                // we gotta apply any potential implicit type conversions to
+                // make sure the value is the right type. references dont need
+                // conversions.
+                midlit_convert_value(inst->constexpr_val, &inst->type);
+            }
         } else if (midsema_type_is_constexpr_default_constructible(
                        &inst->type)) {
             inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));

@@ -65,4 +65,7 @@ void func()
 
     static int rt_val_arr[5];
     constexpr int *ptr_to_rt_elem = &rt_val_arr[2];
+
+    constexpr int &ref_to_rt = rt_val;
+    constexpr const int &ref_to_ct = x;
 }
