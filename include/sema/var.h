@@ -10,6 +10,8 @@ bool midsema_var_inst_is_inited(const struct midpar_VarDeclInst *self);
 bool midsema_var_inst_is_constexpr_inited(
     const struct midpar_VarDeclInst *self);
 
+bool midsema_var_has_static_storage(const struct midpar_VarDeclInst *self);
+
 #ifdef __cplusplus
 }
 #endif

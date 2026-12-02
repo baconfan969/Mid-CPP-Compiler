@@ -68,4 +68,8 @@ void func()
 
     constexpr int &ref_to_rt = rt_val;
     constexpr const int &ref_to_ct = x;
+
+    static constexpr int &&rvalue_ref = 10;
+
+    constexpr int adding_refs = ref_to_ct + ref_to_ct;
 }

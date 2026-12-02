@@ -25,6 +25,7 @@
 #include "sema/lookup.h"
 #include "sema/scope.h"
 #include "sema/type.h"
+#include "sema/var.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1360,7 +1361,15 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
             if (failed) {
                 midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
                                           inst->name, MIDPAR_GET_START(inst)));
-            } else if (inst->constexpr_val->raw_kind != MIDLIT_VALUE_REF) {
+            } else if (inst->type.rv_ref) {
+                // constexpr rvalue references can only be bound to temporaries
+                // with static storage, whic requires the variable to be static
+                // itself.
+                if (!midsema_var_has_static_storage(inst))
+                    midgen_dynpush(diags,
+                                   constexpr_var_init_not_constexpr_err(
+                                       inst->name, MIDPAR_GET_START(inst)));
+            } else if (!inst->type.lv_ref) {
                 // we gotta apply any potential implicit type conversions to
                 // make sure the value is the right type. references dont need
                 // conversions.
