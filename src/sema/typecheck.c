@@ -1400,7 +1400,7 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
     else if (inst->init.expr)
         midsema_typecheck_expr(inst->init.expr, scope, diags);
 
-    if (inst->type.squals.is_constexpr) {
+    if (midsema_var_is_constexpr(inst)) {
         typecheck_constexpr_var(inst, scope, diags);
     } else if (inst->type.squals.is_static) {
         // static variables can still be referenced by constexpr pointers and

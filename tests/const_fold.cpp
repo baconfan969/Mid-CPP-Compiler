@@ -72,4 +72,7 @@ void func()
     static constexpr int &&rvalue_ref = 10;
 
     constexpr int adding_refs = ref_to_ct + ref_to_ct;
+
+    const int implicit_constexpr = 10;
+    constexpr int adding_implicit_constexpr = implicit_constexpr + 5;
 }

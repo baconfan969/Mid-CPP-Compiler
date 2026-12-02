@@ -1,6 +1,8 @@
 #include "sema/var.h"
+#include "macros.h"
 #include "parser/ast.h"
 #include "parser/func_decl.h"
+#include "parser/type.h"
 #include "sema/type.h"
 
 bool midsema_var_inst_is_inited(const struct midpar_VarDeclInst *self)
@@ -33,4 +35,24 @@ bool midsema_var_has_static_storage(const struct midpar_VarDeclInst *self)
     const struct midpar_ASTNode *nmspace = node->parent->parent;
     return nmspace->type == MIDPAR_ASTNODETYPE_ROOT ||
            nmspace->type == MIDPAR_ASTNODETYPE_NAMESPACE;
+}
+
+bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
+{
+    if (self->type.squals.is_constexpr)
+        return true;
+    else if (midsema_n_indir(&self->type) != 0)
+        return false;
+    else if (!midsema_type_is_integral(&self->type) &&
+             self->type.spec != MIDPAR_TYPESPEC_ENUM)
+        return false;
+
+    // TODO: add checking whether the constructor is constexpr
+    if (self->has_ctor)
+        MID_CRASH(
+            "evaluating whether a constructor is constexpr not supported");
+    else if (self->init.expr)
+        return self->init.expr->constant;
+    else
+        return midsema_type_is_constexpr_default_constructible(&self->type);
 }
