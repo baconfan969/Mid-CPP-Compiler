@@ -45,7 +45,7 @@ static bool is_ambig_param(midlex_TokenIter start, midlex_TokenIter *out_end,
         memcmp(&inst->type.dquals.arr[0], &(struct midpar_TypeDataQual){},
                sizeof(inst->type.dquals.arr[0])) != 0;
 
-    bool ret = !has_init && midsema_is_typespec_named(inst->type.spec) &&
+    bool ret = !has_init && midsema_typespec_is_named(inst->type.spec) &&
                midsema_n_indir(&inst->type) == 0 && !inst->type.lv_ref &&
                !inst->type.rv_ref && !has_dquals;
 

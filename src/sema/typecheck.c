@@ -619,10 +619,8 @@ static void typecheck_arr_subscr_expr(struct midpar_Expr *expr,
     bool rhs_valid = rhs->ret.spec == MIDPAR_TYPESPEC_ARRAY ||
                      midsema_n_indir(&rhs->ret) > 0;
 
-    bool lhs_int = midsema_is_integral_typespec(lhs->ret.spec) &&
-                   midsema_n_indir(&lhs->ret) == 0;
-    bool rhs_int = midsema_is_integral_typespec(rhs->ret.spec) &&
-                   midsema_n_indir(&rhs->ret) == 0;
+    bool lhs_int = midsema_type_is_integral(&lhs->ret);
+    bool rhs_int = midsema_type_is_integral(&rhs->ret);
 
     if (!(lhs_valid && rhs_int) && !(rhs_valid && lhs_int)) {
         char *lhs_tname = midsema_type_to_str(&lhs->ret);
@@ -755,9 +753,9 @@ static struct mid_Diag bad_operands(const struct midpar_Expr *expr,
 
 static enum midpar_TypeSpec op_prom_typespec(enum midpar_TypeSpec spec)
 {
-    if (midsema_is_integral_typespec(spec))
-        return midsema_integral_prom(spec);
-    else if (midsema_is_floating_typespec(spec))
+    if (midsema_typespec_is_integral(spec))
+        return midsema_integral_typespec_prom(spec);
+    else if (midsema_typespec_is_floating(spec))
         return spec;
     else {
         printf("type spec = %d\n", spec);
@@ -802,17 +800,17 @@ static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
         if (lhs_ptr && rhs_ptr)
             bad_op_types = true;
         else if (lhs_ptr)
-            bad_op_types = !midsema_is_integral_typespec(rhs->ret.spec);
+            bad_op_types = !midsema_typespec_is_integral(rhs->ret.spec);
         else if (rhs_ptr)
-            bad_op_types = midsema_is_integral_typespec(lhs->ret.spec);
+            bad_op_types = midsema_typespec_is_integral(lhs->ret.spec);
         else
             bad_op_types = false;
     } else {
         bad_op_types = lhs_ptr || rhs_ptr;
     }
 
-    bool lhs_flt = !lhs_ptr && midsema_is_floating_typespec(lhs->ret.spec);
-    bool rhs_flt = !rhs_ptr && midsema_is_floating_typespec(rhs->ret.spec);
+    bool lhs_flt = !lhs_ptr && midsema_typespec_is_floating(lhs->ret.spec);
+    bool rhs_flt = !rhs_ptr && midsema_typespec_is_floating(rhs->ret.spec);
 
     if (bad_op_types) {
         midgen_dynpush(diags, bad_operands(expr, "arithmetic",
@@ -1071,7 +1069,8 @@ static void typecheck_memb_sel(struct midpar_Expr *expr,
     const struct midpar_Class *class_ =
         &midsema_deref_identptr(&lhs->ret.named)->decl->class_;
     const char *field_name = rhs->info.ident;
-    const struct midpar_ASTNode *field = midsema_find_field(class_, field_name);
+    const struct midpar_ASTNode *field =
+        midsema_class_find_field(class_, field_name);
     if (!field) {
         midgen_dynpush(diags,
                        unknown_field_err(field_name, class_->name,
@@ -1378,7 +1377,7 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
         } else if (midsema_type_is_constexpr_default_constructible(
                        &inst->type)) {
             inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
-            assert(midsema_constexpr_default_init_type(&inst->type,
+            assert(midsema_type_constexpr_default_init(&inst->type,
                                                        inst->constexpr_val));
         } else {
             midgen_dynpush(diags, uninited_constexpr_var_err(
@@ -1441,14 +1440,14 @@ static void typecheck_ctor_memb_init(const struct midpar_CtorMemberInit *init,
                                      const struct midpar_Class *class,
                                      struct mid_DiagVec *diags)
 {
-    if (!midsema_field_is_nonstatic_data_memb(class, init->name)) {
+    if (!midsema_class_field_is_nonstatic_data_memb(class, init->name)) {
         midgen_dynpush(diags, ctor_field_isnt_nonstatic_dmemb_err(
                                   init->name, MIDPAR_GET_START(init)));
         return;
     }
 
     const struct midpar_VarDeclInst *field =
-        &midsema_find_field(class, init->name)->var_inst;
+        &midsema_class_find_field(class, init->name)->var_inst;
 
     struct midpar_FuncDecl *ctor;
     if (!typecheck_ctor_call(&field->type, init->args, init->n_args, &ctor))
@@ -1502,49 +1501,49 @@ static void verify_constexpr_suitability(const struct midpar_FuncDecl *self,
                            : midsema_func_decl_constexpr_suitability(self);
 
     switch (suitability) {
-    case MIDSEMA_FUNCCONSTEXPR_SUITABLE:
+    case MIDSEMA_FUNC_CONSTEXPR_SUITABLE:
         break;
 
-    case MIDSEMA_FUNCCONSTEXPR_NONLITERAL_RET:
+    case MIDSEMA_FUNC_CONSTEXPR_NONLITERAL_RET:
         midgen_dynpush(diags, constexpr_unsuitable_err(
                                   self->name, "its return type is non-literal",
                                   MIDPAR_GET_START(self)));
         break;
 
-    case MIDSEMA_FUNCCONSTEXPR_NONLITERAL_PARAM:
+    case MIDSEMA_FUNC_CONSTEXPR_NONLITERAL_PARAM:
         midgen_dynpush(diags,
                        constexpr_unsuitable_err(
                            self->name, "it has a non-literal parameter type",
                            MIDPAR_GET_START(self)));
         break;
 
-    case MIDSEMA_FUNCCONSTEXPR_VIRTUAL:
+    case MIDSEMA_FUNC_CONSTEXPR_VIRTUAL:
         midgen_dynpush(diags,
                        constexpr_unsuitable_err(self->name, "it's virtual",
                                                 MIDPAR_GET_START(self)));
         break;
 
-    case MIDSEMA_FUNCCONSTEXPR_NONLITERAL_CTOR:
+    case MIDSEMA_FUNC_CONSTEXPR_NONLITERAL_CTOR:
         midgen_dynpush(diags, constexpr_unsuitable_err(
                                   self->name,
                                   "it's a constructor of a non-literal class",
                                   MIDPAR_GET_START(self)));
         break;
 
-    case MIDSEMA_FUNCCONSTEXPR_RET_IN_CTOR:
+    case MIDSEMA_FUNC_CONSTEXPR_RET_IN_CTOR:
         midgen_dynpush(diags, constexpr_unsuitable_err(
                                   self->name, "it has a return statement",
                                   MIDPAR_GET_START(self)));
         break;
 
-    case MIDSEMA_FUNCCONSTEXPR_MULTIPLE_RET:
+    case MIDSEMA_FUNC_CONSTEXPR_MULTIPLE_RET:
         midgen_dynpush(
             diags, constexpr_unsuitable_err(self->name,
                                             "it has multiple return statements",
                                             MIDPAR_GET_START(self)));
         break;
 
-    case MIDSEMA_FUNCCONSTEXPR_BAD_BODY:
+    case MIDSEMA_FUNC_CONSTEXPR_BAD_BODY:
         midgen_dynpush(diags, constexpr_unsuitable_err(self->name, nullptr,
                                                        MIDPAR_GET_START(self)));
         break;
@@ -1669,9 +1668,9 @@ static bool is_valid_array_to_ptr(const struct midpar_Type *src,
         return false;
     else if (src->array->elem.spec != dest->spec)
         return false;
-    else if (!midsema_dquals_same(src->array->elem.dquals.arr,
-                                  src->array->elem.dquals.len,
-                                  &dest->dquals.arr[1], dest->dquals.len - 1))
+    else if (!midsema_type_dquals_are_same(
+                 src->array->elem.dquals.arr, src->array->elem.dquals.len,
+                 &dest->dquals.arr[1], dest->dquals.len - 1))
         return false;
 
     return true;
@@ -1713,10 +1712,10 @@ int midsema_conversion_rank(const struct midpar_Type *src,
     bool same_indir = midsema_n_indir(src) == midsema_n_indir(dest);
     bool no_indir = midsema_n_indir(src) == 0 && midsema_n_indir(dest) == 0;
 
-    bool src_int = midsema_is_integral_typespec(src->spec);
-    bool dest_int = midsema_is_integral_typespec(dest->spec);
-    bool src_flt = midsema_is_floating_typespec(src->spec);
-    bool dest_flt = midsema_is_floating_typespec(dest->spec);
+    bool src_int = midsema_typespec_is_integral(src->spec);
+    bool dest_int = midsema_typespec_is_integral(dest->spec);
+    bool src_flt = midsema_typespec_is_floating(src->spec);
+    bool dest_flt = midsema_typespec_is_floating(dest->spec);
 
     if (same_indir && src->spec == dest->spec)
         return 1;

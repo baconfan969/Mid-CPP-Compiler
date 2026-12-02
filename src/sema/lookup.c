@@ -68,7 +68,7 @@ static void add_super_classes(const struct midpar_Class *self,
 static void get_assoc_scopes_class(const struct midpar_Expr *arg,
                                    struct midsema_ScopePVec *scopes)
 {
-    assert(midsema_is_typespec_named(arg->ret.spec));
+    assert(midsema_typespec_is_named(arg->ret.spec));
 
     auto ident = midsema_deref_identptr(&arg->ret.named);
     auto node = ident->decl;

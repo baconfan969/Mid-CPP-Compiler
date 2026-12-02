@@ -111,7 +111,7 @@ static void resolve_auto(struct midpar_VarDeclInst *inst)
     } else if (init_type->spec == MIDPAR_TYPESPEC_ARRAY) {
         inst->type.array = mid_malloc(sizeof(*inst->type.array));
         *inst->type.array = midpar_copy_array_type(init_type->array);
-    } else if (midsema_is_typespec_named(init_type->spec)) {
+    } else if (midsema_typespec_is_named(init_type->spec)) {
         inst->type.named = init_type->named;
     }
 

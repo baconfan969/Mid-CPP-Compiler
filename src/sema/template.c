@@ -79,7 +79,7 @@ static void transf_type(struct midpar_Type *type,
     } else if (arg->type.spec == MIDPAR_TYPESPEC_ARRAY) {
         type->array = mid_malloc(sizeof(*type->array));
         *type->array = midpar_copy_array_type(arg->type.array);
-    } else if (midsema_is_typespec_named(arg->type.spec)) {
+    } else if (midsema_typespec_is_named(arg->type.spec)) {
         type->named = arg->type.named;
     }
 }

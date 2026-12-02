@@ -944,8 +944,8 @@ void midlit_convert_value_deinit_queue(
 {
     enum midlit_ValueKind target_kind = midsema_type_lit_value_kind(target);
     enum midflt_Kind target_flt_kind =
-        midsema_is_floating_typespec(target->spec)
-            ? midsema_get_flt_kind(target->spec)
+        midsema_typespec_is_floating(target->spec)
+            ? midsema_typespec_get_flt_kind(target->spec)
             : -1;
 
     switch (val->raw_kind) {
@@ -1156,7 +1156,8 @@ create_rtval_struct(const struct midpar_Type *type)
 
     ret.raw_v.struct_ = midsema_alloc_structlit(struct_);
 
-    struct midpar_VarDeclInstPVec dfields = midsema_nonstatic_dfields(struct_);
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(struct_);
     for (mid_isize i = 0; i < dfields.len; ++i) {
         ret.raw_v.struct_.dfields[i] =
             midlit_create_rtval(&dfields.arr[i]->type);

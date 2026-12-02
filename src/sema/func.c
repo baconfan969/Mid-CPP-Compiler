@@ -18,7 +18,7 @@ enum midsema_FuncConstexprSuitability
 midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
 {
     if (self->quals.is_delete || self->quals.is_default)
-        return MIDSEMA_FUNCCONSTEXPR_SUITABLE;
+        return MIDSEMA_FUNC_CONSTEXPR_SUITABLE;
 
     // FIXME: add support for null statements, static_assert and using
 
@@ -28,44 +28,44 @@ midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
 
         if (node->type == MIDPAR_ASTNODETYPE_RETURN) {
             if (midsema_func_is_ctor(self))
-                return MIDSEMA_FUNCCONSTEXPR_RET_IN_CTOR;
+                return MIDSEMA_FUNC_CONSTEXPR_RET_IN_CTOR;
             else if (ret_found)
-                return MIDSEMA_FUNCCONSTEXPR_MULTIPLE_RET;
+                return MIDSEMA_FUNC_CONSTEXPR_MULTIPLE_RET;
             ret_found = true;
         } else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
             if (!decl_is_typedef(&node->var_decl))
-                return MIDSEMA_FUNCCONSTEXPR_BAD_BODY;
+                return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
         } else {
-            return MIDSEMA_FUNCCONSTEXPR_BAD_BODY;
+            return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
         }
     }
 
-    return MIDSEMA_FUNCCONSTEXPR_SUITABLE;
+    return MIDSEMA_FUNC_CONSTEXPR_SUITABLE;
 }
 
 enum midsema_FuncConstexprSuitability
 midsema_func_decl_constexpr_suitability(const struct midpar_FuncDecl *self)
 {
     if (self->quals.is_virtual)
-        return MIDSEMA_FUNCCONSTEXPR_VIRTUAL;
+        return MIDSEMA_FUNC_CONSTEXPR_VIRTUAL;
 
     if (midsema_func_is_ctor(self)) {
         const struct midpar_ASTNode *parent = MIDPAR_GET_PARENT(self);
         assert(parent->type == MIDPAR_ASTNODETYPE_CLASS);
         if (!midsema_class_is_literal(&parent->class_))
-            return MIDSEMA_FUNCCONSTEXPR_NONLITERAL_CTOR;
+            return MIDSEMA_FUNC_CONSTEXPR_NONLITERAL_CTOR;
     } else if (!midsema_type_is_literal(&self->ret)) {
-        return MIDSEMA_FUNCCONSTEXPR_NONLITERAL_RET;
+        return MIDSEMA_FUNC_CONSTEXPR_NONLITERAL_RET;
     }
 
     for (int i = 0; i < self->params.len; ++i) {
         const struct midpar_VarDeclInst *param =
             self->params.arr[i]->insts.arr[0];
         if (!midsema_type_is_literal(&param->type))
-            return MIDSEMA_FUNCCONSTEXPR_NONLITERAL_PARAM;
+            return MIDSEMA_FUNC_CONSTEXPR_NONLITERAL_PARAM;
     }
 
-    return MIDSEMA_FUNCCONSTEXPR_SUITABLE;
+    return MIDSEMA_FUNC_CONSTEXPR_SUITABLE;
 }
 
 bool midsema_func_is_method(const struct midpar_FuncDecl *self)
@@ -148,7 +148,7 @@ bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self,
 }
 
 struct midpar_Type
-midsema_implicit_this_type(const struct midpar_FuncDecl *self)
+midsema_func_implicit_this_type(const struct midpar_FuncDecl *self)
 {
     const struct midsema_Scope *parent = midpar_func_parent(self);
     return midsema_node_type(parent->node, parent->parent);
@@ -160,7 +160,7 @@ bool midsema_func_is_main(const struct midpar_FuncDecl *self)
            !strcmp(self->name, "main");
 }
 
-bool midsema_is_user_provided(const struct midpar_FuncDecl *self)
+bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self)
 {
     return !self->quals.is_default && !self->quals.is_delete;
 }

@@ -762,7 +762,7 @@ static void add_base(struct midpar_Type *type, const struct midpar_Type *base,
         } else if (base->spec == MIDPAR_TYPESPEC_ARRAY) {
             type->array = mid_malloc(sizeof(*type->array));
             *type->array = midpar_copy_array_type(base->array);
-        } else if (midsema_is_typespec_named(base->spec)) {
+        } else if (midsema_typespec_is_named(base->spec)) {
             type->named = base->named;
         } else if (base->spec == MIDPAR_TYPESPEC_FUNC) {
             type->func = base->func;
@@ -837,7 +837,7 @@ struct midpar_Type midpar_copy_type(const struct midpar_Type *type)
     } else if (type->spec == MIDPAR_TYPESPEC_ARRAY) {
         ret.array = mid_malloc(sizeof(*ret.array));
         *ret.array = midpar_copy_array_type(type->array);
-    } else if (midsema_is_typespec_named(type->spec)) {
+    } else if (midsema_typespec_is_named(type->spec)) {
         ret.named = type->named;
     } else if (type->spec == MIDPAR_TYPESPEC_FUNC) {
         ret.func = type->func;

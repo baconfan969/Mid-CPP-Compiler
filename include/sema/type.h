@@ -6,14 +6,14 @@
 extern "C" {
 #endif
 
-bool midsema_is_typespec_typecheckable(enum midpar_TypeSpec spec);
-bool midsema_is_typespec_named(enum midpar_TypeSpec spec);
+bool midsema_typespec_is_typecheckable(enum midpar_TypeSpec spec);
+bool midsema_typespec_is_named(enum midpar_TypeSpec spec);
 enum midpar_TypeSpec midsema_toktype_to_typespec(enum midlex_TokenType type);
 const char *midsema_typespec_to_str(enum midpar_TypeSpec spec);
-bool midsema_is_integral_typespec(enum midpar_TypeSpec spec);
-bool midsema_is_signed_integral_typespec(enum midpar_TypeSpec spec);
-bool midsema_is_unsigned_integral_typespec(enum midpar_TypeSpec spec);
-bool midsema_is_floating_typespec(enum midpar_TypeSpec spec);
+bool midsema_typespec_is_integral(enum midpar_TypeSpec spec);
+bool midsema_typespec_is_signed_integral(enum midpar_TypeSpec spec);
+bool midsema_typespec_is_unsigned_integral(enum midpar_TypeSpec spec);
+bool midsema_typespec_is_floating(enum midpar_TypeSpec spec);
 
 mid_isize midsema_n_indir(const struct midpar_Type *type);
 struct midpar_Type midsema_ref_type(const struct midpar_Type *type,
@@ -40,12 +40,21 @@ bool midsema_type_has_trivial_default_ctor(const struct midpar_Type *type);
 bool midsema_type_is_default_constructible(const struct midpar_Type *type);
 bool midsema_type_is_constexpr_default_constructible(
     const struct midpar_Type *type);
-bool midsema_dquals_same(const struct midpar_TypeDataQual *a, mid_isize n_a,
-                         const struct midpar_TypeDataQual *b, mid_isize n_b);
-bool midsema_squals_same(const struct midpar_TypeStorQual *a,
-                         const struct midpar_TypeStorQual *b);
-bool midsema_are_types_same(const struct midpar_Type *a,
+bool midsema_type_dquals_are_same(const struct midpar_TypeDataQual *a,
+                                  mid_isize n_a,
+                                  const struct midpar_TypeDataQual *b,
+                                  mid_isize n_b);
+bool midsema_type_squals_are_same(const struct midpar_TypeStorQual *a,
+                                  const struct midpar_TypeStorQual *b);
+bool midsema_types_are_same(const struct midpar_Type *a,
                             const struct midpar_Type *b);
+// ignores top level cvref qualifiers
+// ignore_top_level_dqual           - if false, the top most cv qualifier is
+//                                    checked (note that references are still
+//                                    ignored).
+bool midsema_types_have_same_base(const struct midpar_Type *a,
+                                  const struct midpar_Type *b,
+                                  bool ignore_top_level_dqual);
 
 bool midsema_type_has_trivial_dtor(const struct midpar_Type *type);
 
@@ -56,26 +65,22 @@ struct mid_APInt midsema_type_size(const struct midpar_Type *type);
 // in multiples of midtype_char_size
 struct mid_APInt midsema_sizeof_type(const struct midpar_Type *type);
 
-enum midflt_Kind midsema_get_flt_kind(enum midpar_TypeSpec spec);
+enum midflt_Kind midsema_typespec_get_flt_kind(enum midpar_TypeSpec spec);
 
 enum midlit_ValueKind
 midsema_type_lit_value_kind(const struct midpar_Type *type);
 
-struct mid_APInt midsema_integral_max(enum midpar_TypeSpec spec);
-struct mid_APInt midsema_integral_min(enum midpar_TypeSpec spec);
+struct mid_APInt midsema_integral_typespec_max(enum midpar_TypeSpec spec);
+struct mid_APInt midsema_integral_typespec_min(enum midpar_TypeSpec spec);
 
 int32_t midsema_typespec_conv_rank(enum midpar_TypeSpec spec);
-enum midpar_TypeSpec midsema_integral_prom(enum midpar_TypeSpec spec);
+enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec);
 
 // returns true on success, returns false if the type isn't constexpr default
 // constructible.
 // out_val        - must not be NULL.
-bool midsema_constexpr_default_init_type(const struct midpar_Type *type,
+bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_TaggedValue *out_val);
-
-bool midsema_types_are_same(const struct midpar_Type *a,
-                            const struct midpar_Type *b,
-                            bool ignore_top_level_dqual);
 
 #ifdef __cplusplus
 }

@@ -40,8 +40,8 @@ get_base_child_const(const struct midpar_Class *parent,
     return child;
 }
 
-bool midsema_is_field_pub(const struct midpar_Class *self,
-                          const struct midpar_ASTNode *child)
+bool midsema_class_is_field_pub(const struct midpar_Class *self,
+                                const struct midpar_ASTNode *child)
 {
     child = get_base_child_const(self, child);
 
@@ -53,8 +53,8 @@ bool midsema_is_field_pub(const struct midpar_Class *self,
     return false;
 }
 
-bool midsema_is_field_priv(const struct midpar_Class *self,
-                           const struct midpar_ASTNode *child)
+bool midsema_class_is_field_priv(const struct midpar_Class *self,
+                                 const struct midpar_ASTNode *child)
 {
     child = get_base_child_const(self, child);
 
@@ -66,8 +66,8 @@ bool midsema_is_field_priv(const struct midpar_Class *self,
     return false;
 }
 
-bool midsema_is_field_prot(const struct midpar_Class *self,
-                           const struct midpar_ASTNode *child)
+bool midsema_class_is_field_prot(const struct midpar_Class *self,
+                                 const struct midpar_ASTNode *child)
 {
     child = get_base_child_const(self, child);
 
@@ -79,21 +79,22 @@ bool midsema_is_field_prot(const struct midpar_Class *self,
     return false;
 }
 
-enum midpar_ClassAccess midsema_field_access(const struct midpar_Class *self,
-                                             const struct midpar_ASTNode *child)
+enum midpar_ClassAccess
+midsema_class_field_access(const struct midpar_Class *self,
+                           const struct midpar_ASTNode *child)
 {
-    if (midsema_is_field_pub(self, child))
+    if (midsema_class_is_field_pub(self, child))
         return MIDPAR_CLASSACCESS_PUBLIC;
-    else if (midsema_is_field_priv(self, child))
+    else if (midsema_class_is_field_priv(self, child))
         return MIDPAR_CLASSACCESS_PRIVATE;
-    else if (midsema_is_field_prot(self, child))
+    else if (midsema_class_is_field_prot(self, child))
         return MIDPAR_CLASSACCESS_PROTECTED;
     else
         MID_CRASH("child isn't in class");
 }
 
-struct midpar_ASTNode *midsema_find_field(const struct midpar_Class *self,
-                                          const char *name)
+struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
+                                                const char *name)
 {
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         auto child = self->childs.arr[i];
@@ -135,7 +136,7 @@ static void add_if_nonstatic_dfield(struct midpar_VarDeclInstPVec *dfields,
 }
 
 struct midpar_VarDeclInstPVec
-midsema_nonstatic_dfields(const struct midpar_Class *self)
+midsema_class_nonstatic_dfields(const struct midpar_Class *self)
 {
     struct midpar_VarDeclInstPVec dfields = {};
 
@@ -195,7 +196,7 @@ struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self)
     return NULL;
 }
 
-bool midsema_has_explicit_ctors(const struct midpar_Class *self)
+bool midsema_class_has_explicit_ctors(const struct midpar_Class *self)
 {
     struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
 
@@ -211,13 +212,13 @@ bool midsema_has_explicit_ctors(const struct midpar_Class *self)
     return ret;
 }
 
-bool midsema_has_user_provided_ctors(const struct midpar_Class *self)
+bool midsema_class_has_user_provided_ctors(const struct midpar_Class *self)
 {
     struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
 
     bool ret = false;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        if (midsema_is_user_provided(ctors.arr[i])) {
+        if (midsema_func_is_user_provided(ctors.arr[i])) {
             ret = true;
             break;
         }
@@ -227,13 +228,13 @@ bool midsema_has_user_provided_ctors(const struct midpar_Class *self)
     return ret;
 }
 
-bool midsema_has_user_provided_dtor(const struct midpar_Class *self)
+bool midsema_class_has_user_provided_dtor(const struct midpar_Class *self)
 {
     const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
     if (!dtor)
         return false;
     else
-        return midsema_is_user_provided(dtor);
+        return midsema_func_is_user_provided(dtor);
 }
 
 static bool decl_is_nonstatic(const struct midpar_VarDecl *decl)
@@ -241,19 +242,19 @@ static bool decl_is_nonstatic(const struct midpar_VarDecl *decl)
     return !decl->insts.arr[0]->type.squals.is_static;
 }
 
-bool midsema_has_trivial_dtor(const struct midpar_Class *self)
+bool midsema_class_has_trivial_dtor(const struct midpar_Class *self)
 {
     const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
     if (!dtor)
         return true;
 
-    if (midsema_is_user_provided(dtor))
+    if (midsema_func_is_user_provided(dtor))
         return false;
     if (dtor->quals.is_virtual)
         return false;
 
     for (mid_isize i = 0; i < self->supers.len; ++i) {
-        if (!midsema_has_trivial_dtor(self->supers.arr[i]))
+        if (!midsema_class_has_trivial_dtor(self->supers.arr[i]))
             return false;
     }
 
@@ -404,7 +405,7 @@ static bool is_literal_default_case(const struct midpar_Class *self)
 
 bool midsema_class_is_literal(const struct midpar_Class *self)
 {
-    if (!midsema_has_trivial_dtor(self))
+    if (!midsema_class_has_trivial_dtor(self))
         return false;
 
     bool is_union = self->type == MIDPAR_CLASSTYPE_UNION;
@@ -482,11 +483,11 @@ has_direct_nonstatic_prot_data_membs(const struct midpar_Class *self)
 
 bool midsema_class_is_aggregate(const struct midpar_Class *self)
 {
-    if (midsema_has_user_provided_ctors(self))
+    if (midsema_class_has_user_provided_ctors(self))
         return false;
-    if (midsema_has_inherited_ctors(self))
+    if (midsema_class_has_inherited_ctors(self))
         return false;
-    if (midsema_has_explicit_ctors(self))
+    if (midsema_class_has_explicit_ctors(self))
         return false;
 
     if (self->supers.len > 0)
@@ -497,16 +498,16 @@ bool midsema_class_is_aggregate(const struct midpar_Class *self)
     if (has_direct_nonstatic_prot_data_membs(self))
         return false;
 
-    if (midsema_has_virt_methods(self))
+    if (midsema_class_has_virt_methods(self))
         return false;
 
-    if (midsema_has_default_memb_initializers(self))
+    if (midsema_class_has_default_memb_initializers(self))
         return false;
 
     return true;
 }
 
-bool midsema_has_inherited_ctors(const struct midpar_Class *self)
+bool midsema_class_has_inherited_ctors(const struct midpar_Class *self)
 {
     // TODO: implement this when i add inheriting constructors in the first
     //       place
@@ -514,7 +515,7 @@ bool midsema_has_inherited_ctors(const struct midpar_Class *self)
     return false;
 }
 
-bool midsema_has_virt_methods(const struct midpar_Class *self)
+bool midsema_class_has_virt_methods(const struct midpar_Class *self)
 {
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         const struct midpar_ASTNode *child = self->childs.arr[i];
@@ -527,14 +528,14 @@ bool midsema_has_virt_methods(const struct midpar_Class *self)
     }
 
     for (mid_isize i = 0; i < self->supers.len; ++i) {
-        if (midsema_has_virt_methods(self->supers.arr[i]))
+        if (midsema_class_has_virt_methods(self->supers.arr[i]))
             return true;
     }
 
     return false;
 }
 
-bool decl_has_initializer(const struct midpar_VarDecl *decl)
+static bool decl_has_initializer(const struct midpar_VarDecl *decl)
 {
     for (mid_isize i = 0; i < decl->insts.len; ++i) {
         const struct midpar_VarDeclInst *inst = decl->insts.arr[i];
@@ -554,7 +555,8 @@ static bool default_ctor_has_memb_inits(const struct midpar_Class *self)
     return ctor->memb_inits.len > 0;
 }
 
-bool midsema_has_default_memb_initializers(const struct midpar_Class *self)
+bool midsema_class_has_default_memb_initializers(
+    const struct midpar_Class *self)
 {
     if (default_ctor_has_memb_inits(self))
         return true;
@@ -571,7 +573,7 @@ bool midsema_has_default_memb_initializers(const struct midpar_Class *self)
     }
 
     for (mid_isize i = 0; i < self->supers.len; ++i) {
-        if (midsema_has_default_memb_initializers(self->supers.arr[i]))
+        if (midsema_class_has_default_memb_initializers(self->supers.arr[i]))
             return true;
     }
 
@@ -601,7 +603,7 @@ bool midsema_union_has_variant_member(const struct midpar_Class *self)
     return false;
 }
 
-bool midsema_has_default_ctor(const struct midpar_Class *self)
+bool midsema_class_has_default_ctor(const struct midpar_Class *self)
 {
     const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
     return ctor && !ctor->quals.is_delete;
@@ -615,20 +617,20 @@ static bool class_type_has_trivial_default_ctor(const struct midpar_Type *type)
     assert(ident->def);
     assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
 
-    return midsema_has_trivial_default_ctor(&ident->def->class_);
+    return midsema_class_has_trivial_default_ctor(&ident->def->class_);
 }
 
 bool midsema_class_is_trivially_constructible(const struct midpar_Class *self)
 {
     // TODO: make sure there are no virtual base classes once i add those
 
-    if (midsema_has_virt_methods(self))
+    if (midsema_class_has_virt_methods(self))
         return false;
-    if (midsema_has_default_memb_initializers(self))
+    if (midsema_class_has_default_memb_initializers(self))
         return false;
 
     for (mid_isize i = 0; i < self->supers.len; ++i) {
-        if (!midsema_has_trivial_default_ctor(self->supers.arr[i]))
+        if (!midsema_class_has_trivial_default_ctor(self->supers.arr[i]))
             return false;
     }
 
@@ -661,7 +663,7 @@ bool midsema_class_is_trivially_constructible(const struct midpar_Class *self)
     return true;
 }
 
-bool midsema_is_ctor_trivial(const struct midpar_FuncDecl *ctor)
+bool midsema_class_is_ctor_trivial(const struct midpar_FuncDecl *ctor)
 {
     assert(midsema_func_is_ctor(ctor));
 
@@ -674,9 +676,9 @@ bool midsema_is_ctor_trivial(const struct midpar_FuncDecl *ctor)
     return midsema_class_is_trivially_constructible(&class_node->class_);
 }
 
-bool midsema_has_trivial_default_ctor(const struct midpar_Class *self)
+bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self)
 {
-    if (!midsema_has_default_ctor(self))
+    if (!midsema_class_has_default_ctor(self))
         return false;
 
     return midsema_class_is_trivially_constructible(self);
@@ -698,7 +700,7 @@ static bool get_default_memb_init_value(const struct midpar_Class *self,
                                         const char *name,
                                         struct midlit_TaggedValue *out_val)
 {
-    const struct midpar_ASTNode *field = midsema_find_field(self, name);
+    const struct midpar_ASTNode *field = midsema_class_find_field(self, name);
     assert(field);
 
     if (field->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
@@ -732,11 +734,12 @@ static bool get_ctor_init_value(const struct midpar_Class *self,
                                 const struct midpar_CtorMemberInit *init,
                                 struct midlit_TaggedValue *out_val)
 {
-    const struct midpar_ASTNode *field = midsema_find_field(self, init->name);
+    const struct midpar_ASTNode *field =
+        midsema_class_find_field(self, init->name);
     const struct midpar_VarDeclInst *inst = &field->var_inst;
 
     if (init->n_args == 0)
-        return midsema_constexpr_default_init_type(&inst->type, out_val);
+        return midsema_type_constexpr_default_init(&inst->type, out_val);
 
     MID_CRASH(
         "calling constructors for a field's default value isn't supported yet");
@@ -760,9 +763,9 @@ static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
     return false;
 }
 
-bool midsema_field_default_value(const struct midpar_Class *self,
-                                 const char *name,
-                                 struct midlit_TaggedValue *out_val)
+bool midsema_class_field_default_value(const struct midpar_Class *self,
+                                       const char *name,
+                                       struct midlit_TaggedValue *out_val)
 {
     if (get_default_ctor_init_list_value(self, name, out_val))
         return true;
@@ -776,10 +779,10 @@ bool midsema_class_has_constexpr_default_ctor(const struct midpar_Class *self)
     return ctor && ctor->quals.is_constexpr;
 }
 
-bool midsema_field_is_nonstatic_data_memb(const struct midpar_Class *self,
-                                          const char *name)
+bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
+                                                const char *name)
 {
-    const struct midpar_ASTNode *node = midsema_find_field(self, name);
+    const struct midpar_ASTNode *node = midsema_class_find_field(self, name);
     if (!node || node->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
         return false;
 

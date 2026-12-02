@@ -190,22 +190,22 @@ static LLVMValueRef codegen_lit_expr(const struct midpar_Expr *expr,
                                      LLVMContextRef context, LLVMModuleRef mod)
 {
     // TODO: add proper support for arbitrarily sized ints and floats
-    if (midsema_is_signed_integral_typespec(expr->ret.spec))
+    if (midsema_typespec_is_signed_integral(expr->ret.spec))
         return LLVMConstInt(
             midllvm_convert_parser_type(&expr->ret, context, false),
             midint_to_sint(&midlit_v(&expr->info.val)->i), true);
-    else if (midsema_is_unsigned_integral_typespec(expr->ret.spec))
+    else if (midsema_typespec_is_unsigned_integral(expr->ret.spec))
         return LLVMConstInt(
             midllvm_convert_parser_type(&expr->ret, context, false),
             midint_to_uint(&midlit_v(&expr->info.val)->i), false);
-    else if (midsema_is_floating_typespec(expr->ret.spec))
+    else if (midsema_typespec_is_floating(expr->ret.spec))
         return LLVMConstReal(
             midllvm_convert_parser_type(&expr->ret, context, false),
             midflt_to_dbl(&midlit_v(&expr->info.val)->flt));
     else if (midsema_is_strlit(expr->type))
         return codegen_strlit(&midlit_v(&expr->info.val)->str, context, mod);
     else if (expr->type == MIDPAR_EXPRTYPE_NULLPTR_LIT)
-        return LLVMConstPointerNull(LLVMVoidType());
+        return LLVMConstPointerNull(LLVMVoidTypeInContext(context));
     else
         MID_CRASH("expr isn't a literal");
 }
@@ -266,7 +266,7 @@ static LLVMValueRef cast_value(LLVMValueRef val, const struct midpar_Type *src,
                                const struct midpar_Type *dest,
                                LLVMContextRef context, LLVMBuilderRef builder)
 {
-    if (midsema_are_types_same(src, dest))
+    if (midsema_types_are_same(src, dest))
         return val;
 
     mid_isize src_indir = midsema_n_indir(src);
@@ -276,12 +276,12 @@ static LLVMValueRef cast_value(LLVMValueRef val, const struct midpar_Type *src,
     if (src_indir > 0 && dest_indir > 0)
         return val;
 
-    bool src_signed = midsema_is_signed_integral_typespec(src->spec);
-    bool src_int = midsema_is_integral_typespec(src->spec);
-    bool src_fp = midsema_is_floating_typespec(src->spec);
+    bool src_signed = midsema_typespec_is_signed_integral(src->spec);
+    bool src_int = midsema_typespec_is_integral(src->spec);
+    bool src_fp = midsema_typespec_is_floating(src->spec);
 
-    bool dest_int = midsema_is_integral_typespec(dest->spec);
-    bool dest_fp = midsema_is_floating_typespec(dest->spec);
+    bool dest_int = midsema_typespec_is_integral(dest->spec);
+    bool dest_fp = midsema_typespec_is_floating(dest->spec);
 
     LLVMTypeRef dest_type = midllvm_convert_parser_type(dest, context, false);
 
@@ -409,17 +409,17 @@ static LLVMValueRef codegen_arith_expr(const struct midpar_Expr *expr,
         return LLVMBuildMul(builder, lhs, rhs, "");
 
     case MIDPAR_EXPRTYPE_DIV:
-        if (midsema_is_floating_typespec(expr->ret.spec))
+        if (midsema_typespec_is_floating(expr->ret.spec))
             return LLVMBuildFDiv(builder, lhs, rhs, "");
-        else if (midsema_is_signed_integral_typespec(expr->ret.spec))
+        else if (midsema_typespec_is_signed_integral(expr->ret.spec))
             return LLVMBuildSDiv(builder, lhs, rhs, "");
         else
             return LLVMBuildUDiv(builder, lhs, rhs, "");
 
     case MIDPAR_EXPRTYPE_MOD:
-        if (midsema_is_floating_typespec(expr->ret.spec))
+        if (midsema_typespec_is_floating(expr->ret.spec))
             return LLVMBuildFRem(builder, lhs, rhs, "");
-        else if (midsema_is_signed_integral_typespec(expr->ret.spec))
+        else if (midsema_typespec_is_signed_integral(expr->ret.spec))
             return LLVMBuildSRem(builder, lhs, rhs, "");
         else
             return LLVMBuildURem(builder, lhs, rhs, "");
@@ -442,7 +442,7 @@ static LLVMValueRef codegen_arith_expr(const struct midpar_Expr *expr,
         return LLVMBuildShl(builder, lhs, rhs, "");
 
     case MIDPAR_EXPRTYPE_RIGHT_SHIFT:
-        if (midsema_is_signed_integral_typespec(expr->ret.spec))
+        if (midsema_typespec_is_signed_integral(expr->ret.spec))
             return LLVMBuildAShr(builder, lhs, rhs, "");
         else
             return LLVMBuildLShr(builder, lhs, rhs, "");
@@ -501,7 +501,7 @@ static LLVMValueRef *get_call_args(const struct midpar_Expr *expr,
     }
 
     if (midsema_func_is_ctor(&expr->node->func_decl)) {
-        auto type = midsema_implicit_this_type(&expr->node->func_decl);
+        auto type = midsema_func_implicit_this_type(&expr->node->func_decl);
         ret[0] = LLVMBuildAlloca(
             builder, midllvm_convert_parser_type(&type, context, false), "");
         midpar_Type_deinit(&type);
@@ -533,7 +533,7 @@ static LLVMValueRef codegen_call_expr(const struct midpar_Expr *expr,
     auto ret = LLVMBuildCall2(builder, func->type, func->val, args, n_args, "");
     // ctors return the resulting value
     if (midsema_func_is_ctor(&expr->node->func_decl)) {
-        auto type = midsema_implicit_this_type(&expr->node->func_decl);
+        auto type = midsema_func_implicit_this_type(&expr->node->func_decl);
         ret = LLVMBuildLoad2(builder,
                              midllvm_convert_parser_type(&type, context, true),
                              args[0], "");
@@ -612,18 +612,18 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
         break;
 
     case MIDPAR_EXPRTYPE_DIV_ASSIGN:
-        if (midsema_is_floating_typespec(expr->ret.spec))
+        if (midsema_typespec_is_floating(expr->ret.spec))
             res = LLVMBuildFDiv(builder, deref_lhs, rhs, "");
-        else if (midsema_is_signed_integral_typespec(expr->ret.spec))
+        else if (midsema_typespec_is_signed_integral(expr->ret.spec))
             res = LLVMBuildSDiv(builder, deref_lhs, rhs, "");
         else
             res = LLVMBuildUDiv(builder, deref_lhs, rhs, "");
         break;
 
     case MIDPAR_EXPRTYPE_MOD_ASSIGN:
-        if (midsema_is_floating_typespec(expr->ret.spec))
+        if (midsema_typespec_is_floating(expr->ret.spec))
             res = LLVMBuildFRem(builder, deref_lhs, rhs, "");
-        else if (midsema_is_signed_integral_typespec(expr->ret.spec))
+        else if (midsema_typespec_is_signed_integral(expr->ret.spec))
             res = LLVMBuildSRem(builder, deref_lhs, rhs, "");
         else
             res = LLVMBuildURem(builder, deref_lhs, rhs, "");
@@ -650,7 +650,7 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
         break;
 
     case MIDPAR_EXPRTYPE_RIGHT_SHIFT_ASSIGN:
-        if (midsema_is_signed_integral_typespec(expr->ret.spec))
+        if (midsema_typespec_is_signed_integral(expr->ret.spec))
             res = LLVMBuildAShr(builder, deref_lhs, rhs, "");
         else
             res = LLVMBuildLShr(builder, deref_lhs, rhs, "");

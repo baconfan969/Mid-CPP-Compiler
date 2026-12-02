@@ -15,12 +15,12 @@
 #include "types.h"
 #include <string.h>
 
-bool midsema_is_typespec_typecheckable(enum midpar_TypeSpec spec)
+bool midsema_typespec_is_typecheckable(enum midpar_TypeSpec spec)
 {
     return spec != MIDPAR_TYPESPEC_TEMPLATED && spec != MIDPAR_TYPESPEC_UNKNOWN;
 }
 
-bool midsema_is_typespec_named(enum midpar_TypeSpec spec)
+bool midsema_typespec_is_named(enum midpar_TypeSpec spec)
 {
     return spec == MIDPAR_TYPESPEC_STRUCT || spec == MIDPAR_TYPESPEC_ENUM ||
            spec == MIDPAR_TYPESPEC_UNION || spec == MIDPAR_TYPESPEC_TEMPLATED;
@@ -134,7 +134,7 @@ const char *midsema_typespec_to_str(enum midpar_TypeSpec spec)
     }
 }
 
-bool midsema_is_integral_typespec(enum midpar_TypeSpec spec)
+bool midsema_typespec_is_integral(enum midpar_TypeSpec spec)
 {
     return spec == MIDPAR_TYPESPEC_CHAR || spec == MIDPAR_TYPESPEC_SCHAR ||
            spec == MIDPAR_TYPESPEC_UCHAR || spec == MIDPAR_TYPESPEC_WCHAR ||
@@ -146,7 +146,7 @@ bool midsema_is_integral_typespec(enum midpar_TypeSpec spec)
            spec == MIDPAR_TYPESPEC_ULONGLONG || spec == MIDPAR_TYPESPEC_BOOL;
 }
 
-bool midsema_is_signed_integral_typespec(enum midpar_TypeSpec spec)
+bool midsema_typespec_is_signed_integral(enum midpar_TypeSpec spec)
 {
     return (spec == MIDPAR_TYPESPEC_CHAR && midtype_char_signed) ||
            spec == MIDPAR_TYPESPEC_SCHAR ||
@@ -156,13 +156,13 @@ bool midsema_is_signed_integral_typespec(enum midpar_TypeSpec spec)
            spec == MIDPAR_TYPESPEC_BOOL;
 }
 
-bool midsema_is_unsigned_integral_typespec(enum midpar_TypeSpec spec)
+bool midsema_typespec_is_unsigned_integral(enum midpar_TypeSpec spec)
 {
-    return midsema_is_integral_typespec(spec) &&
-           !midsema_is_signed_integral_typespec(spec);
+    return midsema_typespec_is_integral(spec) &&
+           !midsema_typespec_is_signed_integral(spec);
 }
 
-bool midsema_is_floating_typespec(enum midpar_TypeSpec spec)
+bool midsema_typespec_is_floating(enum midpar_TypeSpec spec)
 {
     return spec == MIDPAR_TYPESPEC_FLOAT || spec == MIDPAR_TYPESPEC_DOUBLE ||
            spec == MIDPAR_TYPESPEC_LONGDOUBLE;
@@ -279,7 +279,7 @@ static void regular_type_to_str(const struct midpar_Type *type,
 {
     dquals_to_str(&type->dquals.arr[type->dquals.len - 1], str, false, true);
     midstr_append(str, midsema_typespec_to_str(type->spec));
-    if (midsema_is_typespec_named(type->spec))
+    if (midsema_typespec_is_named(type->spec))
         midstr_append_printf(
             str, " %s", type->named.parent->idents.arr[type->named.idx].name);
 
@@ -401,7 +401,7 @@ int32_t midsema_typespec_conv_rank(enum midpar_TypeSpec spec)
     }
 }
 
-struct mid_APInt midsema_integral_max(enum midpar_TypeSpec spec)
+struct mid_APInt midsema_integral_typespec_max(enum midpar_TypeSpec spec)
 {
     switch (spec) {
     case MIDPAR_TYPESPEC_CHAR:
@@ -413,15 +413,15 @@ struct mid_APInt midsema_integral_max(enum midpar_TypeSpec spec)
         return midint_copy(midtype_char_umax());
     case MIDPAR_TYPESPEC_WCHAR:
         if (midtype_wchar_signed)
-            return midsema_integral_max(
+            return midsema_integral_typespec_max(
                 midpar_sint_type_of_width(midtype_wchar_size));
         else
-            return midsema_integral_max(
+            return midsema_integral_typespec_max(
                 midpar_uint_type_of_width(midtype_wchar_size));
     case MIDPAR_TYPESPEC_CHAR16:
-        return midsema_integral_max(midpar_uint_type_of_width(16 / 8));
+        return midsema_integral_typespec_max(midpar_uint_type_of_width(16 / 8));
     case MIDPAR_TYPESPEC_CHAR32:
-        return midsema_integral_max(midpar_uint_type_of_width(32 / 8));
+        return midsema_integral_typespec_max(midpar_uint_type_of_width(32 / 8));
 
     case MIDPAR_TYPESPEC_SHORT:
         return midint_copy(midtype_short_smax());
@@ -447,12 +447,12 @@ struct mid_APInt midsema_integral_max(enum midpar_TypeSpec spec)
         return midint_one(midtype_bool_size * 8);
 
     default:
-        assert(!midsema_is_integral_typespec(spec));
+        assert(!midsema_typespec_is_integral(spec));
         MID_CRASH("spec isn't integral");
     }
 }
 
-struct mid_APInt midsema_integral_min(enum midpar_TypeSpec spec)
+struct mid_APInt midsema_integral_typespec_min(enum midpar_TypeSpec spec)
 {
     switch (spec) {
     case MIDPAR_TYPESPEC_CHAR:
@@ -466,7 +466,7 @@ struct mid_APInt midsema_integral_min(enum midpar_TypeSpec spec)
         return midint_zero(midtype_char_size * 8);
     case MIDPAR_TYPESPEC_WCHAR:
         if (midtype_wchar_signed)
-            return midsema_integral_min(
+            return midsema_integral_typespec_min(
                 midpar_sint_type_of_width(midtype_wchar_size));
         else
             return midint_zero(midtype_wchar_size * 8);
@@ -499,14 +499,14 @@ struct mid_APInt midsema_integral_min(enum midpar_TypeSpec spec)
         return midint_zero(midtype_bool_size * 8);
 
     default:
-        assert(!midsema_is_integral_typespec(spec));
+        assert(!midsema_typespec_is_integral(spec));
         MID_CRASH("spec isn't integral");
     }
 }
 
-enum midpar_TypeSpec midsema_integral_prom(enum midpar_TypeSpec spec)
+enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec)
 {
-    assert(midsema_is_integral_typespec(spec));
+    assert(midsema_typespec_is_integral(spec));
 
     if (spec == MIDPAR_TYPESPEC_BOOL)
         return MIDPAR_TYPESPEC_INT;
@@ -515,8 +515,8 @@ enum midpar_TypeSpec midsema_integral_prom(enum midpar_TypeSpec spec)
     int32_t int_rank = midsema_typespec_conv_rank(MIDPAR_TYPESPEC_INT);
 
     if (spec_rank < int_rank) {
-        struct mid_APInt spec_max = midsema_integral_max(spec);
-        struct mid_APInt spec_min = midsema_integral_min(spec);
+        struct mid_APInt spec_max = midsema_integral_typespec_max(spec);
+        struct mid_APInt spec_min = midsema_integral_typespec_min(spec);
 
         enum midpar_TypeSpec new_spec;
 
@@ -537,20 +537,20 @@ enum midpar_TypeSpec midsema_integral_prom(enum midpar_TypeSpec spec)
 bool midsema_type_is_scalar(const struct midpar_Type *type)
 {
     return midsema_n_indir(type) > 0 ||
-           midsema_is_integral_typespec(type->spec) ||
-           midsema_is_floating_typespec(type->spec);
+           midsema_typespec_is_integral(type->spec) ||
+           midsema_typespec_is_floating(type->spec);
 }
 
 bool midsema_type_is_integral(const struct midpar_Type *type)
 {
     return midsema_n_indir(type) == 0 &&
-           midsema_is_integral_typespec(type->spec);
+           midsema_typespec_is_integral(type->spec);
 }
 
 bool midsema_type_is_floating(const struct midpar_Type *type)
 {
     return midsema_n_indir(type) == 0 &&
-           midsema_is_floating_typespec(type->spec);
+           midsema_typespec_is_floating(type->spec);
 }
 
 bool midsema_type_is_ref(const struct midpar_Type *type)
@@ -577,35 +577,10 @@ bool midsema_type_is_literal(const struct midpar_Type *type)
     }
 }
 
-static bool are_fptrs_same(const struct midpar_TypeFPtr *a,
-                           const struct midpar_TypeFPtr *b)
-{
-    if (a->params.len != b->params.len)
-        return false;
-    else if (a->has_ellipsis != b->has_ellipsis)
-        return false;
-    else if (!midsema_are_types_same(&a->ret, &b->ret))
-        return false;
-
-    for (mid_isize i = 0; i < a->params.len; ++i) {
-        if (!midsema_are_types_same(&a->params.arr[i], &b->params.arr[i]))
-            return false;
-    }
-
-    return true;
-}
-
-static bool are_arrays_same(const struct midpar_TypeArray *a,
-                            const struct midpar_TypeArray *b)
-{
-    if (a->len != b->len)
-        return false;
-
-    return midsema_are_types_same(&a->elem, &b->elem);
-}
-
-bool midsema_dquals_same(const struct midpar_TypeDataQual *a, mid_isize n_a,
-                         const struct midpar_TypeDataQual *b, mid_isize n_b)
+bool midsema_type_dquals_are_same(const struct midpar_TypeDataQual *a,
+                                  mid_isize n_a,
+                                  const struct midpar_TypeDataQual *b,
+                                  mid_isize n_b)
 {
     if (n_a != n_b)
         return false;
@@ -619,33 +594,10 @@ bool midsema_dquals_same(const struct midpar_TypeDataQual *a, mid_isize n_a,
     return true;
 }
 
-bool midsema_squals_same(const struct midpar_TypeStorQual *a,
-                         const struct midpar_TypeStorQual *b)
+bool midsema_type_squals_are_same(const struct midpar_TypeStorQual *a,
+                                  const struct midpar_TypeStorQual *b)
 {
     return memcmp(a, b, sizeof(*a)) == 0;
-}
-
-bool midsema_are_types_same(const struct midpar_Type *a,
-                            const struct midpar_Type *b)
-{
-    if (a->spec != b->spec)
-        return false;
-    else if (a->lv_ref != b->lv_ref || a->rv_ref != b->rv_ref)
-        return false;
-    else if (!midsema_squals_same(&a->squals, &b->squals))
-        return false;
-    else if (!midsema_dquals_same(a->dquals.arr, a->dquals.len, b->dquals.arr,
-                                  b->dquals.len))
-        return false;
-    else if (a->spec == MIDPAR_TYPESPEC_FPTR)
-        return are_fptrs_same(a->fptr, b->fptr);
-    else if (a->spec == MIDPAR_TYPESPEC_ARRAY)
-        return are_arrays_same(a->array, b->array);
-    else if (midsema_is_typespec_named(a->spec))
-        return a->named.parent == b->named.parent &&
-               a->named.idx == b->named.idx;
-    else
-        return true;
 }
 
 bool midsema_type_is_void(const struct midpar_Type *type)
@@ -665,7 +617,7 @@ bool midsema_type_is_nullptr_t(const struct midpar_Type *type)
 
 bool midsema_type_is_typecheckable(const struct midpar_Type *type)
 {
-    return midsema_is_typespec_typecheckable(type->spec);
+    return midsema_typespec_is_typecheckable(type->spec);
 }
 
 enum midlit_ValueKind
@@ -722,7 +674,7 @@ midsema_type_lit_value_kind(const struct midpar_Type *type)
     }
 }
 
-enum midflt_Kind midsema_get_flt_kind(enum midpar_TypeSpec spec)
+enum midflt_Kind midsema_typespec_get_flt_kind(enum midpar_TypeSpec spec)
 {
     switch (spec) {
     case MIDPAR_TYPESPEC_FLOAT:
@@ -870,7 +822,7 @@ static bool class_type_has_trivial_dtor(const struct midpar_Type *type)
     assert(ident->def);
     assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
 
-    return midsema_has_trivial_dtor(&ident->def->class_);
+    return midsema_class_has_trivial_dtor(&ident->def->class_);
 }
 
 bool midsema_type_has_trivial_dtor(const struct midpar_Type *type)
@@ -908,7 +860,7 @@ static bool class_type_has_trivial_default_ctor(const struct midpar_Type *type)
     assert(ident->def);
     assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
 
-    return midsema_has_trivial_default_ctor(&ident->def->class_);
+    return midsema_class_has_trivial_default_ctor(&ident->def->class_);
 }
 
 static bool class_type_has_default_ctor(const struct midpar_Type *type)
@@ -917,7 +869,7 @@ static bool class_type_has_default_ctor(const struct midpar_Type *type)
     assert(ident->def);
     assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
 
-    return midsema_has_default_ctor(&ident->def->class_);
+    return midsema_class_has_default_ctor(&ident->def->class_);
 }
 
 static bool
@@ -969,8 +921,8 @@ bool midsema_type_is_constexpr_default_constructible(
         return true;
 }
 
-bool constexpr_default_init_arr(const struct midpar_Type *type,
-                                struct midlit_Array *out_val)
+static bool constexpr_default_init_arr(const struct midpar_Type *type,
+                                       struct midlit_Array *out_val)
 {
     out_val->len = type->array->len;
     out_val->elems = mid_malloc(out_val->len * sizeof(*out_val->elems));
@@ -978,7 +930,7 @@ bool constexpr_default_init_arr(const struct midpar_Type *type,
     if (out_val->len == 0)
         return true;
 
-    if (!midsema_constexpr_default_init_type(&type->array->elem,
+    if (!midsema_type_constexpr_default_init(&type->array->elem,
                                              &out_val->elems[0])) {
         free(out_val->elems);
         return false;
@@ -991,7 +943,7 @@ bool constexpr_default_init_arr(const struct midpar_Type *type,
     return true;
 }
 
-bool midsema_constexpr_default_init_type(const struct midpar_Type *type,
+bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_TaggedValue *out_val)
 {
     if (midsema_type_is_ref(type)) {
@@ -1152,14 +1104,13 @@ static bool fptr_types_are_same(const struct midpar_TypeFPtr *a,
 {
     if (a->has_ellipsis != b->has_ellipsis)
         return false;
-    if (!midsema_types_are_same(&a->ret, &b->ret, false))
+    if (!midsema_types_are_same(&a->ret, &b->ret))
         return false;
     if (a->params.len != b->params.len)
         return false;
 
     for (mid_isize i = 0; i < a->params.len; ++i) {
-        if (!midsema_types_are_same(&a->params.arr[i], &b->params.arr[i],
-                                    false))
+        if (!midsema_types_are_same(&a->params.arr[i], &b->params.arr[i]))
             return false;
     }
 
@@ -1174,7 +1125,7 @@ static bool array_types_are_same(const struct midpar_TypeArray *a,
     if (a->len != b->len)
         return false;
 
-    return midsema_types_are_same(&a->elem, &b->elem, false);
+    return midsema_types_are_same(&a->elem, &b->elem);
 }
 
 static bool named_types_are_same(const struct midsema_Ident *a,
@@ -1183,9 +1134,9 @@ static bool named_types_are_same(const struct midsema_Ident *a,
     return a == b;
 }
 
-bool midsema_types_are_same(const struct midpar_Type *a,
-                            const struct midpar_Type *b,
-                            bool ignore_top_level_dqual)
+bool midsema_types_have_same_base(const struct midpar_Type *a,
+                                  const struct midpar_Type *b,
+                                  bool ignore_top_level_dqual)
 {
     if (a->spec != b->spec)
         return false;
@@ -1198,7 +1149,7 @@ bool midsema_types_are_same(const struct midpar_Type *a,
             return false;
     }
 
-    if (midsema_is_typespec_named(a->spec))
+    if (midsema_typespec_is_named(a->spec))
         return named_types_are_same(midsema_deref_identptr(&a->named),
                                     midsema_deref_identptr(&b->named));
     else if (a->spec == MIDPAR_TYPESPEC_ARRAY)
@@ -1209,4 +1160,29 @@ bool midsema_types_are_same(const struct midpar_Type *a,
         return func_types_are_same(&a->func, &b->func);
 
     return true;
+}
+
+bool midsema_types_are_same(const struct midpar_Type *a,
+                            const struct midpar_Type *b)
+{
+    if (a->spec != b->spec)
+        return false;
+    else if (a->lv_ref != b->lv_ref || a->rv_ref != b->rv_ref)
+        return false;
+    else if (!midsema_type_squals_are_same(&a->squals, &b->squals))
+        return false;
+    else if (!midsema_type_dquals_are_same(a->dquals.arr, a->dquals.len,
+                                           b->dquals.arr, b->dquals.len))
+        return false;
+    else if (a->spec == MIDPAR_TYPESPEC_FPTR)
+        return fptr_types_are_same(a->fptr, b->fptr);
+    else if (a->spec == MIDPAR_TYPESPEC_ARRAY)
+        return array_types_are_same(a->array, b->array);
+    else if (a->spec == MIDPAR_TYPESPEC_FUNC)
+        return func_types_are_same(&a->func, &b->func);
+    else if (midsema_typespec_is_named(a->spec))
+        return a->named.parent == b->named.parent &&
+               a->named.idx == b->named.idx;
+    else
+        return true;
 }
