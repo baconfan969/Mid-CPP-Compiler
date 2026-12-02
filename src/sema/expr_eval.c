@@ -310,6 +310,11 @@ eval_unaryop(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
     if (*failed)
         return (struct midlit_TaggedValue){};
 
+    if (res.is_rtval) {
+        *failed = true;
+        return (struct midlit_TaggedValue){};
+    }
+
     // make sure we dont modify a reference
     if (res.raw_kind == MIDLIT_VALUE_REF)
         res = midlit_copy_value(&res);
@@ -505,11 +510,22 @@ static bool binop_has_str_arg(const struct midlit_TaggedValue *lhs,
            midlit_kind(rhs) == MIDLIT_VALUE_STR;
 }
 
+static bool binop_has_rtval_arg(const struct midlit_TaggedValue *lhs,
+                                const struct midlit_TaggedValue *rhs)
+{
+    return lhs->is_rtval || rhs->is_rtval;
+}
+
 static struct midlit_TaggedValue
 eval_arith_binop(const struct midpar_Expr *expr, struct midlit_TaggedValue *lhs,
                  struct midlit_TaggedValue *rhs,
                  struct midlit_TaggedValueVec *deinit_queue, bool *failed)
 {
+    if (binop_has_rtval_arg(lhs, rhs)) {
+        *failed = true;
+        return (struct midlit_TaggedValue){};
+    }
+
     if (binop_has_ptr_arg(lhs, rhs))
         return eval_arith_ptr_binop(expr, lhs, rhs, deinit_queue, failed);
     else if (binop_has_arr_arg(lhs, rhs))
@@ -843,6 +859,11 @@ struct midlit_TaggedValue midsema_eval_expr(const struct midpar_Expr *expr,
     *failed = false;
     struct midlit_TaggedValue res =
         eval_expr(expr, scope, &deinit_queue, nullptr, failed, 0);
+
+    if (res.is_rtval) {
+        *failed = true;
+        midlit_TaggedValue_deinit(&res);
+    }
 
     midgen_dyndeinit(&deinit_queue, midlit_TaggedValue_deinit);
     if (*failed)
