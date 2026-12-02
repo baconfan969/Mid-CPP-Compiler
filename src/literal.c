@@ -439,7 +439,7 @@ void midlit_print_ptr(const struct midlit_Ptr *self)
 
 void midlit_tagged_fprint(FILE *out, const struct midlit_TaggedValue *val)
 {
-    if (val->is_rtval) {
+    if (val->is_rtval && val->raw_kind != MIDLIT_VALUE_REF) {
         if (val->in_arr) {
             if (val->arr_info.kind == MIDLIT_VALUE_STR)
                 fprintf(out, "(runtime value in str)");

@@ -41,7 +41,14 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
 {
     if (self->type.squals.is_constexpr)
         return true;
-    else if (midsema_n_indir(&self->type) != 0)
+
+    // only const non-volatile integral or enum types are eligible for implicit
+    // constexpr.
+    if (midsema_n_indir(&self->type) != 0)
+        return false;
+    else if (!self->type.dquals.arr[0].is_const)
+        return false;
+    else if (self->type.dquals.arr[0].is_volatile)
         return false;
     else if (!midsema_type_is_integral(&self->type) &&
              self->type.spec != MIDPAR_TYPESPEC_ENUM)

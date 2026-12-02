@@ -13,6 +13,11 @@ constexpr int const_recursive_func()
     return const_recursive_func();
 }
 
+constexpr const int &const_ref_func(const int &x)
+{
+    return x;
+}
+
 void func()
 {
     constexpr static int x = 10;
@@ -75,4 +80,7 @@ void func()
 
     const int implicit_constexpr = 10;
     constexpr int adding_implicit_constexpr = implicit_constexpr + 5;
+
+    constexpr const int &func_ref = const_ref_func(x);
+    constexpr int func_cpy = const_ref_func(x);
 }

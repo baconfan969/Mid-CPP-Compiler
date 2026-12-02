@@ -710,8 +710,9 @@ static struct FuncArgValVec get_func_arg_vals(
         if (*failed)
             goto failure;
 
-        midlit_convert_value_deinit_queue(&arg_val.val, &param->type,
-                                          deinit_queue);
+        if (!midsema_type_is_ref(&param->type))
+            midlit_convert_value_deinit_queue(&arg_val.val, &param->type,
+                                              deinit_queue);
 
         midgen_dynpush(&arg_vals, arg_val);
     }
@@ -777,7 +778,9 @@ eval_regular_func_call(const struct midpar_FuncDecl *func,
                   deinit_queue, args, failed, recursion_depth + 1);
     if (*failed)
         return (struct midlit_TaggedValue){};
-    midlit_convert_value_deinit_queue(&val, &func->ret, deinit_queue);
+
+    if (!midsema_type_is_ref(&func->ret))
+        midlit_convert_value_deinit_queue(&val, &func->ret, deinit_queue);
     return val;
 }
 
@@ -854,9 +857,10 @@ eval_expr(const struct midpar_Expr *expr, const struct midsema_Scope *scope,
         return eval_leaf(expr, scope, f_args, failed);
 }
 
-struct midlit_TaggedValue midsema_eval_expr(const struct midpar_Expr *expr,
-                                            const struct midsema_Scope *scope,
-                                            bool *failed, bool return_ref)
+struct midlit_TaggedValue
+midsema_eval_expr_ex(const struct midpar_Expr *expr,
+                     const struct midsema_Scope *scope, bool *failed,
+                     bool return_ref, bool preserve_ref)
 {
     struct midlit_TaggedValueVec deinit_queue = {};
 
@@ -874,32 +878,53 @@ struct midlit_TaggedValue midsema_eval_expr(const struct midpar_Expr *expr,
         // within the scope of the current expression in which case it cant be
         // referenced without pointer invalidation when this function ends.
         assert(res.raw_kind == MIDLIT_VALUE_REF);
-    } else if (res.is_rtval) {
-        *failed = true;
-        midlit_TaggedValue_deinit(&res);
-        res = (struct midlit_TaggedValue){};
+    } else {
+        if (!preserve_ref && res.raw_kind == MIDLIT_VALUE_REF)
+            res = midlit_copy_value(&res);
+
+        if (res.is_rtval && res.raw_kind != MIDLIT_VALUE_REF) {
+            *failed = true;
+            midlit_TaggedValue_deinit(&res);
+            res = (struct midlit_TaggedValue){};
+        }
     }
 
     return res;
 }
 
 struct midlit_TaggedValue
-midsema_eval_expr_mut(struct midpar_Expr *expr,
-                      const struct midsema_Scope *scope, bool return_ref)
+midsema_eval_expr_mut_ex(struct midpar_Expr *expr,
+                         const struct midsema_Scope *scope, bool return_ref,
+                         bool preserve_ref)
 {
     bool failed;
     struct midlit_TaggedValue res =
-        midsema_eval_expr(expr, scope, &failed, return_ref);
+        midsema_eval_expr_ex(expr, scope, &failed, return_ref, preserve_ref);
     expr->constant = !failed;
 
     return res;
+}
+
+struct midlit_TaggedValue midsema_eval_expr(const struct midpar_Expr *expr,
+                                            const struct midsema_Scope *scope,
+                                            bool *failed, bool return_ref)
+{
+    return midsema_eval_expr_ex(expr, scope, failed, return_ref, false);
+}
+
+struct midlit_TaggedValue
+midsema_eval_expr_mut(struct midpar_Expr *expr,
+                      const struct midsema_Scope *scope, bool return_ref)
+{
+    return midsema_eval_expr_mut_ex(expr, scope, return_ref, false);
 }
 
 // returns true on success, false on failure
 static bool fold_expr(struct midpar_Expr *expr,
                       const struct midsema_Scope *scope)
 {
-    struct midlit_TaggedValue val = midsema_eval_expr_mut(expr, scope, false);
+    struct midlit_TaggedValue val =
+        midsema_eval_expr_mut_ex(expr, scope, false, true);
     if (!expr->constant)
         return false;
 

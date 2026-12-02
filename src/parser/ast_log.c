@@ -396,6 +396,12 @@ static void log_var_inst(const struct midpar_VarDeclInst *inst, FILE *out)
         fprintf(out, " = ");
         log_expr(inst->init.expr, out);
     }
+
+    if (inst->constexpr_val) {
+        fprintf(out, " (constexpr value: ");
+        midlit_tagged_fprint(out, inst->constexpr_val);
+        fprintf(out, ")");
+    }
 }
 
 static void log_var_node(const struct midpar_ASTNode *node, FILE *out,
