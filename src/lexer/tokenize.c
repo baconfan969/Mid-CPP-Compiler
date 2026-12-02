@@ -130,7 +130,7 @@ static bool numlit_is_decimal(const char *src, mid_isize start, mid_isize end)
 }
 
 struct NumLit {
-    union midlit_Value val;
+    union midlit_ValueUnion val;
     enum NumLitType type;
 };
 

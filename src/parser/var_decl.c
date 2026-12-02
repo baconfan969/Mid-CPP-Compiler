@@ -46,7 +46,7 @@ static struct midsema_Ident *add_ident(struct midpar_VarDeclInst *inst,
 void midpar_VarDeclInst_deinit(struct midpar_VarDeclInst *self)
 {
     if (self->constexpr_val) {
-        midlit_TaggedValue_deinit(self->constexpr_val);
+        midlit_Value_deinit(self->constexpr_val);
         free(self->constexpr_val);
     }
 

@@ -944,7 +944,7 @@ static bool constexpr_default_init_arr(const struct midpar_Type *type,
 }
 
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
-                                         struct midlit_TaggedValue *out_val)
+                                         struct midlit_Value *out_val)
 {
     if (midsema_type_is_ref(type)) {
         return false;

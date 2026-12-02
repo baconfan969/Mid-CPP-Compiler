@@ -714,7 +714,7 @@ bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self)
 }
 
 static bool default_init_class_inst(const struct midpar_VarDeclInst *inst,
-                                    struct midlit_TaggedValue *out_val)
+                                    struct midlit_Value *out_val)
 {
     struct midpar_Class *inst_class =
         &midsema_deref_identptr(&inst->type.named)->def->class_;
@@ -727,7 +727,7 @@ static bool default_init_class_inst(const struct midpar_VarDeclInst *inst,
 
 static bool get_default_memb_init_value(const struct midpar_Class *self,
                                         const char *name,
-                                        struct midlit_TaggedValue *out_val)
+                                        struct midlit_Value *out_val)
 {
     const struct midpar_ASTNode *field = midsema_class_find_field(self, name);
     assert(field);
@@ -761,7 +761,7 @@ static bool get_default_memb_init_value(const struct midpar_Class *self,
 
 static bool get_ctor_init_value(const struct midpar_Class *self,
                                 const struct midpar_CtorMemberInit *init,
-                                struct midlit_TaggedValue *out_val)
+                                struct midlit_Value *out_val)
 {
     const struct midpar_ASTNode *field =
         midsema_class_find_field(self, init->name);
@@ -776,7 +776,7 @@ static bool get_ctor_init_value(const struct midpar_Class *self,
 
 static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
                                              const char *name,
-                                             struct midlit_TaggedValue *out_val)
+                                             struct midlit_Value *out_val)
 {
     const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
     if (!ctor || !ctor->quals.is_constexpr)
@@ -794,7 +794,7 @@ static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
 
 bool midsema_class_field_default_value(const struct midpar_Class *self,
                                        const char *name,
-                                       struct midlit_TaggedValue *out_val)
+                                       struct midlit_Value *out_val)
 {
     if (get_default_ctor_init_list_value(self, name, out_val))
         return true;

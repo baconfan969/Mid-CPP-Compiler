@@ -27,7 +27,7 @@ struct midpar_Expr {
                                     // NOTE: func decls hold the lhs of the
                                     //       call expr as the first arg,
                                     //       followed by the call arguments
-        struct midlit_TaggedValue
+        struct midlit_Value
             val; // NOTE: STR LITS ARE NON-OWNING! LIFETIME IS MANAGED BY
                  //       STR_LITS TABLE
         const char *ident;

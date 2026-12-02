@@ -561,7 +561,7 @@ static void set_array_len(struct midpar_TypeArray *arr,
         midgen_dynpush(diags, nonconstexpr_arr_len_err(arr->len_expr->tok));
     else {
         bool failed;
-        struct midlit_TaggedValue val =
+        struct midlit_Value val =
             midsema_eval_expr(arr->len_expr, scope, &failed, false);
         assert(!failed);
 

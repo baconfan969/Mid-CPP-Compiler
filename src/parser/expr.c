@@ -1038,7 +1038,7 @@ void midpar_Expr_deinit(struct midpar_Expr *expr)
         midgen_dyndeinit(&expr->info.args);
     } else if (midsema_is_lit(expr->type) ||
                expr->type == MIDPAR_EXPRTYPE_CONST_FOLD) {
-        midlit_TaggedValue_deinit(&expr->info.val);
+        midlit_Value_deinit(&expr->info.val);
     }
 
     midpar_Type_deinit(&expr->ret);

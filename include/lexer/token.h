@@ -32,8 +32,9 @@ bool midlex_is_accessspec(enum midlex_TokenType type);
 
 struct midlex_Token {
     union {
-        union midlit_Value val; // NOTE: NON-OWNING! LIFE-TIME IS MANAGED BY
-                                //       THE STR_LITS TABLE
+        union midlit_ValueUnion
+            val; // NOTE: NON-OWNING! LIFE-TIME IS MANAGED BY
+                 //       THE STR_LITS TABLE
         const char *ident;
     };
     struct mid_Position pos;

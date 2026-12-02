@@ -6,7 +6,6 @@
 #include "apint.h"
 #include "generics/dynarray.h"
 #include "ints.h"
-#include "lexer/token_type.h"
 #include "parser/expr_type.h"
 #include "sema/class_lit.h"
 #include "sema/ident.h"
@@ -42,7 +41,7 @@ struct midlit_String {
 
     // the string stored as arbitrary precision integers.
     // includes the null terminator
-    struct midlit_TaggedValue *nums;
+    struct midlit_Value *nums;
 
     // doesn't include the null terminator
     uint_least64_t len;
@@ -58,7 +57,7 @@ void midlit_fprint_strlit(FILE *out, const struct midlit_String *self);
 void midlit_print_strlit(const struct midlit_String *self);
 
 struct midlit_Array {
-    struct midlit_TaggedValue *elems;
+    struct midlit_Value *elems;
     uint_least64_t len;
 };
 
@@ -83,9 +82,9 @@ enum midlit_ValueKind {
 // used by values in an array or string
 struct midlit_ValueArrInfo {
     uint_least64_t len;
-    struct midlit_TaggedValue *elems; // non-owning.
-    enum midlit_ValueKind kind;       // can be either MIDLIT_VALUE_ARRAY or
-                                      // MIDLIT_VALUE_STR
+    struct midlit_Value *elems; // non-owning.
+    enum midlit_ValueKind kind; // can be either MIDLIT_VALUE_ARRAY or
+                                // MIDLIT_VALUE_STR
 };
 
 struct midlit_ValueArrInfo midlit_get_arr_info(struct midlit_Array *arr);
@@ -93,10 +92,10 @@ struct midlit_ValueArrInfo midlit_get_str_arr_info(struct midlit_String *str);
 
 struct midlit_Ptr {
     union {
-        struct midlit_TaggedValue *raw_val; // used if idx_used is false.
-                                            // non-owning ptr to the value we're
-                                            // pointing to.
-                                            // NULL for null pointers
+        struct midlit_Value *raw_val; // used if idx_used is false.
+                                      // non-owning ptr to the value we're
+                                      // pointing to.
+                                      // NULL for null pointers
         struct midlit_ValueArrInfo arr_info; // used if idx_used is true.
                                              // info abt the array or string
                                              // we're pointing to
@@ -110,7 +109,6 @@ struct midlit_Ptr {
     bool to_rtval; // are we pointing to a statically allocated runtime value
 };
 
-void midlit_Ptr_deinit(struct midlit_Ptr *self);
 struct midlit_Ptr midlit_copy_ptr(const struct midlit_Ptr *src);
 struct midlit_Ptr midlit_null_ptr();
 void midlit_fprint_ptr(FILE *out, const struct midlit_Ptr *self);
@@ -118,16 +116,16 @@ void midlit_print_ptr(const struct midlit_Ptr *self);
 bool midlit_ptr_is_null(const struct midlit_Ptr *self);
 bool midlit_ptr_is_to_rtval(const struct midlit_Ptr *self);
 // returns nullptr on failure
-struct midlit_TaggedValue *midlit_deref_ptr(const struct midlit_Ptr *self);
+struct midlit_Value *midlit_deref_ptr(const struct midlit_Ptr *self);
 // value kind of the value pointed to
 enum midlit_ValueKind midlit_deref_ptr_kind(const struct midlit_Ptr *self);
-struct midlit_TaggedValue midlit_ref_val(struct midlit_TaggedValue *self);
+struct midlit_Value midlit_ref_val(struct midlit_Value *self);
 // returns true on success, false on failure
 bool midlit_inc_ptr(struct midlit_Ptr *self, int_least64_t inc);
 // returns true on success, false on failure
 bool midlit_dec_ptr(struct midlit_Ptr *self, int_least64_t dec);
 
-union midlit_Value {
+union midlit_ValueUnion {
     struct mid_APInt i;     // empty for runtime values
     struct mid_APFloat flt; // empty for runtime values
 
@@ -137,19 +135,16 @@ union midlit_Value {
 
     struct midlit_Ptr ptr; // empty for runtime values
 
-    const struct midlit_TaggedValue *ref; // must be non NULL.
-                                          // NOTE: references can not be nested.
+    const struct midlit_Value *ref; // must be non NULL.
+                                    // NOTE: references can not be nested.
 
     struct midsema_StructLit struct_;
     struct midsema_UnionLit union_;
 };
-midgen_dynarray_struct_named(midlit_ValueVec, union midlit_Value);
-
-void midlit_Value_deinit(union midlit_Value *self, enum midlit_ValueKind kind);
 
 struct midlit_ValueStructInfo {
     const struct midpar_Class *class_;
-    struct midlit_TaggedValue *dfields;
+    struct midlit_Value *dfields;
     mid_isize n_dfields;
 };
 
@@ -167,9 +162,9 @@ union midlit_ValueInfo {
     struct midlit_ValueStructInfo struct_; // MIDLIT_VALUE_INFO_STRUCT
 };
 
-struct midlit_TaggedValue {
+struct midlit_Value {
     union midlit_ValueInfo raw_info;
-    union midlit_Value raw_v;
+    union midlit_ValueUnion raw_v;
     struct midsema_IdentPtr raw_ident; // used if the value is a named lvalue,
                                        // like a variable for example.
     enum midlit_ValueKind raw_kind;
@@ -179,51 +174,52 @@ struct midlit_TaggedValue {
                    // if raw_kind is MIDLIT_VALUE_REF this is the is_rtval value
                    // of the referenced value.
 };
-midgen_dynarray_struct_named(midlit_TaggedValueVec, struct midlit_TaggedValue);
+midgen_dynarray_struct_named(midlit_ValueVec, struct midlit_Value);
 
-void midlit_TaggedValue_deinit(struct midlit_TaggedValue *self);
-struct midlit_TaggedValue
-midlit_copy_value(const struct midlit_TaggedValue *src);
+void midlit_Value_deinit(struct midlit_Value *self);
+struct midlit_Value midlit_copy_value(const struct midlit_Value *src);
 
-struct midlit_TaggedValue midlit_create_rtval(const struct midpar_Type *type);
+struct midlit_Value midlit_create_rtval(const struct midpar_Type *type);
 
 // unwraps references to get the true type
-enum midlit_ValueKind midlit_kind(const struct midlit_TaggedValue *self);
+enum midlit_ValueKind midlit_kind(const struct midlit_Value *self);
 // unwraps references to get the true value
-union midlit_Value *midlit_v(const struct midlit_TaggedValue *self);
+union midlit_ValueUnion *midlit_v(const struct midlit_Value *self);
 // unwraps references to get the true value
-const struct midsema_IdentPtr *
-midlit_ident(const struct midlit_TaggedValue *self);
+const struct midsema_IdentPtr *midlit_ident(const struct midlit_Value *self);
 // unwraps references to get the true value
-enum midlit_ValueInfoKind
-midlit_info_kind(const struct midlit_TaggedValue *self);
+enum midlit_ValueInfoKind midlit_info_kind(const struct midlit_Value *self);
 // unwraps references to get the true value
-union midlit_ValueInfo *midlit_info(const struct midlit_TaggedValue *self);
+union midlit_ValueInfo *midlit_info(const struct midlit_Value *self);
 // doesnt unwrap references
-bool midlit_raw_is_rtval(const struct midlit_TaggedValue *self);
+bool midlit_raw_is_rtval(const struct midlit_Value *self);
 
-void midlit_tagged_fprint(FILE *out, const struct midlit_TaggedValue *val);
-void midlit_tagged_print(const struct midlit_TaggedValue *val);
-void midlit_fprint(FILE *out, const union midlit_Value *val,
-                   enum midpar_ExprType type);
+void midlit_fprint(FILE *out, const struct midlit_Value *val);
+void midlit_print(const struct midlit_Value *val);
+// switches the union based on an expr type
+void midlit_fprint_expr_type(FILE *out, const union midlit_ValueUnion *val,
+                             enum midpar_ExprType type);
+// switches the union based on an expr type
+void midlit_print_expr_type(const union midlit_ValueUnion *val,
+                            enum midpar_ExprType type);
+/*
 void midlit_fprint_toktype(FILE *out, const union midlit_Value *val,
                            enum midlex_TokenType type);
-void midlit_print(const union midlit_Value *val, enum midpar_ExprType type);
 void midlit_print_toktype(const union midlit_Value *val,
                           enum midlex_TokenType type);
-void midlit_convert_value(struct midlit_TaggedValue *val,
+*/
+void midlit_convert_value(struct midlit_Value *val,
                           const struct midpar_Type *target);
 // any values to be deinit-ed will be pushed to the deinit queue instead of
 // being deinited right away, in case u wanna extend the values' life times
-void midlit_convert_value_deinit_queue(
-    struct midlit_TaggedValue *val, const struct midpar_Type *target,
-    struct midlit_TaggedValueVec *deinit_queue);
-bool midlit_can_convert_value(const struct midlit_TaggedValue *val,
+void midlit_convert_value_deinit_queue(struct midlit_Value *val,
+                                       const struct midpar_Type *target,
+                                       struct midlit_ValueVec *deinit_queue);
+bool midlit_can_convert_value(const struct midlit_Value *val,
                               const struct midpar_Type *target);
 
 // creates a reference to another value. not to be confused with a midlit_Ptr.
-struct midlit_TaggedValue
-midlit_create_ref(const struct midlit_TaggedValue *self);
+struct midlit_Value midlit_create_ref(const struct midlit_Value *self);
 
 struct midlit_ReadIntLitInfo {
     struct mid_APInt value;

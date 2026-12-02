@@ -11,7 +11,7 @@
 void midsema_StructLit_deinit(struct midsema_StructLit *self)
 {
     for (mid_isize i = 0; i < self->n_dfields; ++i)
-        midlit_TaggedValue_deinit(&self->dfields[i]);
+        midlit_Value_deinit(&self->dfields[i]);
     free(self->dfields);
 }
 
@@ -86,7 +86,7 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
     return !failed;
 }
 
-struct midlit_TaggedValue *
+struct midlit_Value *
 midsema_get_structlit_field(const struct midsema_StructLit *self,
                             const char *field)
 {
@@ -143,7 +143,7 @@ void midsema_fprint_struclit_w_indent(FILE *out,
             midsema_fprint_struclit_w_indent(
                 out, &midlit_v(&self->dfields[i])->struct_, indent + 4);
         else
-            midlit_tagged_fprint(out, &self->dfields[i]);
+            midlit_fprint(out, &self->dfields[i]);
         fprintf(out, "\n");
     }
 
@@ -163,7 +163,7 @@ void midsema_print_structlit(const struct midsema_StructLit *self)
     midsema_fprint_structlit(stdout, self);
 }
 
-struct midlit_TaggedValue *
+struct midlit_Value *
 midsema_structlit_find_field(const struct midsema_StructLit *self,
                              const char *name)
 {
@@ -190,6 +190,6 @@ midsema_structlit_find_field(const struct midsema_StructLit *self,
 
 void midsema_UnionLit_deinit(struct midsema_UnionLit *self)
 {
-    midlit_TaggedValue_deinit(self->sel_val);
+    midlit_Value_deinit(self->sel_val);
     free(self->sel_val);
 }

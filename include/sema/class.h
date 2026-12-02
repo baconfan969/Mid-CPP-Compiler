@@ -65,7 +65,7 @@ bool midsema_class_is_constexpr_default_constructible(
 // out_val        - can't be NULL.
 bool midsema_class_field_default_value(const struct midpar_Class *self,
                                        const char *name,
-                                       struct midlit_TaggedValue *out_val);
+                                       struct midlit_Value *out_val);
 
 #ifdef __cplusplus
 }

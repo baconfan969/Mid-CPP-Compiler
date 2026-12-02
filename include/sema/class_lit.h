@@ -11,7 +11,7 @@ extern "C" {
 struct midsema_StructLit {
     struct midpar_Class *class_;
     // non-static data fields
-    struct midlit_TaggedValue *dfields;
+    struct midlit_Value *dfields;
     mid_isize n_dfields;
 };
 
@@ -24,7 +24,7 @@ struct midsema_StructLit midsema_alloc_structlit(struct midpar_Class *struct_);
 // out_val        - can not be NULL
 bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
                                            struct midsema_StructLit *out_val);
-struct midlit_TaggedValue *
+struct midlit_Value *
 midsema_get_structlit_field(const struct midsema_StructLit *self,
                             const char *field);
 const char *midsema_structlit_field_name(const struct midsema_StructLit *self,
@@ -37,14 +37,14 @@ void midsema_fprint_structlit(FILE *out, const struct midsema_StructLit *self);
 void midsema_print_structlit(const struct midsema_StructLit *self);
 
 // returns NULL if the field couldn't be found
-struct midlit_TaggedValue *
+struct midlit_Value *
 midsema_structlit_find_field(const struct midsema_StructLit *self,
                              const char *name);
 
 // can only represent unions of literal type
 struct midsema_UnionLit {
     struct midpar_Class *class_;
-    struct midlit_TaggedValue *sel_val;
+    struct midlit_Value *sel_val;
     struct midpar_Type *sel_type;
 };
 

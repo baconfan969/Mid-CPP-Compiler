@@ -80,7 +80,7 @@ enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec);
 // constructible.
 // out_val        - must not be NULL.
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
-                                         struct midlit_TaggedValue *out_val);
+                                         struct midlit_Value *out_val);
 
 #ifdef __cplusplus
 }
