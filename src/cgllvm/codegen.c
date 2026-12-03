@@ -138,7 +138,7 @@ static LLVMValueRef codegen_expr_ref(const struct midpar_Expr *expr,
 static LLVMValueRef codegen_strlit(const struct midlit_String *lit,
                                    LLVMContextRef context, LLVMModuleRef mod)
 {
-    mid_isize len = midlit_strlit_len(lit) + 1;
+    mid_isize len = lit->len + 1;
     int elem_size = lit->type == MIDLIT_STRINGTYPE_CHAR ? midtype_char_size * 8
                     : lit->type == MIDLIT_STRINGTYPE_WCHAR
                         ? midtype_wchar_size * 8

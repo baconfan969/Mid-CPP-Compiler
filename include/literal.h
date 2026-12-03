@@ -52,7 +52,6 @@ midgen_dynarray_struct_named(midlit_StringVec, struct midlit_String);
 
 void midlit_string_deinit(struct midlit_String *self);
 void midlit_setup_string_nums(struct midlit_String *self);
-mid_isize midlit_strlit_len(const struct midlit_String *strlit);
 void midlit_fprint_strlit(FILE *out, const struct midlit_String *self);
 void midlit_print_strlit(const struct midlit_String *self);
 

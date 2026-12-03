@@ -342,12 +342,6 @@ struct midlit_Value midlit_ref_val(struct midlit_Value *self)
     return ret;
 }
 
-// TODO: delete this cuz strings store their length now
-mid_isize midlit_strlit_len(const struct midlit_String *strlit)
-{
-    return strlit->len;
-}
-
 void midlit_fprint_strlit(FILE *out, const struct midlit_String *self)
 {
     switch (self->type) {
