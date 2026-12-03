@@ -1,5 +1,4 @@
 #include "parser/expr.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "ints.h"
@@ -7,7 +6,6 @@
 #include "lexer/token_type.h"
 #include "literal.h"
 #include "macros.h"
-#include "parser/end_types.h"
 #include "parser/expr_type.h"
 #include "parser/find_twin.h"
 #include "parser/type.h"
@@ -17,12 +15,11 @@
 #include <assert.h>
 #include <stdio.h>
 
-static struct midpar_Expr
-parse_expr_impl(midlex_TokenIter start, const enum midlex_TokenType *end_types,
-                mid_isize n_end_types, midlex_TokenIter *out_end,
-                struct midsema_Scope *scope, struct mid_DiagVec *diags);
-
-bool midpar_is_rvalue(enum midpar_ExprValueType type);
+static struct midpar_Expr parse_expr_impl(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          bool skip_comma_layer,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags);
 
 static struct midpar_Expr lit_tok_to_expr(const struct midlex_Token *tok)
 {
@@ -135,567 +132,6 @@ static struct midpar_Expr this_tok_to_expr(const struct midlex_Token *tok)
     return ret;
 }
 
-static struct midpar_Expr op_tok_to_expr_mode0(const struct midlex_Token *tok,
-                                               struct mid_DiagVec *diags)
-{
-    struct midpar_Expr ret = {.tok = tok};
-
-    switch (tok->type) {
-    case MIDLEX_TOKENTYPE_SCOPE_RES:
-        ret.type = MIDPAR_EXPRTYPE_BIN_SCOPE_RES;
-        break;
-
-    case MIDLEX_TOKENTYPE_MEMB_SEL:
-        ret.type = MIDPAR_EXPRTYPE_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_PTR_MEMB_SEL:
-        ret.type = MIDPAR_EXPRTYPE_PTR_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_L_SQBRACKET:
-        ret.type = MIDPAR_EXPRTYPE_ARRAY_SUBSCR;
-        break;
-
-    case MIDLEX_TOKENTYPE_L_PAREN:
-        ret.type = MIDPAR_EXPRTYPE_FUNC_CALL;
-        break;
-
-    case MIDLEX_TOKENTYPE_INC:
-        ret.type = MIDPAR_EXPRTYPE_POSTFIX_INC;
-        break;
-
-    case MIDLEX_TOKENTYPE_DEC:
-        ret.type = MIDPAR_EXPRTYPE_POSTFIX_DEC;
-        break;
-
-    case MIDLEX_TOKENTYPE_TYPEID:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "typeid", tok, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_TYPEID;
-        break;
-
-    case MIDLEX_TOKENTYPE_CONSTCAST:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("const_cast", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_CONSTCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_DYNAMICCAST:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("dynamic_cast", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_DYNAMICCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_REINTERPRETCAST:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("reinterpret_cast", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_REINTERPRETCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_STATICCAST:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("static_cast", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_STATICCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_SIZEOF:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "sizeof", tok, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_SIZEOF;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_NOT:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("bitwise NOT '~'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_BITWISE_NOT;
-        break;
-
-    case MIDLEX_TOKENTYPE_LOGICAL_NOT:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("logical NOT '!'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_LOGICAL_NOT;
-        break;
-
-    case MIDLEX_TOKENTYPE_SUB:
-        ret.type = MIDPAR_EXPRTYPE_SUB;
-        break;
-
-    case MIDLEX_TOKENTYPE_ADD:
-        ret.type = MIDPAR_EXPRTYPE_ADD;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_AND:
-        ret.type = MIDPAR_EXPRTYPE_BITWISE_AND;
-        break;
-
-    case MIDLEX_TOKENTYPE_MUL:
-        ret.type = MIDPAR_EXPRTYPE_MUL;
-        break;
-
-    case MIDLEX_TOKENTYPE_NEW:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "new", tok, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_NEW;
-        break;
-
-    case MIDLEX_TOKENTYPE_DELETE:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "delete", tok, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_DELETE;
-        break;
-
-    case MIDLEX_TOKENTYPE_PTR_TO_MEMB_SEL:
-        ret.type = MIDPAR_EXPRTYPE_PTR_TO_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_PTR_TO_PTR_MEMB_SEL:
-        ret.type = MIDPAR_EXPRTYPE_PTR_TO_PTR_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_DIV:
-        ret.type = MIDPAR_EXPRTYPE_DIV;
-        break;
-
-    case MIDLEX_TOKENTYPE_MOD:
-        ret.type = MIDPAR_EXPRTYPE_MOD;
-        break;
-
-    case MIDLEX_TOKENTYPE_LEFT_SHIFT:
-        ret.type = MIDPAR_EXPRTYPE_LEFT_SHIFT;
-        break;
-
-    case MIDLEX_TOKENTYPE_RIGHT_SHIFT:
-        ret.type = MIDPAR_EXPRTYPE_RIGHT_SHIFT;
-        break;
-
-    case MIDLEX_TOKENTYPE_LT:
-        ret.type = MIDPAR_EXPRTYPE_LT;
-        break;
-
-    case MIDLEX_TOKENTYPE_GT:
-        ret.type = MIDPAR_EXPRTYPE_GT;
-        break;
-
-    case MIDLEX_TOKENTYPE_LTEQ:
-        ret.type = MIDPAR_EXPRTYPE_LTEQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_GTEQ:
-        ret.type = MIDPAR_EXPRTYPE_GTEQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_EQ:
-        ret.type = MIDPAR_EXPRTYPE_EQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_NEQ:
-        ret.type = MIDPAR_EXPRTYPE_NEQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_XOR:
-        ret.type = MIDPAR_EXPRTYPE_BITWISE_XOR;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_OR:
-        ret.type = MIDPAR_EXPRTYPE_BITWISE_OR;
-        break;
-
-    case MIDLEX_TOKENTYPE_LOGICAL_AND:
-        ret.type = MIDPAR_EXPRTYPE_LOGICAL_AND;
-        break;
-
-    case MIDLEX_TOKENTYPE_LOGICAL_OR:
-        ret.type = MIDPAR_EXPRTYPE_LOGICAL_OR;
-        break;
-
-    case MIDLEX_TOKENTYPE_CONDITIONAL:
-        ret.type = MIDPAR_EXPRTYPE_CONDITIONAL;
-        break;
-
-    case MIDLEX_TOKENTYPE_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_MUL_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_MUL_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_DIV_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_DIV_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_MOD_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_MOD_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_ADD_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_ADD_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_SUB_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_SUB_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_LEFT_SHIFT_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_LEFT_SHIFT_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_RIGHT_SHIFT_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_RIGHT_SHIFT_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_AND_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_AND_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_OR_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_OR_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_XOR_ASSIGN:
-        ret.type = MIDPAR_EXPRTYPE_XOR_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_THROW:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "throw", tok, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_THROW;
-        break;
-
-    case MIDLEX_TOKENTYPE_COMMA:
-        ret.type = MIDPAR_EXPRTYPE_COMMA;
-        break;
-
-    default:
-        MID_CRASH("can't convert token to expr");
-    }
-
-    return ret;
-}
-
-static struct midpar_Expr op_tok_to_expr_mode1(const struct midlex_Token *tok,
-                                               struct mid_DiagVec *diags)
-{
-    struct midpar_Expr ret = {.tok = tok};
-
-    switch (tok->type) {
-    case MIDLEX_TOKENTYPE_SCOPE_RES:
-        ret.type = MIDPAR_EXPRTYPE_UNARY_SCOPE_RES;
-        break;
-
-    case MIDLEX_TOKENTYPE_MEMB_SEL:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("member select '.'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_PTR_MEMB_SEL:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "ptr to member select '->'", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_PTR_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_L_SQBRACKET:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("array subscript '[]'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_ARRAY_SUBSCR;
-        break;
-
-    case MIDLEX_TOKENTYPE_L_PAREN:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("function call '()'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_FUNC_CALL;
-        break;
-
-    case MIDLEX_TOKENTYPE_INC:
-        ret.type = MIDPAR_EXPRTYPE_PREFIX_INC;
-        break;
-
-    case MIDLEX_TOKENTYPE_DEC:
-        ret.type = MIDPAR_EXPRTYPE_PREFIX_DEC;
-        break;
-
-    case MIDLEX_TOKENTYPE_TYPEID:
-        ret.type = MIDPAR_EXPRTYPE_TYPEID;
-        break;
-
-    case MIDLEX_TOKENTYPE_CONSTCAST:
-        ret.type = MIDPAR_EXPRTYPE_CONSTCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_DYNAMICCAST:
-        ret.type = MIDPAR_EXPRTYPE_DYNAMICCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_REINTERPRETCAST:
-        ret.type = MIDPAR_EXPRTYPE_REINTERPRETCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_STATICCAST:
-        ret.type = MIDPAR_EXPRTYPE_STATICCAST;
-        break;
-
-    case MIDLEX_TOKENTYPE_SIZEOF:
-        ret.type = MIDPAR_EXPRTYPE_SIZEOF;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_NOT:
-        ret.type = MIDPAR_EXPRTYPE_BITWISE_NOT;
-        break;
-
-    case MIDLEX_TOKENTYPE_LOGICAL_NOT:
-        ret.type = MIDPAR_EXPRTYPE_LOGICAL_NOT;
-        break;
-
-    case MIDLEX_TOKENTYPE_SUB:
-        ret.type = MIDPAR_EXPRTYPE_UNARY_MINUS;
-        break;
-
-    case MIDLEX_TOKENTYPE_ADD:
-        ret.type = MIDPAR_EXPRTYPE_UNARY_PLUS;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_AND:
-        ret.type = MIDPAR_EXPRTYPE_REF;
-        break;
-
-    case MIDLEX_TOKENTYPE_MUL:
-        ret.type = MIDPAR_EXPRTYPE_DEREF;
-        break;
-
-    case MIDLEX_TOKENTYPE_NEW:
-        ret.type = MIDPAR_EXPRTYPE_NEW;
-        break;
-
-    case MIDLEX_TOKENTYPE_DELETE:
-        ret.type = MIDPAR_EXPRTYPE_DELETE;
-        break;
-
-    case MIDLEX_TOKENTYPE_PTR_TO_MEMB_SEL:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "ptr to member select '.*'", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_PTR_TO_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_PTR_TO_PTR_MEMB_SEL:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "ptr to ptr member select '->*'", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_PTR_TO_PTR_MEMB_SEL;
-        break;
-
-    case MIDLEX_TOKENTYPE_DIV:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("division '/'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_DIV;
-        break;
-
-    case MIDLEX_TOKENTYPE_MOD:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("modulo '%'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_MOD;
-        break;
-
-    case MIDLEX_TOKENTYPE_LEFT_SHIFT:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("left shift '<<'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_LEFT_SHIFT;
-        break;
-
-    case MIDLEX_TOKENTYPE_RIGHT_SHIFT:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("right shift '>>'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_RIGHT_SHIFT;
-        break;
-
-    case MIDLEX_TOKENTYPE_LT:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("less than '<'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_LT;
-        break;
-
-    case MIDLEX_TOKENTYPE_GT:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("greater than '>'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_GT;
-        break;
-
-    case MIDLEX_TOKENTYPE_LTEQ:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("less than or equal '<='", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_LTEQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_GTEQ:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "greater than or equal '>='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_GTEQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_EQ:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("equality '=='", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_EQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_NEQ:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("inequality '!='", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_NEQ;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_XOR:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("bitwise XOR '^'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_BITWISE_XOR;
-        break;
-
-    case MIDLEX_TOKENTYPE_BITWISE_OR:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("bitwise OR '|'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_BITWISE_OR;
-        break;
-
-    case MIDLEX_TOKENTYPE_LOGICAL_AND:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("logical AND '&&'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_LOGICAL_AND;
-        break;
-
-    case MIDLEX_TOKENTYPE_LOGICAL_OR:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("logical OR '||'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_LOGICAL_OR;
-        break;
-
-    case MIDLEX_TOKENTYPE_CONDITIONAL:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("conditional operator '?'", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_CONDITIONAL;
-        break;
-
-    case MIDLEX_TOKENTYPE_ASSIGN:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("assignment '=='", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_MUL_ASSIGN:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "multiplication assignment '*='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_MUL_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_DIV_ASSIGN:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("division assignment '/='", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_DIV_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_MOD_ASSIGN:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("modulus assignment '%='", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_MOD_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_ADD_ASSIGN:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("addition assignment '+='", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_ADD_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_SUB_ASSIGN:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "subtraction assignment '-='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_SUB_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_LEFT_SHIFT_ASSIGN:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "left shift assignment '<<='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_LEFT_SHIFT_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_RIGHT_SHIFT_ASSIGN:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "right shift assignment '>>='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_RIGHT_SHIFT_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_AND_ASSIGN:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "bitwise AND assignment '&='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_AND_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_OR_ASSIGN:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "bitwise OR assignment '|='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_OR_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_XOR_ASSIGN:
-        midgen_dynpush(diags, middiag_unexpected_token_err(
-                                  "bitwise XOR assignment '^='", tok,
-                                  MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_XOR_ASSIGN;
-        break;
-
-    case MIDLEX_TOKENTYPE_THROW:
-        ret.type = MIDPAR_EXPRTYPE_THROW;
-        break;
-
-    case MIDLEX_TOKENTYPE_COMMA:
-        midgen_dynpush(
-            diags, middiag_unexpected_token_err("comma ','", tok,
-                                                MIDDIAG_ERR_UNEXPECTED_TOKEN));
-        ret.type = MIDPAR_EXPRTYPE_COMMA;
-        break;
-
-    default:
-        MID_CRASH("can't convert token to expr");
-    }
-
-    return ret;
-}
-
 static void parse_func_call_args(struct midpar_Expr *f_call,
                                  midlex_TokenIter lparen,
                                  midlex_TokenIter *out_rparen,
@@ -712,7 +148,7 @@ static void parse_func_call_args(struct midpar_Expr *f_call,
         *out_rparen = rparen;
 
     for (auto i = lparen + 1; i < rparen; ++i) {
-        auto arg = parse_expr_impl(i, MIDPAR_ARG_ENDTYPES, &i, scope, diags);
+        auto arg = parse_expr_impl(i, &i, true, scope, diags);
         midgen_dynpush(&f_call->info.args, arg);
 
         if (i->type != MIDLEX_TOKENTYPE_R_PAREN &&
@@ -724,164 +160,22 @@ static void parse_func_call_args(struct midpar_Expr *f_call,
     }
 }
 
-static void parse_arr_subscr(struct midpar_Expr *subscr,
-                             midlex_TokenIter l_bracket,
-                             midlex_TokenIter *out_r_bracket,
-                             struct midsema_Scope *scope,
-                             struct mid_DiagVec *diags)
-{
-    midlex_TokenIter r_bracket = midpar_find_twin_sqbracket(l_bracket, nullptr);
-    if (!r_bracket) {
-        midgen_dynpush(
-            diags, middiag_expected_token_err("']'", l_bracket,
-                                              MIDDIAG_ERR_MISSING_SQBRACKET));
-        r_bracket = l_bracket;
-    }
-    if (out_r_bracket)
-        *out_r_bracket = r_bracket;
-
-    struct midpar_Expr idx = parse_expr_impl(
-        l_bracket + 1, MIDPAR_SUBSCRIPT_ENDTYPES, nullptr, scope, diags);
-    midgen_dynpush(&subscr->info.args, idx);
-}
-
-// in most cases out_end_idx is set to idx, but in some cases like func calls
-// and array subscripts out_end_idx is set to the last token in the expr:
-// func(a, b, c, d)
-//     ^          ^
-//    idx    out_end_idx
-static struct midpar_Expr op_tok_to_expr(midlex_TokenIter tok,
-                                         midlex_TokenIter *out_end, bool mode,
+// a sub expression is a part of an expression encased in parentheses
+static struct midpar_Expr parse_sub_expr(midlex_TokenIter l_paren,
+                                         midlex_TokenIter *out_end,
                                          struct midsema_Scope *scope,
                                          struct mid_DiagVec *diags)
 {
-    struct midpar_Expr ret = mode ? op_tok_to_expr_mode1(tok, diags)
-                                  : op_tok_to_expr_mode0(tok, diags);
+    struct midpar_Expr ret =
+        parse_expr_impl(l_paren + 1, out_end, false, scope, diags);
 
-    if (ret.type == MIDPAR_EXPRTYPE_FUNC_CALL)
-        parse_func_call_args(&ret, tok, out_end, scope, diags);
-    else if (ret.type == MIDPAR_EXPRTYPE_ARRAY_SUBSCR)
-        parse_arr_subscr(&ret, tok, out_end, scope, diags);
-    else if (out_end)
-        *out_end = tok;
+    if ((*out_end)->type != MIDLEX_TOKENTYPE_R_PAREN)
+        midgen_dynpush(diags, middiag_expected_token_err(
+                                  ")", l_paren, MIDDIAG_ERR_MISSING_PAREN));
+    else
+        ++*out_end;
 
     return ret;
-}
-
-static bool has_enough_operands(enum midpar_ExprType op, int n)
-{
-    if (midsema_is_unaryop(op) || op == MIDPAR_EXPRTYPE_ARRAY_SUBSCR)
-        return n >= 1;
-    else if (midsema_is_binop(op))
-        return n >= 2;
-    else if (midsema_is_ternaryop(op))
-        return n >= 3;
-    else
-        MID_CRASH("bad expression type");
-}
-
-static struct mid_Diag not_enough_operands_err(const struct midpar_Expr *op,
-                                               const struct midpar_ExprVec *out)
-{
-    return (struct mid_Diag){
-        .pos = op->tok->pos,
-        .line = op->tok->line,
-        .msg = midcmd_fmt_to_str(
-            "%s operator expects %d %s, received %" MID_PRIisz,
-            midsema_is_unaryop(op->type) ? "unary"
-            : midsema_is_binop(op->type) ? "binary"
-                                         : "ternary",
-            midsema_is_unaryop(op->type) ? 1
-            : midsema_is_binop(op->type) ? 2
-                                         : 3,
-            midsema_is_unaryop(op->type) ? "operand" : "operands", out->len),
-        .err = MIDDIAG_ERR_INSUFFICIENT_OPERANDS,
-        .type = MIDDIAG_TYPE_ERROR};
-}
-
-static void add_op_to_out(struct midpar_Expr *op, struct midpar_ExprVec *out,
-                          struct mid_DiagVec *diags)
-{
-    if (!has_enough_operands(op->type, out->len)) {
-        midgen_dynpush(diags, not_enough_operands_err(op, out));
-        return;
-    }
-
-    // the exprs at the top act as operands for the new op
-    if (midsema_is_ternaryop(op->type))
-        midgen_dynpush(&op->info.args, out->arr[out->len - 3]);
-
-    bool real_bin_op =
-        midsema_is_binop(op->type) && op->type != MIDPAR_EXPRTYPE_ARRAY_SUBSCR;
-    if (midsema_is_ternaryop(op->type) || real_bin_op)
-        midgen_dynpush(&op->info.args, out->arr[out->len - 2]);
-
-    // func calls and array subscripts already have the arguments pushed into
-    // args, so we gotta use insert to put the lhs first in the arg list
-    bool push_top =
-        !(op->type == MIDPAR_EXPRTYPE_FUNC_CALL && op->info.args.len > 0) &&
-        !(op->type == MIDPAR_EXPRTYPE_ARRAY_SUBSCR);
-    if (!push_top)
-        midgen_dyninsert(&op->info.args, 0, out->arr[out->len - 1]);
-    else
-        midgen_dynpush(&op->info.args, out->arr[out->len - 1]);
-
-    // the expressions are now encoded in op
-    if (midsema_is_ternaryop(op->type))
-        midgen_dynpop(out);
-    if (midsema_is_ternaryop(op->type) || real_bin_op)
-        midgen_dynpop(out);
-    midgen_dynpop(out);
-
-    midgen_dynpush(out, *op);
-}
-
-// handles sending an operator through the shunting yard
-static void push_operator(midlex_TokenIter tok, midlex_TokenIter *out_end,
-                          struct midpar_ExprVec *out,
-                          struct midpar_ExprVec *ops, bool mode,
-                          struct midsema_Scope *scope,
-                          struct mid_DiagVec *diags)
-{
-    struct midpar_Expr op = op_tok_to_expr(tok, out_end, mode, scope, diags);
-
-    // remove any greater precedence operators
-    struct midpar_Expr *top = &ops->arr[ops->len - 1];
-    while (ops->len > 0) {
-        int32_t op_prec = midsema_op_precedence(op.type);
-        int32_t top_prec = midsema_op_precedence(top->type);
-
-        if (top_prec > op_prec ||
-            (top_prec == op_prec && midsema_op_ltr_assoc(op.type))) {
-            add_op_to_out(top, out, diags);
-            midgen_dynpop(ops);
-            top = &ops->arr[ops->len - 1];
-        } else {
-            break;
-        }
-    }
-
-    midgen_dynpush(ops, op);
-}
-
-// a sub expression is a part of an expression encased in parentheses
-static struct midpar_Expr parse_subexpr(const struct midlex_Token *l_paren,
-                                        const struct midlex_Token **out_end,
-                                        struct midsema_Scope *scope,
-                                        struct mid_DiagVec *diags)
-{
-    if (midpar_find_twin_paren(l_paren, nullptr) == nullptr) {
-        struct mid_Diag err = {.pos = l_paren->pos,
-                               .line = l_paren->line,
-                               .msg = midcmd_fmt_to_str("expected ')'"),
-                               .err = MIDDIAG_ERR_MISSING_PAREN,
-                               .type = MIDDIAG_TYPE_ERROR};
-        midgen_dynpush(diags, err);
-    }
-
-    return parse_expr_impl(l_paren + 1,
-                           (enum midlex_TokenType[]){MIDLEX_TOKENTYPE_R_PAREN},
-                           1, out_end, scope, diags);
 }
 
 static bool is_end_type(enum midlex_TokenType type,
@@ -894,100 +188,497 @@ static bool is_end_type(enum midlex_TokenType type,
     return false;
 }
 
-// doesn't do any typechecking
-static struct midpar_Expr
-parse_expr_impl(midlex_TokenIter start, const enum midlex_TokenType *end_types,
-                mid_isize n_end_types, midlex_TokenIter *out_end,
-                struct midsema_Scope *scope, struct mid_DiagVec *diags)
+// out_end          - can not be NULL.
+static struct midpar_Expr parse_primary(midlex_TokenIter start,
+                                        midlex_TokenIter *out_end,
+                                        struct midsema_Scope *scope,
+                                        struct mid_DiagVec *diags)
 {
-    // uses the shunting yard algorithm
+    *out_end = start + 1;
 
-    struct midpar_ExprVec out = midgen_dyninit();
-    struct midpar_ExprVec ops = midgen_dyninit();
-
-    // when false, binary operators remain binary and unary operators are
-    // treated as postfix operators
-    // when true, binary operators are treated as unary and unary operators are
-    // treated as prefix operators
-    // becomes true after finding an operand, becomes false after finding an
-    // operator unless it's a unary postfix operator
-    bool mode = true;
-
-    midlex_TokenIter i;
-    for (i = start; !is_end_type(i->type, end_types, n_end_types); ++i) {
-        if (midlex_is_lit(i->type)) {
-            if (!mode)
-                midgen_dynpush(diags,
-                               middiag_unexpected_token_err(
-                                   "literal", i, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-            else
-                midgen_dynpush(&out, lit_tok_to_expr(i));
-            mode = false;
-        } else if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
-            if (!mode)
-                midgen_dynpush(
-                    diags, middiag_unexpected_token_err(
-                               "identifier", i, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-            else
-                midgen_dynpush(&out, ident_tok_to_expr(i));
-            mode = false;
-        } else if (i->type == MIDLEX_TOKENTYPE_THIS) {
-            if (!mode)
-                midgen_dynpush(diags,
-                               middiag_unexpected_token_err(
-                                   "this", i, MIDDIAG_ERR_UNEXPECTED_TOKEN));
-            else
-                midgen_dynpush(&out, this_tok_to_expr(i));
-            mode = false;
-        } else if (midlex_is_op(i->type)) {
-            push_operator(i, &i, &out, &ops, mode, scope, diags);
-            mode = ops.arr[ops.len - 1].type != MIDPAR_EXPRTYPE_POSTFIX_DEC &&
-                   ops.arr[ops.len - 1].type != MIDPAR_EXPRTYPE_POSTFIX_INC;
-        } else if (i->type == MIDLEX_TOKENTYPE_L_PAREN) {
-            if (!mode)
-                // if mode is 0, a sub-expression is actually a function call
-                push_operator(i, &i, &out, &ops, mode, scope, diags);
-            else
-                midgen_dynpush(&out, parse_subexpr(i, &i, scope, diags));
-            mode = false;
-        } else if (i->type == MIDLEX_TOKENTYPE_L_SQBRACKET) {
-            // array subscript operator
-            push_operator(i, &i, &out, &ops, mode, scope, diags);
-            mode = false;
-        }
-    }
-    if (out_end)
-        *out_end = i;
-
-    // excess operators just get popped in fifo order
-    while (ops.len > 0) {
-        add_op_to_out(&ops.arr[ops.len - 1], &out, diags);
-        midgen_dynpop(&ops);
-    }
-    midgen_dyndeinit(&ops);
-
-    if (out.len != 1) {
-        // handle operator and operand mismatch here
-        printf("expr start at %d:%d\n", start->pos.line, start->pos.column);
-        printf("expr end at %d:%d\n", i->pos.line, i->pos.column);
-        printf("out len = %" MID_PRIisz "\n", out.len);
-        MID_CRASH("mismatched operators and operands");
+    if (start->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
+        return ident_tok_to_expr(start);
+    } else if (start->type == MIDLEX_TOKENTYPE_THIS) {
+        return this_tok_to_expr(start);
+    } else if (midlex_is_lit(start->type)) {
+        return lit_tok_to_expr(start);
+    } else if (start->type == MIDLEX_TOKENTYPE_L_PAREN) {
+        return parse_sub_expr(start, out_end, scope, diags);
     }
 
-    struct midpar_Expr ret = out.arr[0];
-    midgen_dyndeinit(&out);
+    midgen_dynpush(diags, middiag_expected_token_err(
+                              "expression", start, MIDDIAG_ERR_MISSING_TOKEN));
+
+    return (struct midpar_Expr){.tok = start};
+}
+
+static struct midpar_Expr create_unary_op(const struct midlex_Token *tok,
+                                          enum midpar_ExprType type,
+                                          struct midpar_Expr *child)
+{
+    struct midpar_Expr ret = {.tok = tok, .type = type};
+    midgen_dynpush(&ret.info.args, *child);
+
     return ret;
 }
 
-struct midpar_Expr midpar_parse_expr(midlex_TokenIter start,
-                                     const enum midlex_TokenType *end_types,
-                                     mid_isize n_end_types,
+static struct midpar_Expr create_bin_op(const struct midlex_Token *tok,
+                                        enum midpar_ExprType type,
+                                        struct midpar_Expr *lhs,
+                                        struct midpar_Expr *rhs)
+{
+    struct midpar_Expr ret = {.tok = tok, .type = type};
+    midgen_dynreserve(&ret.info.args, 2);
+    midgen_dynpush(&ret.info.args, *lhs);
+    midgen_dynpush(&ret.info.args, *rhs);
+
+    return ret;
+}
+
+// memb_sel_kind            - can refer to either ".", "->", ".*" or "->*"
+static struct midpar_Expr parse_memb_sel(struct midpar_Expr *lhs,
+                                         midlex_TokenIter rhs_start,
+                                         midlex_TokenIter *out_end,
+                                         enum midpar_ExprType memb_sel_kind,
+                                         struct mid_DiagVec *diags)
+{
+    midlex_TokenIter op = rhs_start - 1;
+    *out_end = rhs_start + 1;
+
+    if (rhs_start->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
+        midgen_dynpush(diags, middiag_expected_token_err(
+                                  "identifier", op, MIDDIAG_ERR_MISSING_TOKEN));
+        *out_end = rhs_start;
+        return (struct midpar_Expr){.tok = op};
+    }
+
+    struct midpar_Expr rhs = ident_tok_to_expr(rhs_start);
+    return create_bin_op(op, memb_sel_kind, lhs, &rhs);
+}
+
+static enum midpar_ExprType memb_sel_tok_to_expr_type(enum midlex_TokenType tok)
+{
+    if (tok == MIDLEX_TOKENTYPE_MEMB_SEL)
+        return MIDPAR_EXPRTYPE_MEMB_SEL;
+    else if (tok == MIDLEX_TOKENTYPE_PTR_MEMB_SEL)
+        return MIDPAR_EXPRTYPE_PTR_MEMB_SEL;
+    else if (tok == MIDLEX_TOKENTYPE_PTR_TO_MEMB_SEL)
+        return MIDPAR_EXPRTYPE_PTR_TO_MEMB_SEL;
+    else if (tok == MIDLEX_TOKENTYPE_PTR_TO_PTR_MEMB_SEL)
+        return MIDPAR_EXPRTYPE_PTR_TO_PTR_MEMB_SEL;
+
+    MID_CRASH("not a memb sel token");
+}
+
+static struct midpar_Expr parse_func_call(struct midpar_Expr *lhs,
+                                          midlex_TokenIter lparen,
+                                          midlex_TokenIter *out_end,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags)
+{
+    struct midpar_Expr call = {.tok = lparen,
+                               .type = MIDPAR_EXPRTYPE_FUNC_CALL};
+    midgen_dynpush(&call.info.args, *lhs);
+
+    parse_func_call_args(&call, lparen, out_end, scope, diags);
+    ++*out_end;
+
+    return call;
+}
+
+static struct midpar_Expr parse_array_subscr(struct midpar_Expr *lhs,
+                                             midlex_TokenIter l_bracket,
+                                             midlex_TokenIter *out_end,
+                                             struct midsema_Scope *scope,
+                                             struct mid_DiagVec *diags)
+{
+    struct midpar_Expr rhs =
+        parse_expr_impl(l_bracket + 1, out_end, false, scope, diags);
+
+    if ((*out_end)->type != MIDLEX_TOKENTYPE_R_SQBRACKET) {
+        midgen_dynpush(
+            diags, middiag_expected_token_err("]", l_bracket,
+                                              MIDDIAG_ERR_MISSING_SQBRACKET));
+    } else {
+        ++*(out_end);
+    }
+
+    return create_bin_op(l_bracket, MIDPAR_EXPRTYPE_ARRAY_SUBSCR, lhs, &rhs);
+}
+
+static bool is_valid_post_unary(enum midlex_TokenType tok)
+{
+    return tok == MIDLEX_TOKENTYPE_INC || tok == MIDLEX_TOKENTYPE_DEC ||
+           tok == MIDLEX_TOKENTYPE_MEMB_SEL ||
+           tok == MIDLEX_TOKENTYPE_PTR_MEMB_SEL ||
+           tok == MIDLEX_TOKENTYPE_L_PAREN ||
+           tok == MIDLEX_TOKENTYPE_L_SQBRACKET;
+}
+
+static struct midpar_Expr parse_post_unary(midlex_TokenIter start,
+                                           midlex_TokenIter *out_end,
+                                           struct midsema_Scope *scope,
+                                           struct mid_DiagVec *diags)
+{
+    struct midpar_Expr expr = parse_primary(start, out_end, scope, diags);
+
+    while (is_valid_post_unary((*out_end)->type)) {
+        enum midlex_TokenType type = (*out_end)->type;
+
+        if (type == MIDLEX_TOKENTYPE_INC)
+            expr = create_unary_op((*out_end)++, MIDPAR_EXPRTYPE_POSTFIX_INC,
+                                   &expr);
+        else if (type == MIDLEX_TOKENTYPE_DEC)
+            expr = create_unary_op((*out_end)++, MIDPAR_EXPRTYPE_POSTFIX_DEC,
+                                   &expr);
+        else if (type == MIDLEX_TOKENTYPE_MEMB_SEL ||
+                 type == MIDLEX_TOKENTYPE_PTR_MEMB_SEL)
+            expr = parse_memb_sel(&expr, (*out_end) + 1, out_end,
+                                  memb_sel_tok_to_expr_type(type), diags);
+        else if (type == MIDLEX_TOKENTYPE_L_PAREN)
+            expr = parse_func_call(&expr, *out_end, out_end, scope, diags);
+        else if (type == MIDLEX_TOKENTYPE_L_SQBRACKET)
+            expr = parse_array_subscr(&expr, *out_end, out_end, scope, diags);
+        else
+            MID_CRASH("invalid token type for a postfix unary");
+    }
+
+    return expr;
+}
+
+static struct midpar_Expr parse_pre_unary(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags)
+{
+    enum midpar_ExprType op_type = MIDPAR_EXPRTYPE_INVALID;
+
+    if (start->type == MIDLEX_TOKENTYPE_INC)
+        op_type = MIDPAR_EXPRTYPE_PREFIX_INC;
+    else if (start->type == MIDLEX_TOKENTYPE_DEC)
+        op_type = MIDPAR_EXPRTYPE_PREFIX_DEC;
+    else if (start->type == MIDLEX_TOKENTYPE_ADD)
+        op_type = MIDPAR_EXPRTYPE_UNARY_PLUS;
+    else if (start->type == MIDLEX_TOKENTYPE_SUB)
+        op_type = MIDPAR_EXPRTYPE_UNARY_MINUS;
+    else if (start->type == MIDLEX_TOKENTYPE_MUL)
+        op_type = MIDPAR_EXPRTYPE_DEREF;
+    else if (start->type == MIDLEX_TOKENTYPE_BITWISE_AND)
+        op_type = MIDPAR_EXPRTYPE_REF;
+    else if (start->type == MIDLEX_TOKENTYPE_SIZEOF)
+        op_type = MIDPAR_EXPRTYPE_SIZEOF;
+    else if (start->type == MIDLEX_TOKENTYPE_NEW)
+        op_type = MIDPAR_EXPRTYPE_NEW;
+    else if (start->type == MIDLEX_TOKENTYPE_DELETE)
+        op_type = MIDPAR_EXPRTYPE_DELETE;
+
+    struct midpar_Expr child =
+        op_type == MIDPAR_EXPRTYPE_INVALID
+            ? parse_post_unary(start, out_end, scope, diags)
+            : parse_pre_unary(start + 1, out_end, scope, diags);
+
+    if (op_type == MIDPAR_EXPRTYPE_INVALID)
+        return child;
+    else
+        return create_unary_op(start, op_type, &child);
+}
+
+typedef struct midpar_Expr (*BinOpLayer)(midlex_TokenIter start,
+                                         midlex_TokenIter *out_end,
+                                         struct midsema_Scope *,
+                                         struct mid_DiagVec *diags);
+
+static bool is_tok_type_in_arr(enum midlex_TokenType type,
+                               const enum midlex_TokenType *arr, mid_isize len)
+{
+    for (mid_isize i = 0; i < len; ++i) {
+        if (type == arr[i])
+            return true;
+    }
+
+    return false;
+}
+
+static enum midpar_ExprType
+translate_tok_type(enum midlex_TokenType type,
+                   const enum midlex_TokenType *toks,
+                   const enum midpar_ExprType *translations, mid_isize n)
+{
+    for (mid_isize i = 0; i < n; ++i) {
+        if (type == toks[i])
+            return translations[i];
+    }
+
+    MID_CRASH("cant translate token type");
+}
+
+// for grammar layers consisting of binary operators with left to right
+// associativity
+static struct midpar_Expr
+parse_lr_bin_op_layer(midlex_TokenIter start, midlex_TokenIter *out_end,
+                      BinOpLayer next, const enum midlex_TokenType *valid_toks,
+                      const enum midpar_ExprType *translations, int n_valids,
+                      struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    midlex_TokenIter cur = start;
+    struct midpar_Expr lhs = next(cur, &cur, scope, diags);
+
+    while (is_tok_type_in_arr(cur->type, valid_toks, n_valids)) {
+        midlex_TokenIter op = cur++;
+        struct midpar_Expr rhs = next(cur, &cur, scope, diags);
+
+        enum midpar_ExprType type =
+            translate_tok_type(op->type, valid_toks, translations, n_valids);
+        lhs = create_bin_op(op, type, &lhs, &rhs);
+    }
+
+    *out_end = cur;
+    return lhs;
+}
+
+static struct midpar_Expr parse_factor(midlex_TokenIter start,
+                                       midlex_TokenIter *out_end,
+                                       struct midsema_Scope *scope,
+                                       struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {
+        MIDLEX_TOKENTYPE_MUL, MIDLEX_TOKENTYPE_DIV, MIDLEX_TOKENTYPE_MOD};
+    enum midpar_ExprType translations[] = {
+        MIDPAR_EXPRTYPE_MUL, MIDPAR_EXPRTYPE_DIV, MIDPAR_EXPRTYPE_MOD};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_pre_unary, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_term(midlex_TokenIter start,
                                      midlex_TokenIter *out_end,
                                      struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
 {
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_ADD,
+                                          MIDLEX_TOKENTYPE_SUB};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_ADD,
+                                           MIDPAR_EXPRTYPE_SUB};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_factor, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_shift(midlex_TokenIter start,
+                                      midlex_TokenIter *out_end,
+                                      struct midsema_Scope *scope,
+                                      struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_LEFT_SHIFT,
+                                          MIDLEX_TOKENTYPE_RIGHT_SHIFT};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_LEFT_SHIFT,
+                                           MIDPAR_EXPRTYPE_RIGHT_SHIFT};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_term, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_comparison(midlex_TokenIter start,
+                                           midlex_TokenIter *out_end,
+                                           struct midsema_Scope *scope,
+                                           struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {
+        MIDLEX_TOKENTYPE_LT, MIDLEX_TOKENTYPE_LTEQ, MIDLEX_TOKENTYPE_GT,
+        MIDLEX_TOKENTYPE_GTEQ};
+    enum midpar_ExprType translations[] = {
+        MIDPAR_EXPRTYPE_LT, MIDPAR_EXPRTYPE_LTEQ, MIDPAR_EXPRTYPE_GT,
+        MIDPAR_EXPRTYPE_GTEQ};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_shift, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_equality(midlex_TokenIter start,
+                                         midlex_TokenIter *out_end,
+                                         struct midsema_Scope *scope,
+                                         struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_EQ,
+                                          MIDLEX_TOKENTYPE_NEQ};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_EQ,
+                                           MIDPAR_EXPRTYPE_NEQ};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_comparison, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_bitwise_and(midlex_TokenIter start,
+                                            midlex_TokenIter *out_end,
+                                            struct midsema_Scope *scope,
+                                            struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_BITWISE_AND};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_BITWISE_AND};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_equality, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_bitwise_xor(midlex_TokenIter start,
+                                            midlex_TokenIter *out_end,
+                                            struct midsema_Scope *scope,
+                                            struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_BITWISE_XOR};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_BITWISE_XOR};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_bitwise_and, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_bitwise_or(midlex_TokenIter start,
+                                           midlex_TokenIter *out_end,
+                                           struct midsema_Scope *scope,
+                                           struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_BITWISE_OR};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_BITWISE_OR};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_bitwise_xor, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_logical_and(midlex_TokenIter start,
+                                            midlex_TokenIter *out_end,
+                                            struct midsema_Scope *scope,
+                                            struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_LOGICAL_AND};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_LOGICAL_AND};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_bitwise_or, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_logical_or(midlex_TokenIter start,
+                                           midlex_TokenIter *out_end,
+                                           struct midsema_Scope *scope,
+                                           struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_LOGICAL_OR};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_LOGICAL_OR};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_logical_and, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+static struct midpar_Expr parse_assignment(midlex_TokenIter start,
+                                           midlex_TokenIter *out_end,
+                                           struct midsema_Scope *scope,
+                                           struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {
+        MIDLEX_TOKENTYPE_ASSIGN,
+        MIDLEX_TOKENTYPE_ADD_ASSIGN,
+        MIDLEX_TOKENTYPE_SUB_ASSIGN,
+        MIDLEX_TOKENTYPE_MUL_ASSIGN,
+        MIDLEX_TOKENTYPE_DIV_ASSIGN,
+        MIDLEX_TOKENTYPE_MOD_ASSIGN,
+        MIDLEX_TOKENTYPE_LEFT_SHIFT_ASSIGN,
+        MIDLEX_TOKENTYPE_RIGHT_SHIFT_ASSIGN,
+        MIDLEX_TOKENTYPE_AND_ASSIGN,
+        MIDLEX_TOKENTYPE_XOR_ASSIGN,
+        MIDLEX_TOKENTYPE_OR_ASSIGN,
+    };
+
+    enum midpar_ExprType translations[] = {
+        MIDPAR_EXPRTYPE_ASSIGN,
+        MIDPAR_EXPRTYPE_ADD_ASSIGN,
+        MIDPAR_EXPRTYPE_SUB_ASSIGN,
+        MIDPAR_EXPRTYPE_MUL_ASSIGN,
+        MIDPAR_EXPRTYPE_DIV_ASSIGN,
+        MIDPAR_EXPRTYPE_MOD_ASSIGN,
+        MIDPAR_EXPRTYPE_LEFT_SHIFT_ASSIGN,
+        MIDPAR_EXPRTYPE_RIGHT_SHIFT_ASSIGN,
+        MIDPAR_EXPRTYPE_AND_ASSIGN,
+        MIDPAR_EXPRTYPE_XOR_ASSIGN,
+        MIDPAR_EXPRTYPE_OR_ASSIGN,
+    };
+
+    mid_isize n_valids = MID_ARRLEN(valid_toks);
+
+    midlex_TokenIter cur = start;
+    struct midpar_Expr lhs = parse_logical_or(cur, &cur, scope, diags);
+
+    if (is_tok_type_in_arr(cur->type, valid_toks, n_valids)) {
+        midlex_TokenIter op = cur++;
+
+        struct midpar_Expr rhs = parse_assignment(cur, &cur, scope, diags);
+
+        enum midpar_ExprType type =
+            translate_tok_type(op->type, valid_toks, translations, n_valids);
+        lhs = create_bin_op(op, type, &lhs, &rhs);
+    }
+
+    *out_end = cur;
+    return lhs;
+}
+
+static struct midpar_Expr parse_comma(midlex_TokenIter start,
+                                      midlex_TokenIter *out_end,
+                                      struct midsema_Scope *scope,
+                                      struct mid_DiagVec *diags)
+{
+    enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_COMMA};
+    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_COMMA};
+
+    return parse_lr_bin_op_layer(start, out_end, parse_assignment, valid_toks,
+                                 translations, MID_ARRLEN(valid_toks), scope,
+                                 diags);
+}
+
+// doesnt do any type checking
+// out_end              - can be NULL
+static struct midpar_Expr parse_expr_impl(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          bool skip_comma_layer,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags)
+{
+    midlex_TokenIter extra_out_end;
+    if (!out_end)
+        out_end = &extra_out_end;
+
+    if (skip_comma_layer)
+        return parse_assignment(start, out_end, scope, diags);
+    else
+        return parse_comma(start, out_end, scope, diags);
+}
+
+struct midpar_Expr midpar_parse_assign_expr(midlex_TokenIter start,
+                                            midlex_TokenIter *out_end,
+                                            struct midsema_Scope *scope,
+                                            struct mid_DiagVec *diags)
+{
     struct midpar_Expr ret =
-        parse_expr_impl(start, end_types, n_end_types, out_end, scope, diags);
+        parse_expr_impl(start, out_end, true, scope, diags);
+    midsema_typecheck_expr(&ret, scope, diags);
+    return ret;
+}
+
+struct midpar_Expr midpar_parse_full_expr(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags)
+{
+    struct midpar_Expr ret =
+        parse_expr_impl(start, out_end, false, scope, diags);
     midsema_typecheck_expr(&ret, scope, diags);
     return ret;
 }

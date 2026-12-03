@@ -5,6 +5,8 @@ extern "C" {
 #endif
 
 enum midpar_ExprType {
+    MIDPAR_EXPRTYPE_INVALID,
+
     // num literals
     MIDPAR_EXPRTYPE_NUMLIT_START,
     MIDPAR_EXPRTYPE_CHAR_LIT,

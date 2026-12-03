@@ -234,8 +234,8 @@ parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
     midlex_TokenIter i;
     for (i = lparen + 1; i->type != MIDLEX_TOKENTYPE_R_PAREN; ++i) {
         if (init)
-            midgen_dynpush(&exprs, midpar_parse_expr(i, MIDPAR_ARG_ENDTYPES, &i,
-                                                     scope, diags));
+            midgen_dynpush(&exprs,
+                           midpar_parse_assign_expr(i, &i, scope, diags));
         else
             i = midpar_skip_expr(i, MIDPAR_ARG_ENDTYPES, diags);
 

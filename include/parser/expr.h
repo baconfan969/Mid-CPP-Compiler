@@ -55,13 +55,15 @@ struct midpar_Expr {
 
 void midpar_expr_deinit(struct midpar_Expr *expr);
 struct midpar_Expr midpar_copy_expr(const struct midpar_Expr *expr);
-// stops when reaching end_type
-struct midpar_Expr midpar_parse_expr(midlex_TokenIter start,
-                                     const enum midlex_TokenType *end_types,
-                                     mid_isize n_end_types,
-                                     midlex_TokenIter *out_end,
-                                     struct midsema_Scope *scope,
-                                     struct mid_DiagVec *diags);
+// doesn't parse commas unlike full expressions
+struct midpar_Expr midpar_parse_assign_expr(midlex_TokenIter start,
+                                            midlex_TokenIter *out_end,
+                                            struct midsema_Scope *scope,
+                                            struct mid_DiagVec *diags);
+struct midpar_Expr midpar_parse_full_expr(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags);
 // diags - can be NULL if you don't wanna log any errors
 midlex_TokenIter midpar_skip_expr(midlex_TokenIter start,
                                   const enum midlex_TokenType *end_types,

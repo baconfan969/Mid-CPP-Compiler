@@ -2,7 +2,6 @@
 #include "generics/bumpalloc.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
-#include "parser/end_types.h"
 #include "parser/expr.h"
 #include "sema/typecheck.h"
 
@@ -30,8 +29,7 @@ midlex_TokenIter midpar_parse_return(struct midpar_Return *self,
 
     if (end->type != MIDLEX_TOKENTYPE_SEMICOLON) {
         midgen_bumpmalloc(&allocs->expr, &self->expr);
-        *self->expr = midpar_parse_expr(start + 1, MIDPAR_DEFAULT_ENDTYPES,
-                                        &end, scope, diags);
+        *self->expr = midpar_parse_full_expr(start + 1, &end, scope, diags);
     }
 
     midsema_typecheck_return(self, scope, diags);

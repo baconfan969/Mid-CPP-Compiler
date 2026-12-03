@@ -469,6 +469,9 @@ static void set_func_call_node(struct midpar_Expr *expr,
                                   expr->info.args.len - 1, res, qualified));
 
         if (!expr->node) {
+            printf("got here\n");
+            printf("lhs ret func name = %s\n", lhs->ret.func.name);
+            printf("qualified = %d\n", qualified);
             midgen_dynpush(diags, bad_overload_call_err(qual_name, lhs->tok));
             if (is_method)
                 note_method_candidates(lhs->ret.func.name, res, diags);
@@ -1131,7 +1134,10 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
         typecheck_memb_sel(expr, scope, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_SIZEOF)
         typecheck_sizeof_expr(expr);
+    else if (expr->type == MIDPAR_EXPRTYPE_INVALID)
+        return;
     else {
+        printf("expr type = %s\n", midpar_exprtype_name(expr->type));
         printf("op at %d:%d\n", expr->tok->pos.line, expr->tok->pos.column);
         printf("op type = %d\n", expr->type);
         MID_CRASH("typechecking op not implemented");

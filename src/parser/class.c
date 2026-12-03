@@ -201,8 +201,7 @@ static void parse_node_def(struct midpar_ASTNode *node,
                            struct mid_DiagVec *diags)
 {
     if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
-        midpar_parse_var_decl_def(MIDPAR_VARDECL_ENDTYPES, &node->var_decl,
-                                  false, scope, allocs, diags);
+        midpar_parse_var_decl_def(&node->var_decl, false, scope, allocs, diags);
     } else if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
         // we need to typecheck here so the typechecker can have full knowledge
         // of the class
@@ -384,8 +383,7 @@ void midpar_parse_class_def(struct midpar_Class *self,
 {
     parse_class_body(self, self->def_start, allocs, diags);
 
-    midpar_parse_var_decl_def(MIDPAR_VARDECL_ENDTYPES, self->var, false, scope,
-                              allocs, diags);
+    midpar_parse_var_decl_def(self->var, false, scope, allocs, diags);
 }
 
 static void add_class_to_scope(struct midsema_Scope *scope,

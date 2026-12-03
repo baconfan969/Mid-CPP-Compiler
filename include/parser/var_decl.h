@@ -94,13 +94,10 @@ midlex_TokenIter midpar_parse_var_decl_inst_list(
 // expr_prealloced        - if true, inst->init.expr is assumed to be
 //                          preallocated to a valid ptr.
 midlex_TokenIter midpar_parse_var_decl_inst_def(
-    const enum midlex_TokenType *end_types, mid_isize n_end_types,
     struct midpar_VarDeclInst *inst, bool expr_prealloced,
     struct midsema_Scope *scope, struct midpar_Allocators *allocs,
     struct mid_DiagVec *diags);
-void midpar_parse_var_decl_def(const enum midlex_TokenType *end_types,
-                               mid_isize n_end_types,
-                               struct midpar_VarDecl *decl,
+void midpar_parse_var_decl_def(struct midpar_VarDecl *decl,
                                bool exprs_prealloced,
                                struct midsema_Scope *scope,
                                struct midpar_Allocators *allocs,

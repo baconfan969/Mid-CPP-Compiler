@@ -11,7 +11,6 @@
 #include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
-#include "parser/end_types.h"
 #include "parser/expr.h"
 #include "parser/find_twin.h"
 #include "parser/scope.h"
@@ -127,7 +126,6 @@ static void resolve_auto(struct midpar_VarDeclInst *inst)
 }
 
 midlex_TokenIter midpar_parse_var_decl_inst_def(
-    const enum midlex_TokenType *end_types, mid_isize n_end_types,
     struct midpar_VarDeclInst *inst, bool expr_prealloced,
     struct midsema_Scope *scope, struct midpar_Allocators *allocs,
     struct mid_DiagVec *diags)
@@ -139,8 +137,8 @@ midlex_TokenIter midpar_parse_var_decl_inst_def(
         midgen_bumpmalloc(&allocs->expr, &inst->init.expr);
 
     midlex_TokenIter end;
-    *inst->init.expr = midpar_parse_expr(inst->init.start, end_types,
-                                         n_end_types, &end, scope, diags);
+    *inst->init.expr =
+        midpar_parse_assign_expr(inst->init.start, &end, scope, diags);
 
     if (inst->type.spec == MIDPAR_TYPESPEC_AUTO)
         resolve_auto(inst);
@@ -148,9 +146,7 @@ midlex_TokenIter midpar_parse_var_decl_inst_def(
     return end;
 }
 
-void midpar_parse_var_decl_def(const enum midlex_TokenType *end_types,
-                               mid_isize n_end_types,
-                               struct midpar_VarDecl *decl,
+void midpar_parse_var_decl_def(struct midpar_VarDecl *decl,
                                bool exprs_prealloced,
                                struct midsema_Scope *scope,
                                struct midpar_Allocators *allocs,
@@ -158,8 +154,8 @@ void midpar_parse_var_decl_def(const enum midlex_TokenType *end_types,
 {
     for (mid_isize i = 0; i < decl->insts.len; ++i) {
         auto inst = decl->insts.arr[i];
-        midpar_parse_var_decl_inst_def(end_types, n_end_types, inst,
-                                       exprs_prealloced, scope, allocs, diags);
+        midpar_parse_var_decl_inst_def(inst, exprs_prealloced, scope, allocs,
+                                       diags);
     }
 }
 
@@ -196,7 +192,7 @@ static midlex_TokenIter parse_inst_ctor(midlex_TokenIter lparen,
     }
 
     for (midlex_TokenIter i = lparen + 1; i < rparen; ++i) {
-        auto arg = midpar_parse_expr(i, MIDPAR_ARG_ENDTYPES, &i, scope, diags);
+        auto arg = midpar_parse_assign_expr(i, &i, scope, diags);
         midgen_dynpush(&inst->ctor.args, arg);
 
         if (i->type != MIDLEX_TOKENTYPE_R_PAREN &&
@@ -220,8 +216,7 @@ parse_inst_init(midlex_TokenIter start, const enum midlex_TokenType *end_types,
     if (skip_init) {
         return midpar_skip_expr(start, end_types, n_end_types, NULL);
     }
-    return midpar_parse_var_decl_inst_def(end_types, n_end_types, inst, false,
-                                          scope, allocs, diags);
+    return midpar_parse_var_decl_inst_def(inst, false, scope, allocs, diags);
 }
 
 static struct mid_Diag void_var_err(const char *name, midlex_TokenIter tok,

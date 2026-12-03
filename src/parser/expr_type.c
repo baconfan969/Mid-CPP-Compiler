@@ -3,6 +3,9 @@
 const char *midpar_exprtype_name(enum midpar_ExprType type)
 {
     switch (type) {
+    case MIDPAR_EXPRTYPE_INVALID:
+        return "INVALID";
+
     case MIDPAR_EXPRTYPE_NUMLIT_START:
         return "NUMLIT_START";
 

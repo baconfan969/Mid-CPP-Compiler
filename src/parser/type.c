@@ -10,7 +10,6 @@
 #include "macros.h"
 #include "mid_alloc.h"
 #include "parser/ast.h"
-#include "parser/end_types.h"
 #include "parser/expr.h"
 #include "parser/find_twin.h"
 #include "parser/scope.h"
@@ -603,8 +602,8 @@ parse_array(struct midpar_Type *type, midlex_TokenIter start,
     assert(r_bracket);
 
     midgen_bumpmalloc(&allocs->expr, &type->array->len_expr);
-    *type->array->len_expr = midpar_parse_expr(
-        l_bracket + 1, MIDPAR_SUBSCRIPT_ENDTYPES, nullptr, scope, diags);
+    *type->array->len_expr =
+        midpar_parse_assign_expr(l_bracket + 1, nullptr, scope, diags);
 
     set_array_len(type->array, scope, diags);
 

@@ -11,7 +11,6 @@
 #include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
-#include "parser/end_types.h"
 #include "parser/expr.h"
 #include "parser/find_twin.h"
 #include "parser/type.h"
@@ -285,8 +284,8 @@ static void parse_tmplt_nontype_param(struct midpar_TmpltNonTypeParam *self,
     if (type_end->type == MIDLEX_TOKENTYPE_ASSIGN) {
         midlex_TokenIter expr_start = type_end + 1;
         midgen_bumpmalloc(&allocs->expr, &self->def_arg);
-        *self->def_arg = midpar_parse_expr(
-            expr_start, MIDPAR_TMPLT_PARAM_ENDTYPES, out_end, scope, diags);
+        *self->def_arg =
+            midpar_parse_assign_expr(expr_start, out_end, scope, diags);
     } else if (out_end) {
         *out_end = type_end;
     }
@@ -555,8 +554,7 @@ static struct midpar_TmpltArg parse_tmplt_arg(midlex_TokenIter start,
             midpar_parse_type(start, out_end, scope, NULL, true, allocs, diags);
     } else {
         arg.kind = MIDPAR_TMPLTARG_NONTYPE;
-        arg.non_type = midpar_parse_expr(start, MIDPAR_TMPLT_ARG_ENDTYPES,
-                                         out_end, scope, diags);
+        arg.non_type = midpar_parse_assign_expr(start, out_end, scope, diags);
     }
 
     return arg;
