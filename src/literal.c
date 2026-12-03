@@ -38,11 +38,13 @@ void midlit_value_deinit(struct midlit_Value *self)
 
     case MIDLIT_VALUE_SIGNED_INT:
     case MIDLIT_VALUE_UNSIGNED_INT:
-        midint_deinit(&self->raw_v.i);
+        if (!self->is_rtval)
+            midint_deinit(&self->raw_v.i);
         break;
 
     case MIDLIT_VALUE_FLOAT:
-        midflt_deinit(&self->raw_v.flt);
+        if (!self->is_rtval)
+            midflt_deinit(&self->raw_v.flt);
         break;
 
     case MIDLIT_VALUE_STR:
@@ -97,6 +99,23 @@ midlit_get_struct_info(struct midsema_StructLit *self)
     return (struct midlit_ValueStructInfo){.class_ = self->class_,
                                            .dfields = self->dfields,
                                            .n_dfields = self->n_dfields};
+}
+
+struct midlit_ValueUnionInfo
+midlit_get_union_info(struct midsema_UnionLit *self)
+{
+    struct midlit_ValueUnionInfo ret = {.class_ = self->class_,
+                                        .is_rtval = self->is_rtval};
+
+    if (ret.is_rtval) {
+        ret.info.rt.dfields = self->info.rt.dfields;
+        ret.info.rt.n_dfields = self->info.rt.n_dfields;
+    } else {
+        ret.info.ct.active_field = self->info.ct.active_field;
+        ret.info.ct.active_field_idx = self->info.ct.active_field_idx;
+    }
+
+    return ret;
 }
 
 void midlit_setup_string_nums(struct midlit_String *self)
@@ -205,10 +224,11 @@ struct midlit_Value midlit_copy_value(const struct midlit_Value *src)
         break;
 
     case MIDLIT_VALUE_UNION:
-        MID_CRASH("copying union values not implemented yet");
+        ret.raw_v.union_ = midsema_copy_union_lit(&midlit_v(src)->union_);
+        break;
 
     case MIDLIT_VALUE_REF:
-        MID_CRASH("tried to directly copy a reference");
+        MID_CRASH("cant directly copy a reference");
     }
 
     return ret;
@@ -413,8 +433,19 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val)
     } else if (val->raw_info_kind == MIDLIT_VALUE_INFO_STRUCT) {
         const char *field = midsema_class_nonstatic_dfield_name(
             val->raw_info.struct_.class_, val - val->raw_info.struct_.dfields);
-        fprintf(out, "<%p>.%s which has value: ",
+        fprintf(out, "<struct %p>.%s which has value: ",
                 (void *)val->raw_info.struct_.dfields, field);
+    } else if (val->raw_info_kind == MIDLIT_VALUE_INFO_UNION) {
+        if (!val->raw_info.union_.is_rtval) {
+            fprintf(out, "<union %p>.%s which has value: ", (void *)val,
+                    val->raw_info.union_.info.ct.active_field->name);
+        } else {
+            const char *field = midsema_class_nonstatic_dfield_name(
+                val->raw_info.union_.class_,
+                val - val->raw_info.union_.info.rt.dfields);
+            fprintf(out, "<union %p>.%s which has value: ",
+                    (void *)val->raw_info.union_.info.rt.dfields, field);
+        }
     }
 
     if (val->is_rtval && val->raw_kind != MIDLIT_VALUE_REF) {
@@ -428,6 +459,10 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val)
 
         case MIDLIT_VALUE_INFO_STRUCT:
             fprintf(out, "(runtime value in struct)");
+            return;
+
+        case MIDLIT_VALUE_INFO_UNION:
+            fprintf(out, "(runtime value in union)");
             return;
 
         case MIDLIT_VALUE_INFO_NONE:
@@ -475,7 +510,7 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val)
         break;
 
     case MIDLIT_VALUE_UNION:
-        MID_CRASH("printing unions not implemented yet");
+        midsema_fprint_union_lit(out, &val->raw_v.union_);
         break;
     }
 }
@@ -1150,6 +1185,38 @@ static struct midlit_Value create_rtval_struct(const struct midpar_Type *type)
     return ret;
 }
 
+static struct midlit_Value create_rtval_union(const struct midpar_Type *type)
+{
+    assert(midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_UNION);
+
+    struct midlit_Value ret = {.raw_kind = MIDLIT_VALUE_UNION,
+                               .is_rtval = true};
+
+    struct midpar_ASTNode *node = midsema_deref_identptr(&type->named)->def;
+    assert(node && "cant create an instance of an undefined union");
+    struct midpar_Class *union_ = &node->class_;
+
+    ret.raw_v.union_ =
+        (struct midsema_UnionLit){.class_ = union_, .is_rtval = true};
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(union_);
+
+    struct midsema_UnionLitRTInfo *info = &ret.raw_v.union_.info.rt;
+    info->n_dfields = dfields.len;
+    info->dfields = mid_calloc(info->n_dfields, sizeof(*info->dfields));
+
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        info->dfields[i] = midlit_create_rtval(&dfields.arr[i]->type);
+        info->dfields[i].raw_info_kind = MIDLIT_VALUE_INFO_UNION;
+        info->dfields[i].raw_info.union_ =
+            midlit_get_union_info(&ret.raw_v.union_);
+    }
+
+    midgen_dyndeinit(&dfields);
+    return ret;
+}
+
 struct midlit_Value midlit_create_rtval(const struct midpar_Type *type)
 {
     struct midlit_Value ret = {.is_rtval = true};
@@ -1197,7 +1264,7 @@ struct midlit_Value midlit_create_rtval(const struct midpar_Type *type)
         break;
 
     case MIDPAR_TYPESPEC_UNION:
-        MID_CRASH("creating runtime unions not implemented yet");
+        ret = create_rtval_union(type);
         break;
 
     case MIDPAR_TYPESPEC_ARRAY:

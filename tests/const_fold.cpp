@@ -85,4 +85,18 @@ void func()
 
     constexpr const int &func_ref = const_ref_func(x);
     constexpr int func_cpy = const_ref_func(x);
+
+    union Union {
+        int x = 10;
+        float y;
+
+        // constexpr Union() : x(10) {}
+    };
+
+    constexpr Union union_var;
+    constexpr int get_union_memb = union_var.x;
+
+    static Union rt_union_var;
+    constexpr int *get_rt_union_memb_ptr = &rt_union_var.x;
+    constexpr int &get_rt_union_memb_ref = rt_union_var.x;
 }

@@ -1020,6 +1020,13 @@ bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                                      &out_val->raw_v.struct_);
     }
 
+    case MIDPAR_TYPESPEC_UNION: {
+        struct midpar_Class *class =
+            &midsema_deref_identptr(&type->named)->def->class_;
+        return midsema_constexpr_default_init_union(class,
+                                                    &out_val->raw_v.union_);
+    }
+
     default:
         MID_CRASH("can't default initialize type");
     }

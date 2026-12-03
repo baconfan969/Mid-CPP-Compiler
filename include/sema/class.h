@@ -27,8 +27,8 @@ midsema_class_field_access(const struct midpar_Class *self,
 // midpar_FuncDecl if the field is a method
 struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
                                                 const char *name);
-mid_isize midsema_nonstatic_dfield_idx(const struct midpar_Class *self,
-                                       const char *name);
+mid_isize midsema_class_nonstatic_dfield_idx(const struct midpar_Class *self,
+                                             const char *name);
 bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
                                                 const char *name);
 // returns an array of every non-static data field in self

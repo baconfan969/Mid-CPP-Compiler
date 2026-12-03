@@ -151,15 +151,42 @@ struct midlit_ValueStructInfo {
 struct midlit_ValueStructInfo
 midlit_get_struct_info(struct midsema_StructLit *self);
 
+struct midlit_ValueUnionCTInfo {
+    struct midlit_Value *val;
+    const struct midpar_VarDeclInst *active_field;
+    mid_isize active_field_idx;
+};
+
+struct midlit_ValueUnionRTInfo {
+    struct midlit_Value *dfields;
+    mid_isize n_dfields;
+};
+
+struct midlit_ValueUnionInfo {
+    union {
+        struct midlit_ValueUnionCTInfo ct;
+        struct midlit_ValueUnionRTInfo rt;
+    } info;
+
+    const struct midpar_Class *class_;
+
+    bool is_rtval; // is the parent union a runtime value
+};
+
+struct midlit_ValueUnionInfo
+midlit_get_union_info(struct midsema_UnionLit *self);
+
 enum midlit_ValueInfoKind {
     MIDLIT_VALUE_INFO_NONE,
     MIDLIT_VALUE_INFO_ARRAY,
     MIDLIT_VALUE_INFO_STRUCT,
+    MIDLIT_VALUE_INFO_UNION,
 };
 
 union midlit_ValueInfo {
     struct midlit_ValueArrInfo arr;        // MIDLIT_VALUE_INFO_ARRAY
     struct midlit_ValueStructInfo struct_; // MIDLIT_VALUE_INFO_STRUCT
+    struct midlit_ValueUnionInfo union_;   // MIDLIT_VALUE_INFO_UNION
 };
 
 struct midlit_Value {

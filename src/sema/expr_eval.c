@@ -13,6 +13,7 @@
 #include "parser/func_decl.h"
 #include "parser/return.h"
 #include "parser/type.h"
+#include "sema/class.h"
 #include "sema/expr.h"
 #include "sema/func.h"
 #include "sema/ident.h"
@@ -172,26 +173,60 @@ static struct midlit_Value *ref_eval_ident(const struct midpar_Expr *expr,
 }
 
 static struct midlit_Value *eval_memb_sel_ref(const struct midpar_Expr *expr,
-                                              const struct midlit_Value *lhs)
+                                              const struct midlit_Value *lhs,
+                                              bool *failed)
 {
-    if (expr->info.args.arr[0].ret.spec != MIDPAR_TYPESPEC_STRUCT)
-        MID_CRASH("fetching fields of unions not yet supported");
+    // are we getting the member of a struct or a union
+    bool is_struct = expr->info.args.arr[0].ret.spec == MIDPAR_TYPESPEC_STRUCT;
 
     if (midlit_kind(lhs) == MIDLIT_VALUE_PTR)
         lhs = midlit_deref_ptr(&midlit_v(lhs)->ptr);
 
     const char *field_name = expr->info.args.arr[1].info.ident;
-    struct midlit_Value *field =
-        midsema_get_struct_lit_field(&midlit_v(lhs)->struct_, field_name);
-    assert(field);
 
-    return field;
+    if (is_struct) {
+        struct midlit_Value *field =
+            midsema_struct_lit_get_field(&midlit_v(lhs)->struct_, field_name);
+        assert(field);
+
+        return field;
+    } else if (midlit_v(lhs)->union_.is_rtval) {
+        mid_isize idx = midsema_class_nonstatic_dfield_idx(
+            midlit_v(lhs)->union_.class_, field_name);
+
+        return &midlit_v(lhs)->union_.info.rt.dfields[idx];
+    } else {
+        if (strcmp(field_name,
+                   midlit_v(lhs)->union_.info.ct.active_field->name)) {
+            *failed = true;
+            return nullptr;
+        }
+
+        return midlit_v(lhs)->union_.info.ct.val;
+    }
+
+    /*
+    else {
+        if (midlit_v(lhs)->union_.active_field &&
+            strcmp(field_name, midlit_v(lhs)->union_.active_field->name)) {
+            *failed = true;
+            return nullptr;
+        }
+
+        return midlit_v(lhs)->union_.val;
+    }
+    */
 }
 
 static struct midlit_Value eval_memb_sel(const struct midpar_Expr *expr,
-                                         const struct midlit_Value *lhs)
+                                         const struct midlit_Value *lhs,
+                                         bool *failed)
 {
-    return midlit_create_ref(eval_memb_sel_ref(expr, lhs));
+    struct midlit_Value *val = eval_memb_sel_ref(expr, lhs, failed);
+    if (*failed)
+        return (struct midlit_Value){};
+
+    return midlit_create_ref(val);
 }
 
 static struct midlit_Value *ref_eval_memb_sel(
@@ -209,14 +244,14 @@ static struct midlit_Value *ref_eval_memb_sel(
     struct midlit_Value *lhs_ref = eval_expr_ref(
         lhs_expr, scope, deinit_queue, f_args, &ref_failed, recursion_depth);
     if (!ref_failed)
-        return eval_memb_sel_ref(expr, lhs_ref);
+        return eval_memb_sel_ref(expr, lhs_ref, failed);
 
     struct midlit_Value lhs = eval_expr(lhs_expr, scope, deinit_queue, f_args,
                                         failed, recursion_depth);
     if (*failed)
         return nullptr;
 
-    struct midlit_Value *memb = eval_memb_sel_ref(expr, &lhs);
+    struct midlit_Value *memb = eval_memb_sel_ref(expr, &lhs, failed);
 
     midgen_dynpush(deinit_queue, lhs);
     return memb;
@@ -658,7 +693,7 @@ static struct midlit_Value eval_binop(const struct midpar_Expr *expr,
     if (midsema_is_arith_op(expr->type))
         res = eval_arith_binop(expr, &res_lhs, &res_rhs, deinit_queue, failed);
     else if (midsema_is_memb_sel(expr->type))
-        res = eval_memb_sel(expr, &res_lhs);
+        res = eval_memb_sel(expr, &res_lhs, failed);
     else if (expr->type == MIDPAR_EXPRTYPE_ARRAY_SUBSCR)
         res = eval_subscr(&res_lhs, &res_rhs, deinit_queue, failed);
     else

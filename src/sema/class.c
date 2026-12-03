@@ -27,8 +27,8 @@ const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
     return name;
 }
 
-mid_isize midsema_nonstatic_dfield_idx(const struct midpar_Class *self,
-                                       const char *name)
+mid_isize midsema_class_nonstatic_dfield_idx(const struct midpar_Class *self,
+                                             const char *name)
 {
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(self);
