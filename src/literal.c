@@ -421,21 +421,32 @@ void midlit_print_ptr(const struct midlit_Ptr *self)
     midlit_fprint_ptr(stdout, self);
 }
 
-void midlit_fprint(FILE *out, const struct midlit_Value *val)
+static void print_value_prefix(FILE *out, const struct midlit_Value *val)
 {
     if (!midsema_is_identptr_null(&val->raw_ident)) {
         fprintf(out, "%s which has value: ",
                 midsema_deref_identptr(&val->raw_ident)->name);
-    } else if (val->raw_info_kind == MIDLIT_VALUE_INFO_ARRAY) {
+        return;
+    }
+
+    switch (val->raw_info_kind) {
+    case MIDLIT_VALUE_NONE:
+        break;
+
+    case MIDLIT_VALUE_INFO_ARRAY:
         fprintf(out,
                 "<%p>[%td] which has value: ", (void *)val->raw_info.arr.elems,
                 val - val->raw_info.arr.elems);
-    } else if (val->raw_info_kind == MIDLIT_VALUE_INFO_STRUCT) {
+        break;
+
+    case MIDLIT_VALUE_INFO_STRUCT: {
         const char *field = midsema_class_nonstatic_dfield_name(
             val->raw_info.struct_.class_, val - val->raw_info.struct_.dfields);
         fprintf(out, "<struct %p>.%s which has value: ",
                 (void *)val->raw_info.struct_.dfields, field);
-    } else if (val->raw_info_kind == MIDLIT_VALUE_INFO_UNION) {
+    } break;
+
+    case MIDLIT_VALUE_INFO_UNION: {
         if (!val->raw_info.union_.is_rtval) {
             fprintf(out, "<union %p>.%s which has value: ", (void *)val,
                     val->raw_info.union_.info.ct.active_field->name);
@@ -446,29 +457,41 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val)
             fprintf(out, "<union %p>.%s which has value: ",
                     (void *)val->raw_info.union_.info.rt.dfields, field);
         }
+    } break;
     }
+}
 
-    if (val->is_rtval && val->raw_kind != MIDLIT_VALUE_REF) {
-        switch (val->raw_info_kind) {
-        case MIDLIT_VALUE_INFO_ARRAY:
-            if (val->raw_info.arr.kind == MIDLIT_VALUE_STR)
-                fprintf(out, "(runtime value in str)");
-            else
-                fprintf(out, "(runtime value in arr)");
-            return;
+static void print_rtval(FILE *out, const struct midlit_Value *val)
+{
+    switch (val->raw_info_kind) {
+    case MIDLIT_VALUE_INFO_ARRAY:
+        if (val->raw_info.arr.kind == MIDLIT_VALUE_STR)
+            fprintf(out, "(runtime value in str)");
+        else
+            fprintf(out, "(runtime value in arr)");
+        break;
 
-        case MIDLIT_VALUE_INFO_STRUCT:
-            fprintf(out, "(runtime value in struct)");
-            return;
+    case MIDLIT_VALUE_INFO_STRUCT:
+        fprintf(out, "(runtime value in struct)");
+        break;
 
-        case MIDLIT_VALUE_INFO_UNION:
-            fprintf(out, "(runtime value in union)");
-            return;
+    case MIDLIT_VALUE_INFO_UNION:
+        fprintf(out, "(runtime value in union)");
+        break;
 
-        case MIDLIT_VALUE_INFO_NONE:
-            fprintf(out, "(runtime value)");
-            return;
-        }
+    case MIDLIT_VALUE_INFO_NONE:
+        fprintf(out, "(runtime value)");
+        break;
+    }
+}
+
+void midlit_fprint(FILE *out, const struct midlit_Value *val)
+{
+    print_value_prefix(out, val);
+
+    if (midlit_raw_is_rtval(val)) {
+        print_rtval(out, val);
+        return;
     }
 
     switch (val->raw_kind) {
