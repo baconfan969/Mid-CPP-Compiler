@@ -824,7 +824,7 @@ static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
     const struct midpar_FuncDecl *func = &call->node->func_decl;
     // make sure we're looking at the func definition
     func = &midpar_func_ident(func)->def->func_decl;
-    if (!func) {
+    if (!func || !func->quals.is_constexpr) {
         // we can't evaluate calls to undefined functions
         *failed = true;
         return (struct midlit_Value){};
@@ -865,8 +865,10 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
                    : midlit_copy_value(&expr->info.val);
 
     // TODO: add support for operator overloading
-    if (expr->overloaded)
+    if (expr->overloaded) {
+        *failed = true;
         return (struct midlit_Value){};
+    }
 
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         return eval_func_call(expr, scope, deinit_queue, f_args, failed,
