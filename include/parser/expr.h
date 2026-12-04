@@ -33,7 +33,11 @@ struct midpar_Expr {
         const char *ident;
     } info;
 
-    struct midsema_Scope *res_scope; // used by scope resolutions
+    struct midsema_IdentPtr scope_res_ident; // used by scope resolutions,
+                                             // points to the resolved
+                                             // identifier. for functions,
+                                             // any existing overload is pointed
+                                             // to.
 
     struct midpar_ASTNode *node; // some expressions may have nodes
                                  // associated with them:

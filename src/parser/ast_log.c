@@ -9,6 +9,7 @@
 #include "parser/expr_type.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
+#include "position.h"
 #include "sema/expr.h"
 #include "sema/type.h"
 #include <stdarg.h>
@@ -112,24 +113,35 @@ static void log_this_expr(const struct midpar_Expr *expr, FILE *out)
     fprintf(out, "this");
 }
 
+static void log_bin_scope_res(const struct midpar_Expr *expr, FILE *out)
+{
+    const struct midpar_Expr *lhs = &expr->info.args.arr[0];
+    const struct midpar_Expr *rhs = &expr->info.args.arr[1];
+
+    if (lhs->type == MIDPAR_EXPRTYPE_IDENTIFIER)
+        fprintf(out, "%s", lhs->info.ident);
+    else
+        log_bin_scope_res(lhs, out);
+
+    const struct mid_Position *pos =
+        &expr->scope_res_ident.parent->node->start->pos;
+    fprintf(out, "#%d:%d", pos->line, pos->column);
+
+    fprintf(out, "::%s", rhs->info.ident);
+}
+
+static void log_unary_scope_res(const struct midpar_Expr *expr, FILE *out)
+{
+    const struct midpar_Expr *child = &expr->info.args.arr[0];
+    fprintf(out, "::%s", child->info.ident);
+}
+
 static void log_scope_res_expr(const struct midpar_Expr *expr, FILE *out)
 {
-    if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER) {
-        fprintf(out, "%s", expr->info.ident);
-    } else {
-        struct midpar_Expr *scope = expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES
-                                        ? &expr->info.args.arr[0]
-                                        : NULL;
-        struct midpar_Expr *child = expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES
-                                        ? &expr->info.args.arr[1]
-                                        : &expr->info.args.arr[0];
-
-        if (scope && scope->type == MIDPAR_EXPRTYPE_IDENTIFIER)
-            fprintf(out, "%s", scope->info.ident);
-        fprintf(out, "::");
-
-        log_scope_res_expr(child, out);
-    }
+    if (expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES)
+        log_bin_scope_res(expr, out);
+    else
+        log_unary_scope_res(expr, out);
 }
 
 // doesn't include parentheses

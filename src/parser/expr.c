@@ -188,30 +188,6 @@ static bool is_end_type(enum midlex_TokenType type,
     return false;
 }
 
-// out_end          - can not be NULL.
-static struct midpar_Expr parse_primary(midlex_TokenIter start,
-                                        midlex_TokenIter *out_end,
-                                        struct midsema_Scope *scope,
-                                        struct mid_DiagVec *diags)
-{
-    *out_end = start + 1;
-
-    if (start->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
-        return ident_tok_to_expr(start);
-    } else if (start->type == MIDLEX_TOKENTYPE_THIS) {
-        return this_tok_to_expr(start);
-    } else if (midlex_is_lit(start->type)) {
-        return lit_tok_to_expr(start);
-    } else if (start->type == MIDLEX_TOKENTYPE_L_PAREN) {
-        return parse_sub_expr(start, out_end, scope, diags);
-    }
-
-    midgen_dynpush(diags, middiag_expected_token_err(
-                              "expression", start, MIDDIAG_ERR_MISSING_TOKEN));
-
-    return (struct midpar_Expr){.tok = start};
-}
-
 static struct midpar_Expr create_unary_op(const struct midlex_Token *tok,
                                           enum midpar_ExprType type,
                                           struct midpar_Expr *child)
@@ -233,6 +209,82 @@ static struct midpar_Expr create_bin_op(const struct midlex_Token *tok,
     midgen_dynpush(&ret.info.args, *rhs);
 
     return ret;
+}
+
+// start points to the lhs of the scope res
+static struct midpar_Expr parse_identifier(midlex_TokenIter start,
+                                           midlex_TokenIter *out_end,
+                                           struct mid_DiagVec *diags)
+{
+    assert(start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
+    struct midpar_Expr lhs = ident_tok_to_expr(start);
+
+    midlex_TokenIter cur = start + 1;
+
+    while (cur->type == MIDLEX_TOKENTYPE_SCOPE_RES) {
+        midlex_TokenIter op = cur++;
+
+        if (cur->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
+            midgen_dynpush(
+                diags, middiag_expected_token_err(
+                           "identifier", op, MIDDIAG_ERR_MISSING_IDENTIFIER));
+            break;
+        }
+
+        struct midpar_Expr rhs = ident_tok_to_expr(cur++);
+        lhs = create_bin_op(op, MIDPAR_EXPRTYPE_BIN_SCOPE_RES, &lhs, &rhs);
+    }
+
+    *out_end = cur;
+    return lhs;
+}
+
+static struct midpar_Expr parse_unary_scope_res(midlex_TokenIter start,
+                                                midlex_TokenIter *out_end,
+                                                struct mid_DiagVec *diags)
+{
+    assert(start->type == MIDLEX_TOKENTYPE_SCOPE_RES);
+
+    midlex_TokenIter ident = start + 1;
+    if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
+        midgen_dynpush(
+            diags, middiag_expected_token_err("identifier", start,
+                                              MIDDIAG_ERR_MISSING_IDENTIFIER));
+
+        *out_end = ident;
+        return (struct midpar_Expr){};
+    }
+
+    struct midpar_Expr child = ident_tok_to_expr(ident);
+
+    *out_end = ident + 1;
+    return create_unary_op(start, MIDPAR_EXPRTYPE_UNARY_SCOPE_RES, &child);
+}
+
+// out_end          - can not be NULL.
+static struct midpar_Expr parse_primary(midlex_TokenIter start,
+                                        midlex_TokenIter *out_end,
+                                        struct midsema_Scope *scope,
+                                        struct mid_DiagVec *diags)
+{
+    *out_end = start + 1;
+
+    if (start->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
+        return parse_identifier(start, out_end, diags);
+    } else if (start->type == MIDLEX_TOKENTYPE_THIS) {
+        return this_tok_to_expr(start);
+    } else if (midlex_is_lit(start->type)) {
+        return lit_tok_to_expr(start);
+    } else if (start->type == MIDLEX_TOKENTYPE_L_PAREN) {
+        return parse_sub_expr(start, out_end, scope, diags);
+    } else if (start->type == MIDLEX_TOKENTYPE_SCOPE_RES) {
+        return parse_unary_scope_res(start, out_end, diags);
+    }
+
+    midgen_dynpush(diags, middiag_expected_token_err(
+                              "expression", start, MIDDIAG_ERR_MISSING_TOKEN));
+
+    return (struct midpar_Expr){.tok = start};
 }
 
 // memb_sel_kind            - can refer to either ".", "->", ".*" or "->*"

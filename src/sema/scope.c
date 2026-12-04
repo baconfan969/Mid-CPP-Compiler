@@ -102,9 +102,8 @@ struct midsema_Scope *midsema_closest_scope_of_type(struct midsema_Scope *self,
                                                                        type);
 }
 
-static const struct midsema_Ident *
-find_ident_in_arr(const char *name, const struct midsema_Ident *idents,
-                  mid_isize n)
+static struct midsema_Ident *
+find_ident_in_arr(const char *name, struct midsema_Ident *idents, mid_isize n)
 {
     for (mid_isize i = 0; i < n; ++i) {
         auto ident = &idents[i];
@@ -116,7 +115,7 @@ find_ident_in_arr(const char *name, const struct midsema_Ident *idents,
     return NULL;
 }
 
-static const struct midsema_Ident *
+static struct midsema_Ident *
 search_child_tmplt_scopes(const char *name, const struct midsema_Scope *scope)
 {
     for (mid_isize i = 0; i < scope->childs.len; ++i) {
@@ -124,8 +123,7 @@ search_child_tmplt_scopes(const char *name, const struct midsema_Scope *scope)
         if (child->type != MIDSEMA_SCOPETYPE_TEMPLATE)
             continue;
 
-        const struct midsema_Ident *ident =
-            midsema_tmplt_ident(&child->node->tmplt);
+        struct midsema_Ident *ident = midsema_tmplt_ident(&child->node->tmplt);
         if (!strcmp(ident->name, name))
             return ident;
     }
@@ -133,21 +131,28 @@ search_child_tmplt_scopes(const char *name, const struct midsema_Scope *scope)
     return NULL;
 }
 
-const struct midsema_Ident *
-midsema_find_ident_const(const struct midsema_Scope *scope, const char *name)
+struct midsema_Ident *
+midsema_find_local_ident(const struct midsema_Scope *scope, const char *name)
 {
-    const struct midsema_Ident *ident = NULL;
+    struct midsema_Ident *ident = nullptr;
     if (!ident)
         ident = find_ident_in_arr(name, scope->idents.arr, scope->idents.len);
     if (!ident)
         ident = search_child_tmplt_scopes(name, scope);
 
+    return ident;
+}
+
+const struct midsema_Ident *
+midsema_find_ident_const(const struct midsema_Scope *scope, const char *name)
+{
+    const struct midsema_Ident *ident = midsema_find_local_ident(scope, name);
     if (ident)
         return ident;
 
     if (scope->parent)
         return midsema_find_ident_const(scope->parent, name);
-    return NULL;
+    return nullptr;
 }
 
 struct midsema_Ident *midsema_find_ident(struct midsema_Scope *scope,
@@ -383,7 +388,7 @@ midsema_resolve_scope_const(const char *name, const struct midsema_Scope *scope)
         if (strcmp(ident->name, name))
             continue;
 
-        return midsema_ident_scope(ident);
+        return midsema_ident_child_scope(ident);
     }
 
     if (!scope->parent)

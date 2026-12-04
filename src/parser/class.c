@@ -381,9 +381,11 @@ void midpar_parse_class_def(struct midpar_Class *self,
                             struct midpar_Allocators *allocs,
                             struct mid_DiagVec *diags)
 {
-    parse_class_body(self, self->def_start, allocs, diags);
+    if (self->def_start)
+        parse_class_body(self, self->def_start, allocs, diags);
 
-    midpar_parse_var_decl_def(self->var, false, scope, allocs, diags);
+    if (self->var)
+        midpar_parse_var_decl_def(self->var, false, scope, allocs, diags);
 }
 
 static void add_class_to_scope(struct midsema_Scope *scope,

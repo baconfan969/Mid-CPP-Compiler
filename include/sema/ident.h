@@ -52,7 +52,9 @@ struct midsema_Ident {
 midgen_dynarray_struct_named(midsema_IdentVec, struct midsema_Ident);
 
 void midsema_ident_deinit(struct midsema_Ident *self);
-struct midsema_Scope *midsema_ident_scope(const struct midsema_Ident *self);
+// for identifiers that create a new scope, like classes and namespaces
+struct midsema_Scope *
+midsema_ident_child_scope(const struct midsema_Ident *self);
 bool midsema_ident_is_tmplt(enum midsema_IdentType type);
 
 // copy_scopes     - should child scopes of the identifier be copied

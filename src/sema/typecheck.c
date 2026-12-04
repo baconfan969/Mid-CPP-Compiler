@@ -226,6 +226,38 @@ static struct mid_Diag bad_ctor_call_type(const struct midpar_Type *type,
     return ret;
 }
 
+static void typecheck_expr_via_ident(struct midpar_Expr *expr,
+                                     const struct midsema_Ident *ident,
+                                     struct mid_DiagVec *diags)
+{
+    // template non-type parameters are prvalues, all other identifiers are
+    // lvalues
+    expr->valtype = ident->decl->type == MIDPAR_ASTNODETYPE_TMPLT_PARAM
+                        ? MIDPAR_EXPRVALUE_PRVALUE
+                        : MIDPAR_EXPRVALUE_LVALUE;
+
+    if (midsema_node_creates_new_type(ident->decl)) {
+        // functional cast stuff
+        // example: ClassName(1, 2, 3)
+        auto type = midsema_type_name_type(ident->parent, expr->tok->ident);
+
+        expr->ret = midpar_toktype_to_type(MIDLEX_TOKENTYPE_INT);
+        if (type.spec != MIDPAR_TYPESPEC_STRUCT &&
+            type.spec != MIDPAR_TYPESPEC_UNION) {
+            midgen_dynpush(diags, bad_ctor_call_type(&type, expr->tok));
+        } else {
+            expr->ret.spec = MIDPAR_TYPESPEC_FUNC;
+            expr->ret.func.is_tor = true;
+            expr->ret.func.scope = ident->parent;
+            expr->ret.func.name = midsema_deref_identptr(&type.named)->name;
+        }
+
+        midpar_type_deinit(&type);
+    } else {
+        assert(midsema_ident_type(ident->parent, ident, &expr->ret));
+    }
+}
+
 static void typecheck_ident_expr(struct midpar_Expr *expr,
                                  struct midsema_Scope *scope,
                                  struct mid_DiagVec *diags)
@@ -242,32 +274,7 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
     }
     assert(ident->decl);
 
-    // template non-type parameters are prvalues, all other identifiers are
-    // lvalues
-    expr->valtype = ident->decl->type == MIDPAR_ASTNODETYPE_TMPLT_PARAM
-                        ? MIDPAR_EXPRVALUE_PRVALUE
-                        : MIDPAR_EXPRVALUE_LVALUE;
-
-    if (midsema_node_creates_new_type(ident->decl)) {
-        // functional cast stuff
-        // example: ClassName(1, 2, 3)
-        auto type = midsema_type_name_type(scope, expr->tok->ident);
-
-        expr->ret = midpar_toktype_to_type(MIDLEX_TOKENTYPE_INT);
-        if (type.spec != MIDPAR_TYPESPEC_STRUCT &&
-            type.spec != MIDPAR_TYPESPEC_UNION) {
-            midgen_dynpush(diags, bad_ctor_call_type(&type, expr->tok));
-        } else {
-            expr->ret.spec = MIDPAR_TYPESPEC_FUNC;
-            expr->ret.func.is_tor = true;
-            expr->ret.func.scope = scope;
-            expr->ret.func.name = midsema_deref_identptr(&type.named)->name;
-        }
-
-        midpar_type_deinit(&type);
-    } else {
-        assert(midsema_ident_type(scope, ident, &expr->ret));
-    }
+    typecheck_expr_via_ident(expr, ident, diags);
 }
 
 static struct mid_Diag
@@ -924,37 +931,107 @@ static void typecheck_comp_op_expr(struct midpar_Expr *expr,
     }
 }
 
-static struct midsema_Scope *bin_scope_res_scope(struct midpar_Expr *expr,
-                                                 struct midsema_Scope *scope)
+static struct mid_Diag ident_not_nce_err(const char *ident,
+                                         const struct midlex_Token *tok)
 {
-    auto lhs = &expr->info.args.arr[0];
-    assert(lhs->type == MIDPAR_EXPRTYPE_IDENTIFIER);
-
-    struct midsema_Scope *base = midsema_closest_rnce_scope(scope);
-
-    const char *name = lhs->info.ident;
-    struct midsema_Scope *res = midsema_resolve_scope(name, base);
-
-    assert(res);
-    return res;
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "identifier '%s' does not refer to a namespace, class or enum",
+            ident),
+        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
 }
 
-static struct midsema_Scope *unary_scope_res_scope(struct midsema_Scope *scope)
+static void bin_scope_res_scope(struct midpar_Expr *expr,
+                                struct midsema_Scope *scope,
+                                struct mid_DiagVec *diags);
+
+// returns NULL on failure
+static struct midsema_IdentPtr bin_scope_get_lhs(struct midpar_Expr *lhs,
+                                                 struct midsema_Scope *scope,
+                                                 struct mid_DiagVec *diags)
 {
-    auto res = scope;
-    while (res->parent)
-        res = res->parent;
-    return res;
+    struct midsema_IdentPtr ident = {};
+    if (lhs->type == MIDPAR_EXPRTYPE_IDENTIFIER) {
+        struct midsema_Ident *raw = midsema_find_ident(scope, lhs->info.ident);
+
+        if (!raw) {
+            midgen_dynpush(diags, middiag_ident_undeclared_err(
+                                      lhs->info.ident, lhs->tok,
+                                      MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        } else if (!midsema_is_nce_ident(raw->type)) {
+            midgen_dynpush(diags, ident_not_nce_err(lhs->info.ident, lhs->tok));
+        } else {
+            ident = midsema_create_identptr(raw);
+        }
+    } else {
+        bin_scope_res_scope(lhs, scope, diags);
+        ident = lhs->scope_res_ident;
+    }
+
+    return ident;
+}
+
+static void bin_scope_res_scope(struct midpar_Expr *expr,
+                                struct midsema_Scope *scope,
+                                struct mid_DiagVec *diags)
+{
+    assert(expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES);
+
+    struct midpar_Expr *lhs = &expr->info.args.arr[0];
+    const struct midpar_Expr *rhs = &expr->info.args.arr[1];
+    assert(rhs->type == MIDPAR_EXPRTYPE_IDENTIFIER);
+
+    struct midsema_IdentPtr lhs_ident = bin_scope_get_lhs(lhs, scope, diags);
+    if (midsema_is_identptr_null(&lhs_ident))
+        return;
+
+    const struct midsema_Scope *lhs_scope =
+        midsema_ident_child_scope(midsema_deref_identptr(&lhs_ident));
+
+    struct midsema_Ident *raw =
+        midsema_find_local_ident(lhs_scope, rhs->info.ident);
+    if (!raw) {
+        midgen_dynpush(diags, middiag_ident_undeclared_err(
+                                  rhs->info.ident, rhs->tok,
+                                  MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        return;
+    }
+
+    expr->scope_res_ident = midsema_create_identptr(raw);
+}
+
+static void unary_scope_res_scope(struct midpar_Expr *expr,
+                                  struct midsema_Scope *scope,
+                                  struct mid_DiagVec *diags)
+{
+    const struct midpar_Expr *child = &expr->info.args.arr[0];
+    assert(child->type == MIDPAR_EXPRTYPE_IDENTIFIER);
+
+    struct midsema_Ident *raw =
+        midsema_find_local_ident(scope->parent, child->info.ident);
+    if (!raw) {
+        midgen_dynpush(diags, middiag_ident_undeclared_err(
+                                  child->info.ident, child->tok,
+                                  MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        return;
+    }
+
+    expr->scope_res_ident = midsema_create_identptr(raw);
 }
 
 static void typecheck_scope_res_expr(struct midpar_Expr *expr,
                                      struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
 {
+    /*
     struct midsema_Scope *res;
     struct midpar_Expr *arg;
     if (expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES) {
-        res = bin_scope_res_scope(expr, scope);
+        res = bin_scope_res_scope(&expr->info.args.arr[0], scope);
         arg = &expr->info.args.arr[1];
     } else {
         res = unary_scope_res_scope(scope);
@@ -966,6 +1043,20 @@ static void typecheck_scope_res_expr(struct midpar_Expr *expr,
     expr->ret = midpar_copy_type(&arg->ret);
     expr->valtype = arg->valtype;
     expr->res_scope = midsema_is_scope_res(arg->type) ? arg->res_scope : res;
+    */
+
+    if (expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES)
+        bin_scope_res_scope(expr, scope, diags);
+    else if (expr->type == MIDPAR_EXPRTYPE_UNARY_SCOPE_RES)
+        unary_scope_res_scope(expr, scope, diags);
+
+    if (midsema_is_identptr_null(&expr->scope_res_ident)) {
+        expr->ret = midpar_create_unknown_type();
+        return;
+    }
+
+    typecheck_expr_via_ident(
+        expr, midsema_deref_identptr(&expr->scope_res_ident), diags);
 }
 
 static struct mid_Diag

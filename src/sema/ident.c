@@ -75,7 +75,8 @@ struct midsema_Ident midsema_copy_ident(const struct midsema_Ident *src,
     return ret;
 }
 
-struct midsema_Scope *midsema_ident_scope(const struct midsema_Ident *self)
+struct midsema_Scope *
+midsema_ident_child_scope(const struct midsema_Ident *self)
 {
     switch (self->type) {
     case MIDSEMA_IDENTTYPE_FUNC:
