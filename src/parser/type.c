@@ -571,6 +571,17 @@ static void parse_array(midlex_TokenIter lparen, midlex_TokenIter lbracket,
                              scope, allocs, diags);
 }
 
+static struct mid_Diag expected_param_err(const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("expected a parameter type"),
+        .err = MIDDIAG_ERR_MISSING_PARAMETER,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
 // lparen           - set to NULL if there isnt one, like for types such as
 //                    as "int fptr(int, ...)"
 // example:
@@ -613,6 +624,11 @@ static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
                 ++i;
         }
 
+        if (i->type == MIDLEX_TOKENTYPE_COMMA) {
+            midgen_dynpush(diags, expected_param_err(i++ - 1));
+            continue;
+        }
+
         midgen_dynpush(
             &res->fptr->params,
             midpar_parse_type(i, &i, scope, nullptr, false, allocs, diags));
@@ -624,6 +640,8 @@ static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
             ++i;
         }
     }
+    if ((param_rparen - 1)->type == MIDLEX_TOKENTYPE_COMMA)
+        midgen_dynpush(diags, expected_param_err(param_rparen - 1));
 
     if (lparen)
         parse_decl_part_loop(lparen + 1, nullptr, out_declname, res, false,
