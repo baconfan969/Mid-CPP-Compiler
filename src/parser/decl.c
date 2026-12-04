@@ -1,5 +1,6 @@
 #include "parser/decl.h"
 #include "diag.h"
+#include "generics/dynarray.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
 #include "parser/ast.h"
@@ -94,9 +95,10 @@ static bool valid_name_idx(midlex_TokenIter tok)
     return tok && tok->type == MIDLEX_TOKENTYPE_IDENTIFIER;
 }
 
-bool midpar_decl_is_func(midlex_TokenIter start, struct midsema_Scope *scope,
-                         struct midpar_Allocators *allocs,
-                         struct mid_DiagVec *diags, bool *out_mvp)
+static bool decl_is_func_impl(midlex_TokenIter start,
+                              struct midsema_Scope *scope,
+                              struct midpar_Allocators *allocs,
+                              struct mid_DiagVec *diags, bool *out_mvp)
 {
     assert(midpar_valid_type_start(start, scope));
 
@@ -133,5 +135,20 @@ bool midpar_decl_is_func(midlex_TokenIter start, struct midsema_Scope *scope,
     if (out_mvp)
         *out_mvp = mvp;
     midpar_type_deinit(&type);
+    return ret;
+}
+
+bool midpar_decl_is_func(midlex_TokenIter start, struct midsema_Scope *scope,
+                         struct midpar_Allocators *allocs, bool *out_mvp)
+{
+    assert(midpar_valid_type_start(start, scope));
+
+    // diagnostics get ignored cuz we're gonna parse the same part later so
+    // we'd end up with copies of the same diagnostics
+    struct mid_DiagVec diags = {};
+
+    bool ret = decl_is_func_impl(start, scope, allocs, &diags, out_mvp);
+
+    midgen_dyndeinit(&diags);
     return ret;
 }

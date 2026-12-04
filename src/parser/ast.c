@@ -231,7 +231,7 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
     } else if (midpar_valid_type_start(start, scope)) {
         LOG_NODE(printf("DECL NODE\n"));
         bool mvp;
-        bool is_func = midpar_decl_is_func(start, scope, allocs, diags, &mvp);
+        bool is_func = midpar_decl_is_func(start, scope, allocs, &mvp);
         if (is_func) {
             LOG_NODE(printf("mvp = %d\n", mvp));
             ret->type = MIDPAR_ASTNODETYPE_FUNC_DECL;
