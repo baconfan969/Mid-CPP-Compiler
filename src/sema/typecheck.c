@@ -1376,8 +1376,8 @@ bool typecheck_ctor_call(const struct midpar_Type *type,
 static void typecheck_vdecl_ctor_call(struct midpar_VarDeclInst *inst,
                                       struct mid_DiagVec *diags)
 {
-    bool failed = typecheck_ctor_call(&inst->type, inst->ctor.args.arr,
-                                      inst->ctor.args.len, &inst->ctor.ctor);
+    bool failed = !typecheck_ctor_call(&inst->type, inst->ctor.args.arr,
+                                       inst->ctor.args.len, &inst->ctor.ctor);
 
     if (failed)
         midgen_dynpush(
