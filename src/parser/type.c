@@ -803,8 +803,7 @@ struct midpar_Type midpar_parse_type_no_base(
 {
     midlex_TokenIter c = find_type_center(start);
 
-    bool has_declname = c->type == MIDLEX_TOKENTYPE_IDENTIFIER &&
-                        !midsema_is_type_name(scope, c->ident);
+    bool has_declname = c->type == MIDLEX_TOKENTYPE_IDENTIFIER;
     if (has_declname && is_type_id)
         midgen_dynpush(diags,
                        middiag_type_id_w_name_err(c, MIDDIAG_ERR_BAD_TYPE));

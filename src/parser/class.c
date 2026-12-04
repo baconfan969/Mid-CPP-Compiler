@@ -478,6 +478,7 @@ midlex_TokenIter midpar_parse_class(struct midpar_Class *self,
 
     midlex_TokenIter body_end = parse_class_till_instances(
         self, parent_scope, start, skip_def, allocs, diags);
+
     if (body_end->type == MIDLEX_TOKENTYPE_SEMICOLON)
         return body_end;
 

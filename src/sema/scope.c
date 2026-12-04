@@ -112,7 +112,7 @@ find_ident_in_arr(const char *name, struct midsema_Ident *idents, mid_isize n)
         }
     }
 
-    return NULL;
+    return nullptr;
 }
 
 static struct midsema_Ident *
