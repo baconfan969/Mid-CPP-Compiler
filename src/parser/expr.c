@@ -208,7 +208,7 @@ static struct midpar_Expr parse_sub_expr(midlex_TokenIter l_paren,
 
     if ((*out_end)->type != MIDLEX_TOKENTYPE_R_PAREN)
         midgen_dynpush(diags, middiag_expected_token_err(
-                                  ")", l_paren, MIDDIAG_ERR_MISSING_PAREN));
+                                  "')'", l_paren, MIDDIAG_ERR_MISSING_PAREN));
     else
         ++*out_end;
 
@@ -437,7 +437,7 @@ parse_array_subscr(struct midpar_Expr *lhs, midlex_TokenIter l_bracket,
 
     if ((*out_end)->type != MIDLEX_TOKENTYPE_R_SQBRACKET) {
         midgen_dynpush(
-            diags, middiag_expected_token_err("]", l_bracket,
+            diags, middiag_expected_token_err("']'", l_bracket,
                                               MIDDIAG_ERR_MISSING_SQBRACKET));
     } else {
         ++*(out_end);
@@ -814,6 +814,9 @@ parse_expr_impl(midlex_TokenIter start, midlex_TokenIter *out_end,
     midlex_TokenIter extra_out_end;
     if (!out_end)
         out_end = &extra_out_end;
+    else
+        *out_end = start + 1; // defaults to ending right after start in case
+                              // of some kinda error
 
     if (skip_comma_layer)
         return parse_assignment(start, out_end, scope, allocs, diags);

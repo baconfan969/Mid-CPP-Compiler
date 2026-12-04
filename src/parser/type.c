@@ -553,7 +553,7 @@ static void parse_array(midlex_TokenIter lparen, midlex_TokenIter lbracket,
 
     if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
         midgen_dynpush(
-            diags, middiag_expected_token_err("]", lbracket,
+            diags, middiag_expected_token_err("']'", lbracket,
                                               MIDDIAG_ERR_MISSING_SQBRACKET));
 
     if (out_end)
@@ -605,7 +605,7 @@ static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
         midpar_find_twin_paren(param_lparen, nullptr);
     if (!param_rparen) {
         midgen_dynpush(diags,
-                       middiag_expected_token_err(")", param_lparen,
+                       middiag_expected_token_err("')'", param_lparen,
                                                   MIDDIAG_ERR_MISSING_PAREN));
         param_rparen = param_lparen;
     }
@@ -704,7 +704,7 @@ static void parse_decl_part_loop(midlex_TokenIter start,
         midlex_TokenIter rparen = midpar_find_twin_paren(i, nullptr);
         if (!rparen) {
             midgen_dynpush(diags, middiag_expected_token_err(
-                                      ")", i, MIDDIAG_ERR_MISSING_PAREN));
+                                      "')'", i, MIDDIAG_ERR_MISSING_PAREN));
             return;
         }
 

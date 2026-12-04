@@ -1,8 +1,6 @@
 int main()
 {
-    int *const const volatile volatile x;
-
-    char *(*c[10])(int **p, ..., , );
+    int arr[];
 
     return 0;
 }
