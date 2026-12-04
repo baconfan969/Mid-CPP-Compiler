@@ -271,7 +271,10 @@ static void array_to_str(const struct midpar_Type *type, struct mid_Dynstr *str)
         midstr_append(str, " (&&)");
     }
 
-    midstr_append_printf(str, "[%" PRIu64 "]", type->array->len);
+    if (type->array->len_expr)
+        midstr_append_printf(str, "[%" PRIu64 "]", type->array->len);
+    else
+        midstr_append_printf(str, "[]");
 }
 
 static void regular_type_to_str(const struct midpar_Type *type,

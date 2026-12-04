@@ -476,7 +476,8 @@ static void set_array_len(struct midpar_TypeArray *arr,
                           const struct midsema_Scope *scope,
                           struct mid_DiagVec *diags)
 {
-    assert(arr->len_expr);
+    if (!arr->len_expr)
+        return;
 
     // defaults to zero on error for now
     arr->len = 0;
@@ -527,6 +528,60 @@ static void parse_decl_part_loop(midlex_TokenIter start,
                                  struct midpar_Allocators *allocs,
                                  struct mid_DiagVec *diags);
 
+static void parse_array_brackets(midlex_TokenIter lbracket,
+                                 midlex_TokenIter *out_end,
+                                 struct midpar_Type *res,
+                                 struct midsema_Scope *scope,
+                                 struct midpar_Allocators *allocs,
+                                 struct mid_DiagVec *diags)
+{
+    midlex_TokenIter rbracket = lbracket + 1;
+    if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET) {
+        midgen_bumpmalloc(&allocs->expr, &res->array->len_expr);
+        *res->array->len_expr = midpar_parse_assign_expr(
+            lbracket + 1, &rbracket, scope, allocs, diags);
+    }
+
+    if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
+        midgen_dynpush(
+            diags, middiag_expected_token_err("']'", lbracket,
+                                              MIDDIAG_ERR_MISSING_SQBRACKET));
+
+    if (out_end)
+        *out_end = rbracket + 1;
+
+    set_array_len(res->array, scope, diags);
+}
+
+// shallow-copies elem
+static struct midpar_Type create_array(struct midpar_Type *elem)
+{
+    struct midpar_Type ret =
+        midpar_create_simple_type(MIDPAR_TYPESPEC_ARRAY, 0);
+    ret.array = mid_calloc(1, sizeof(*ret.array));
+    ret.array->elem = *elem;
+
+    return ret;
+}
+
+static struct mid_Diag
+array_of_incomplete_type_err(const struct midpar_Type *elem,
+                             const struct midlex_Token *tok)
+{
+    char *elem_str = midsema_type_to_str(elem);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("array of incomplete type '%s'", elem_str),
+        .err = MIDDIAG_ERR_BAD_TYPE,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(elem_str);
+    return ret;
+}
+
 // lparen           - set to NULL if there isnt one, like for simple types such
 //                    as "int arr[x]"
 // example:
@@ -540,31 +595,34 @@ static void parse_array(midlex_TokenIter lparen, midlex_TokenIter lbracket,
                         struct midpar_Allocators *allocs,
                         struct mid_DiagVec *diags)
 {
-    struct midpar_Type elem = *res;
+    *res = create_array(res);
 
-    *res = midpar_create_simple_type(MIDPAR_TYPESPEC_ARRAY, 0);
-    res->array = mid_calloc(1, sizeof(*res->array));
-    res->array->elem = elem;
-    midgen_bumpmalloc(&allocs->expr, &res->array->len_expr);
+    midlex_TokenIter cur = lbracket;
+    parse_array_brackets(cur, &cur, res, scope, allocs, diags);
 
-    midlex_TokenIter rbracket;
-    *res->array->len_expr =
-        midpar_parse_assign_expr(lbracket + 1, &rbracket, scope, allocs, diags);
+    struct midpar_Type *cur_arr = &res->array->elem;
+    while (cur->type == MIDLEX_TOKENTYPE_L_SQBRACKET) {
+        *cur_arr = create_array(cur_arr);
 
-    if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
-        midgen_dynpush(
-            diags, middiag_expected_token_err("']'", lbracket,
-                                              MIDDIAG_ERR_MISSING_SQBRACKET));
+        midlex_TokenIter cur_lbracket = cur;
+        parse_array_brackets(cur, &cur, cur_arr, scope, allocs, diags);
+
+        if (!cur_arr->array->len_expr)
+            midgen_dynpush(diags,
+                           array_of_incomplete_type_err(cur_arr, cur_lbracket));
+
+        cur_arr = &cur_arr->array->elem;
+    }
 
     if (out_end)
-        *out_end = rbracket + 1;
+        *out_end = cur;
 
-    set_array_len(res->array, scope, diags);
-
+    /*
     // handle multidimensional arrays
     if ((rbracket + 1)->type == MIDLEX_TOKENTYPE_L_SQBRACKET)
         parse_array(nullptr, rbracket + 1, out_end, nullptr, res, scope, allocs,
                     diags);
+                    */
 
     if (lparen)
         parse_decl_part_loop(lparen + 1, nullptr, out_declname, res, false,

@@ -1,6 +1,6 @@
 int main()
 {
-    int arr[];
+    int arr[10][][20][][30];
 
     return 0;
 }
