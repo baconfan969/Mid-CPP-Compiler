@@ -23,6 +23,10 @@ enum midsema_IdentType {
 
 // NCE - Namespace, Class, or Enum
 bool midsema_is_nce_ident(enum midsema_IdentType type);
+// is the identifier a type like a class or a typedef
+bool midsema_ident_is_type_name(enum midsema_IdentType type);
+// is the identifier a template
+bool midsema_ident_is_tmplt_name(enum midsema_IdentType type);
 
 struct midsema_IdentFuncInfo {
     struct midsema_Scope *def_scope;

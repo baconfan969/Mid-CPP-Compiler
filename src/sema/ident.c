@@ -14,6 +14,19 @@ bool midsema_is_nce_ident(enum midsema_IdentType type)
            type == MIDSEMA_IDENTTYPE_CLASS || type == MIDSEMA_IDENTTYPE_ENUM;
 }
 
+bool midsema_ident_is_type_name(enum midsema_IdentType type)
+{
+    return type == MIDSEMA_IDENTTYPE_TYPEDEF ||
+           type == MIDSEMA_IDENTTYPE_CLASS || type == MIDSEMA_IDENTTYPE_ENUM;
+}
+
+bool midsema_ident_is_tmplt_name(enum midsema_IdentType type)
+{
+    return type == MIDSEMA_IDENTTYPE_TMPLT_CLASS ||
+           type == MIDSEMA_IDENTTYPE_TMPLT_FUNC ||
+           type == MIDSEMA_IDENTTYPE_TMPLT_ALIAS;
+}
+
 void midsema_ident_func_info_deinit(struct midsema_IdentFuncInfo *self)
 {
     free(self->default_args);

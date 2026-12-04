@@ -17,8 +17,7 @@ bool midsema_node_creates_new_type(const struct midpar_ASTNode *node);
 // for example, a var decl inst like "int *x" has the type "int *" associated
 // with it. and a class node like "class Name {...}" has the type "class Name"
 // associated with it.
-struct midpar_Type midsema_node_type(const struct midpar_ASTNode *node,
-                                     struct midsema_Scope *scope);
+struct midpar_Type midsema_node_type(const struct midpar_ASTNode *node);
 
 void midsema_typecheck_expr(struct midpar_Expr *expr,
                             struct midsema_Scope *scope,

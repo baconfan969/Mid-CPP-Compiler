@@ -138,7 +138,7 @@ midlex_TokenIter midpar_parse_var_decl_inst_def(
 
     midlex_TokenIter end;
     *inst->init.expr =
-        midpar_parse_assign_expr(inst->init.start, &end, scope, diags);
+        midpar_parse_assign_expr(inst->init.start, &end, scope, allocs, diags);
 
     if (inst->type.spec == MIDPAR_TYPESPEC_AUTO)
         resolve_auto(inst);
@@ -182,6 +182,7 @@ static bool valid_name_tok(const struct midlex_Token *tok)
 static midlex_TokenIter parse_inst_ctor(midlex_TokenIter lparen,
                                         struct midpar_VarDeclInst *inst,
                                         struct midsema_Scope *scope,
+                                        struct midpar_Allocators *allocs,
                                         struct mid_DiagVec *diags)
 {
     midlex_TokenIter rparen = midpar_find_twin_paren(lparen, nullptr);
@@ -192,7 +193,7 @@ static midlex_TokenIter parse_inst_ctor(midlex_TokenIter lparen,
     }
 
     for (midlex_TokenIter i = lparen + 1; i < rparen; ++i) {
-        auto arg = midpar_parse_assign_expr(i, &i, scope, diags);
+        auto arg = midpar_parse_assign_expr(i, &i, scope, allocs, diags);
         midgen_dynpush(&inst->ctor.args, arg);
 
         if (i->type != MIDLEX_TOKENTYPE_R_PAREN &&
@@ -263,7 +264,7 @@ midlex_TokenIter midpar_parse_var_decl_inst(
 
     midlex_TokenIter ret = type_end;
     if (self->has_ctor) {
-        ret = parse_inst_ctor(assign_idx, self, res, diags);
+        ret = parse_inst_ctor(assign_idx, self, res, allocs, diags);
     } else if (has_init) {
         ret = parse_inst_init(assign_idx + 1, end_types, n_end_types, self,
                               flags.skip_init, res, allocs, diags);

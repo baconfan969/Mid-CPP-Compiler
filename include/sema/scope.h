@@ -65,16 +65,12 @@ midsema_find_local_ident(const struct midsema_Scope *scope, const char *name);
 bool midsema_is_type_name(const struct midsema_Scope *scope, const char *name);
 bool midsema_is_namespace_name(const struct midsema_Scope *scope,
                                const char *name);
-bool midsema_ident_type(struct midsema_Scope *scope,
-                        const struct midsema_Ident *ident,
-                        struct midpar_Type *out_type);
-bool midsema_name_type(struct midsema_Scope *scope, const char *name,
-                       struct midpar_Type *out_type);
-// type of a type-name.
-struct midpar_Type midsema_type_name_type(struct midsema_Scope *scope,
-                                          const char *name);
-struct midpar_Type midsema_tok_type(struct midsema_Scope *scope,
-                                    const struct midlex_Token *tok);
+bool midsema_get_ident_type(const struct midsema_Ident *ident,
+                            struct midpar_Type *out_type);
+bool midsema_get_name_type(struct midsema_Scope *scope, const char *name,
+                           struct midpar_Type *out_type);
+struct midpar_Type midsema_get_tok_type(struct midsema_Scope *scope,
+                                        const struct midlex_Token *tok);
 
 // if the scope already has an identifier of the same name, nothing is added and
 // the old identifier is returned

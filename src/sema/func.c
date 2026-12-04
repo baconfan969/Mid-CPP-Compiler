@@ -151,7 +151,7 @@ struct midpar_Type
 midsema_func_implicit_this_type(const struct midpar_FuncDecl *self)
 {
     const struct midsema_Scope *parent = midpar_func_parent(self);
-    return midsema_node_type(parent->node, parent->parent);
+    return midsema_node_type(parent->node);
 }
 
 bool midsema_func_is_main(const struct midpar_FuncDecl *self)

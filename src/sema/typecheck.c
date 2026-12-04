@@ -69,13 +69,13 @@ static struct midpar_Type class_node_type(const struct midpar_ASTNode *node)
     return ret;
 }
 
-struct midpar_Type midsema_node_type(const struct midpar_ASTNode *node,
-                                     struct midsema_Scope *scope)
+struct midpar_Type midsema_node_type(const struct midpar_ASTNode *node)
 {
     if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
         return midpar_copy_type(&node->var_inst.type);
     } else if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
-        return midpar_create_func_type(scope, node->func_decl.name);
+        return midpar_create_func_type(midpar_func_parent(&node->func_decl),
+                                       node->func_decl.name);
     } else if (node->type == MIDPAR_ASTNODETYPE_CLASS) {
         return class_node_type(node);
     } else if (node->type == MIDPAR_ASTNODETYPE_TMPLT_PARAM) {
@@ -209,53 +209,18 @@ static void typecheck_lit_expr(struct midpar_Expr *expr)
     }
 }
 
-static struct mid_Diag bad_ctor_call_type(const struct midpar_Type *type,
-                                          const struct midlex_Token *tok)
-{
-    char *str = midsema_type_to_str(type);
-
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("can not call constructor on type '%s'", str),
-        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-
-    free(str);
-    return ret;
-}
-
 static void typecheck_expr_via_ident(struct midpar_Expr *expr,
-                                     const struct midsema_Ident *ident,
-                                     struct mid_DiagVec *diags)
+                                     const struct midsema_Ident *ident)
 {
+    assert(!midsema_ident_is_type_name(ident->type));
+
     // template non-type parameters are prvalues, all other identifiers are
     // lvalues
     expr->valtype = ident->decl->type == MIDPAR_ASTNODETYPE_TMPLT_PARAM
                         ? MIDPAR_EXPRVALUE_PRVALUE
                         : MIDPAR_EXPRVALUE_LVALUE;
 
-    if (midsema_node_creates_new_type(ident->decl)) {
-        // functional cast stuff
-        // example: ClassName(1, 2, 3)
-        auto type = midsema_type_name_type(ident->parent, expr->tok->ident);
-
-        expr->ret = midpar_toktype_to_type(MIDLEX_TOKENTYPE_INT);
-        if (type.spec != MIDPAR_TYPESPEC_STRUCT &&
-            type.spec != MIDPAR_TYPESPEC_UNION) {
-            midgen_dynpush(diags, bad_ctor_call_type(&type, expr->tok));
-        } else {
-            expr->ret.spec = MIDPAR_TYPESPEC_FUNC;
-            expr->ret.func.is_tor = true;
-            expr->ret.func.scope = ident->parent;
-            expr->ret.func.name = midsema_deref_identptr(&type.named)->name;
-        }
-
-        midpar_type_deinit(&type);
-    } else {
-        assert(midsema_ident_type(ident->parent, ident, &expr->ret));
-    }
+    assert(midsema_get_ident_type(ident, &expr->ret));
 }
 
 static void typecheck_ident_expr(struct midpar_Expr *expr,
@@ -264,17 +229,17 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
 {
     assert(expr->type == MIDPAR_EXPRTYPE_IDENTIFIER);
 
-    auto ident = midsema_find_ident_const(scope, expr->tok->ident);
+    auto ident = midsema_find_ident_const(scope, expr->info.ident);
     if (!ident) {
         midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                  expr->tok->ident, expr->tok,
+                                  expr->info.ident, expr->tok,
                                   MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
         expr->ret = midpar_create_unknown_type();
         return;
     }
     assert(ident->decl);
 
-    typecheck_expr_via_ident(expr, ident, diags);
+    typecheck_expr_via_ident(expr, ident);
 }
 
 static struct mid_Diag
@@ -410,6 +375,62 @@ method_call_this_quals(struct midpar_Expr *call)
     return &quals->arr[quals->len - 1];
 }
 
+static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
+                                            const struct midlex_Token *tok)
+{
+    char *str = midsema_type_to_str(type);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("no matching constructor for '%s'", str),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(str);
+    return ret;
+}
+
+// returns whether or not the ctor is correct
+static struct midpar_FuncDecl *
+typecheck_class_type_ctor_call(const struct midpar_Type *type,
+                               const struct midpar_Expr *args, mid_isize n_args)
+{
+    auto ident = midsema_deref_identptr(&type->named);
+    return midsema_find_func(ident->name, args, n_args,
+                             ident->class_info.def_scope, true);
+}
+
+// returns whether or not the ctor is correct
+static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
+                                             const struct midpar_Expr *args,
+                                             mid_isize n_args)
+{
+    if (n_args > 1)
+        return false;
+    else if (n_args == 0)
+        return midsema_type_is_default_constructible(type);
+
+    return midsema_can_convert(&args[0].ret, args[0].valtype, type);
+}
+
+// returns true if a ctor was found, false otherwise.
+// out_ctor       - can not be NULL. set to NULL if there isn't a ctor, tho
+//                  that doesn't necessarily mean the function failed.
+bool typecheck_ctor_call(const struct midpar_Type *type,
+                         const struct midpar_Expr *args, mid_isize n_args,
+                         struct midpar_FuncDecl **out_ctor)
+{
+    if (midsema_type_is_class(type)) {
+        *out_ctor = typecheck_class_type_ctor_call(type, args, n_args);
+        return *out_ctor != nullptr;
+    } else {
+        *out_ctor = nullptr;
+        return typecheck_generic_type_ctor_call(type, args, n_args);
+    }
+}
+
 static struct mid_Diag note_func_candidate(const struct midpar_FuncDecl *func)
 {
     return (struct mid_Diag){
@@ -476,9 +497,6 @@ static void set_func_call_node(struct midpar_Expr *expr,
                                   expr->info.args.len - 1, res, qualified));
 
         if (!expr->node) {
-            printf("got here\n");
-            printf("lhs ret func name = %s\n", lhs->ret.func.name);
-            printf("qualified = %d\n", qualified);
             midgen_dynpush(diags, bad_overload_call_err(qual_name, lhs->tok));
             if (is_method)
                 note_method_candidates(lhs->ret.func.name, res, diags);
@@ -501,6 +519,24 @@ static void set_func_call_node(struct midpar_Expr *expr,
     }
 
     free(qual_name);
+}
+
+static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
+                                           struct mid_DiagVec *diags)
+{
+    const struct midpar_Type *type = &expr->ret;
+    expr->ret = midpar_copy_type(type);
+
+    const struct midpar_Expr *args = &expr->info.args.arr[0];
+    mid_isize n_args = expr->info.args.len;
+
+    struct midpar_FuncDecl *ctor;
+    if (!typecheck_ctor_call(type, args, n_args, &ctor)) {
+        midgen_dynpush(diags, no_matching_ctor_err(type, expr->tok));
+        return;
+    }
+
+    expr->node = MIDPAR_GET_NODE(ctor);
 }
 
 static void typecheck_call_expr(struct midpar_Expr *expr,
@@ -767,10 +803,8 @@ static enum midpar_TypeSpec op_prom_typespec(enum midpar_TypeSpec spec)
     else if (midsema_typespec_is_floating(spec))
         return spec;
     else {
-        printf("type spec = %d\n", spec);
-        /*
-         *(volatile int *)NULL = 10;
-         */
+        // stack trace generator
+        // *(volatile int *)0 = 10;
         MID_CRASH("can't promote type spec");
     }
 }
@@ -1027,24 +1061,6 @@ static void typecheck_scope_res_expr(struct midpar_Expr *expr,
                                      struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
 {
-    /*
-    struct midsema_Scope *res;
-    struct midpar_Expr *arg;
-    if (expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES) {
-        res = bin_scope_res_scope(&expr->info.args.arr[0], scope);
-        arg = &expr->info.args.arr[1];
-    } else {
-        res = unary_scope_res_scope(scope);
-        arg = &expr->info.args.arr[0];
-    }
-
-    typecheck_expr(arg, res, diags, false);
-
-    expr->ret = midpar_copy_type(&arg->ret);
-    expr->valtype = arg->valtype;
-    expr->res_scope = midsema_is_scope_res(arg->type) ? arg->res_scope : res;
-    */
-
     if (expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES)
         bin_scope_res_scope(expr, scope, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_UNARY_SCOPE_RES)
@@ -1055,8 +1071,8 @@ static void typecheck_scope_res_expr(struct midpar_Expr *expr,
         return;
     }
 
-    typecheck_expr_via_ident(
-        expr, midsema_deref_identptr(&expr->scope_res_ident), diags);
+    typecheck_expr_via_ident(expr,
+                             midsema_deref_identptr(&expr->scope_res_ident));
 }
 
 static struct mid_Diag
@@ -1196,6 +1212,8 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
 {
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         typecheck_call_expr(expr, scope, diags);
+    else if (expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
+        typecheck_functional_cast_expr(expr, diags);
     else if (midsema_is_assignment(expr->type))
         typecheck_assignment_expr(expr, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_PREFIX_INC ||
@@ -1315,62 +1333,6 @@ void midsema_typecheck_expr(struct midpar_Expr *expr,
                             struct mid_DiagVec *diags)
 {
     typecheck_expr(expr, scope, diags, true);
-}
-
-static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
-                                            const struct midlex_Token *tok)
-{
-    char *str = midsema_type_to_str(type);
-
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("no matching constructor for '%s'", str),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-
-    free(str);
-    return ret;
-}
-
-// returns whether or not the ctor is correct
-static struct midpar_FuncDecl *
-typecheck_class_type_ctor_call(const struct midpar_Type *type,
-                               const struct midpar_Expr *args, mid_isize n_args)
-{
-    auto ident = midsema_deref_identptr(&type->named);
-    return midsema_find_func(ident->name, args, n_args,
-                             ident->class_info.def_scope, true);
-}
-
-// returns whether or not the ctor is correct
-static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
-                                             const struct midpar_Expr *args,
-                                             mid_isize n_args)
-{
-    if (n_args > 1)
-        return false;
-    else if (n_args == 0)
-        return midsema_type_is_default_constructible(type);
-
-    return midsema_can_convert(&args[0].ret, args[0].valtype, type);
-}
-
-// returns true if a ctor was found, false otherwise.
-// out_ctor       - can not be NULL. set to NULL if there isn't a ctor, tho
-//                  that doesn't necessarily mean the function failed.
-bool typecheck_ctor_call(const struct midpar_Type *type,
-                         const struct midpar_Expr *args, mid_isize n_args,
-                         struct midpar_FuncDecl **out_ctor)
-{
-    if (midsema_type_is_class(type)) {
-        *out_ctor = typecheck_class_type_ctor_call(type, args, n_args);
-        return *out_ctor != nullptr;
-    } else {
-        *out_ctor = nullptr;
-        return typecheck_generic_type_ctor_call(type, args, n_args);
-    }
 }
 
 static void typecheck_vdecl_ctor_call(struct midpar_VarDeclInst *inst,

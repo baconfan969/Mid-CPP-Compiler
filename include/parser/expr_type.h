@@ -89,6 +89,7 @@ enum midpar_ExprType {
     MIDPAR_EXPRTYPE_UNARY_SCOPE_RES, // example: ::X
     MIDPAR_EXPRTYPE_FUNC_CALL,       // not really a unary operator but close
                                      // enough
+    MIDPAR_EXPRTYPE_FUNCTIONAL_CAST,
     MIDPAR_EXPRTYPE_POSTFIX_INC,
     MIDPAR_EXPRTYPE_POSTFIX_DEC,
     MIDPAR_EXPRTYPE_TYPEID,

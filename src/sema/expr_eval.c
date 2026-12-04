@@ -806,22 +806,12 @@ static struct midlit_Value eval_regular_func_call(
     return val;
 }
 
-static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
-                                          const struct midsema_Scope *scope,
-                                          struct midlit_ValueVec *deinit_queue,
-                                          const struct FuncArgValVec *f_args,
-                                          bool *failed, int recursion_depth)
+static struct midlit_Value eval_call_to_func(
+    const struct midpar_FuncDecl *func, const struct midpar_Expr *args,
+    mid_isize n_args, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
+    bool *failed, int recursion_depth)
 {
-    if (recursion_depth >= midcmd_get_args()->max_constexpr_recursion) {
-        *failed = true;
-        return (struct midlit_Value){};
-    }
-
-    if (!call->node)
-        MID_CRASH(
-            "evaluating calls to function ptrs hasn't been implemented yet");
-
-    const struct midpar_FuncDecl *func = &call->node->func_decl;
     // make sure we're looking at the func definition
     func = &midpar_func_ident(func)->def->func_decl;
     if (!func || !func->quals.is_constexpr) {
@@ -830,9 +820,14 @@ static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
         return (struct midlit_Value){};
     }
 
-    struct FuncArgValVec arg_vals = get_func_arg_vals(
-        func, &call->info.args.arr[1], call->info.args.len - 1, scope,
-        deinit_queue, f_args, failed, recursion_depth);
+    if (recursion_depth >= midcmd_get_args()->max_constexpr_recursion) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
+
+    struct FuncArgValVec arg_vals =
+        get_func_arg_vals(func, args, n_args, scope, deinit_queue, f_args,
+                          failed, recursion_depth);
     if (*failed)
         return (struct midlit_Value){};
 
@@ -849,6 +844,39 @@ static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
     midgen_dyndeinit(&arg_vals);
 
     return res;
+}
+
+static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
+                                          const struct midsema_Scope *scope,
+                                          struct midlit_ValueVec *deinit_queue,
+                                          const struct FuncArgValVec *f_args,
+                                          bool *failed, int recursion_depth)
+{
+    if (!call->node)
+        MID_CRASH(
+            "evaluating calls to function ptrs hasn't been implemented yet");
+
+    const struct midpar_FuncDecl *func = &call->node->func_decl;
+
+    const struct midpar_Expr *args = &call->info.args.arr[1];
+    mid_isize n_args = call->info.args.len - 1;
+
+    return eval_call_to_func(func, args, n_args, scope, deinit_queue, f_args,
+                             failed, recursion_depth);
+}
+
+static struct midlit_Value eval_functional_cast(
+    const struct midpar_Expr *cast, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
+    bool *failed, int recursion_depth)
+{
+    assert(cast->node);
+
+    const struct midpar_FuncDecl *ctor = &cast->node->func_decl;
+
+    return eval_call_to_func(ctor, cast->info.args.arr, cast->info.args.len,
+                             scope, deinit_queue, f_args, failed,
+                             recursion_depth);
 }
 
 static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
@@ -873,14 +901,20 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         return eval_func_call(expr, scope, deinit_queue, f_args, failed,
                               recursion_depth);
+    else if (expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
+        return eval_functional_cast(expr, scope, deinit_queue, f_args, failed,
+                                    recursion_depth);
     else if (midsema_is_unaryop(expr->type))
         return eval_unaryop(expr, scope, deinit_queue, f_args, failed,
                             recursion_depth);
     else if (midsema_is_binop(expr->type))
         return eval_binop(expr, scope, deinit_queue, f_args, failed,
                           recursion_depth);
-    else
+    else if (expr->type != MIDPAR_EXPRTYPE_INVALID)
         return eval_leaf(expr, scope, f_args, failed);
+
+    *failed = true;
+    return (struct midlit_Value){};
 }
 
 struct midlit_Value midsema_eval_expr_ex(const struct midpar_Expr *expr,

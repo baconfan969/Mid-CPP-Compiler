@@ -45,6 +45,9 @@ struct midpar_Expr {
                                  // function calls reference the func
                                  // being called if it is known at comp time.
                                  //
+                                 // functional casts reference the constructor
+                                 // being called if it is user defined.
+                                 //
                                  // overloaded operators reference the
                                  // function holding the overload.
     const struct midlex_Token *tok;
@@ -63,10 +66,12 @@ struct midpar_Expr midpar_copy_expr(const struct midpar_Expr *expr);
 struct midpar_Expr midpar_parse_assign_expr(midlex_TokenIter start,
                                             midlex_TokenIter *out_end,
                                             struct midsema_Scope *scope,
+                                            struct midpar_Allocators *allocs,
                                             struct mid_DiagVec *diags);
 struct midpar_Expr midpar_parse_full_expr(midlex_TokenIter start,
                                           midlex_TokenIter *out_end,
                                           struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
                                           struct mid_DiagVec *diags);
 // diags - can be NULL if you don't wanna log any errors
 midlex_TokenIter midpar_skip_expr(midlex_TokenIter start,

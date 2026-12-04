@@ -131,6 +131,13 @@ midpar_parse_type(midlex_TokenIter start, midlex_TokenIter *out_end,
                   struct midsema_Scope *scope, midlex_TokenIter *out_declname,
                   bool is_type_id, struct midpar_Allocators *allocs,
                   struct mid_DiagVec *diags);
+// used if the type is inside an expression. prevents the type parser from
+// trying to parse parentheses and automatically assumes the type is a type id.
+struct midpar_Type midpar_parse_type_in_expr(midlex_TokenIter start,
+                                             midlex_TokenIter *out_end,
+                                             struct midsema_Scope *scope,
+                                             struct midpar_Allocators *allocs,
+                                             struct mid_DiagVec *diags);
 struct midpar_Type midpar_parse_base(midlex_TokenIter start,
                                      midlex_TokenIter *out_end,
                                      struct midsema_Scope *scope,

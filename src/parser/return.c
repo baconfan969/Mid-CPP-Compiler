@@ -29,7 +29,8 @@ midlex_TokenIter midpar_parse_return(struct midpar_Return *self,
 
     if (end->type != MIDLEX_TOKENTYPE_SEMICOLON) {
         midgen_bumpmalloc(&allocs->expr, &self->expr);
-        *self->expr = midpar_parse_full_expr(start + 1, &end, scope, diags);
+        *self->expr =
+            midpar_parse_full_expr(start + 1, &end, scope, allocs, diags);
     }
 
     midsema_typecheck_return(self, scope, diags);

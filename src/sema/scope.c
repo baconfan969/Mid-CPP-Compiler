@@ -3,11 +3,9 @@
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "lexer/token.h"
-#include "macros.h"
 #include "parser/ast.h"
 #include "parser/class.h"
 #include "parser/func_decl.h"
-#include "parser/template.h"
 #include "parser/type.h"
 #include "sema/ident.h"
 #include "sema/template.h"
@@ -182,80 +180,38 @@ bool midsema_is_namespace_name(const struct midsema_Scope *scope,
     return ident->type == MIDSEMA_IDENTTYPE_NAMESPACE;
 }
 
-bool midsema_ident_type(struct midsema_Scope *scope,
-                        const struct midsema_Ident *ident,
-                        struct midpar_Type *out_type)
+bool midsema_get_ident_type(const struct midsema_Ident *ident,
+                            struct midpar_Type *out_type)
 {
     if (ident->type == MIDSEMA_IDENTTYPE_NAMESPACE || !ident->decl) {
         return false;
     } else {
         if (out_type)
-            *out_type = midsema_node_type(ident->decl, scope);
+            *out_type = midsema_node_type(ident->decl);
         return true;
     }
 }
 
-bool midsema_name_type(struct midsema_Scope *scope, const char *name,
-                       struct midpar_Type *out_type)
+bool midsema_get_name_type(struct midsema_Scope *scope, const char *name,
+                           struct midpar_Type *out_type)
 {
     auto ident = midsema_find_ident_const(scope, name);
     if (!ident)
         return false;
 
-    return midsema_ident_type(scope, ident, out_type);
+    return midsema_get_ident_type(ident, out_type);
 }
 
-struct midpar_Type midsema_type_name_type(struct midsema_Scope *scope,
-                                          const char *name)
+struct midpar_Type midsema_get_tok_type(struct midsema_Scope *scope,
+                                        const struct midlex_Token *tok)
 {
-    auto ident = midsema_find_ident(scope, name);
-    if (!ident->decl)
-        MID_CRASH("identifier doesn't exist");
-
-    switch (ident->type) {
-    case MIDSEMA_IDENTTYPE_CLASS: {
-        auto type = midpar_toktype_to_type(ident->decl->class_.type ==
-                                                   MIDPAR_CLASSTYPE_UNION
-                                               ? MIDLEX_TOKENTYPE_UNION
-                                               : MIDLEX_TOKENTYPE_CLASS);
-        type.named = midsema_create_identptr(ident);
-        return type;
-    }
-
-    case MIDSEMA_IDENTTYPE_ENUM: {
-        auto type = midpar_toktype_to_type(MIDLEX_TOKENTYPE_ENUM);
-        type.named = midsema_create_identptr(ident);
-        return type;
-    }
-
-    case MIDSEMA_IDENTTYPE_TYPEDEF:
-        if (ident->decl->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
-            auto inst = &ident->decl->var_inst;
-            return midpar_copy_type(&inst->type);
-        } else if (ident->decl->type == MIDPAR_ASTNODETYPE_TMPLT_PARAM) {
-            assert(ident->decl->tmplt_param.kind == MIDPAR_TMPLTPARAM_TYPE);
-            auto tmplt = &ident->decl->parent->tmplt;
-            auto scope = tmplt->scope;
-            auto param = &ident->decl->tmplt_param.type;
-            return midpar_create_templated_type((struct midsema_IdentPtr){
-                .parent = scope, .idx = param->ident_idx});
-        }
-        MID_CRASH("name not typedefed in node");
-
-    default:
-        break;
-    }
-
-    MID_CRASH("identifier doesn't declare a type");
-}
-
-struct midpar_Type midsema_tok_type(struct midsema_Scope *scope,
-                                    const struct midlex_Token *tok)
-{
-    if (tok->type == MIDLEX_TOKENTYPE_IDENTIFIER)
-        return midsema_type_name_type(scope, tok->ident);
-    else
+    if (tok->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
+        struct midpar_Type ret;
+        assert(midsema_get_name_type(scope, tok->ident, &ret));
+        return ret;
+    } else {
         return midpar_toktype_to_type(tok->type);
+    }
 }
 
 static bool are_params_same(const struct midpar_FuncDecl *a,

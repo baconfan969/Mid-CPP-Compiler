@@ -249,7 +249,7 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
     } else {
         LOG_NODE(printf("EXPR NODE\n"));
         ret->type = MIDPAR_ASTNODETYPE_EXPR;
-        ret->expr = midpar_parse_full_expr(start, &end, scope, diags);
+        ret->expr = midpar_parse_full_expr(start, &end, scope, allocs, diags);
     }
 
     if (check_semi && end->type != MIDLEX_TOKENTYPE_SEMICOLON)

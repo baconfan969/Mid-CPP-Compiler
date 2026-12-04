@@ -1,12 +1,8 @@
-int &func(int &arg)
+int main()
 {
-    arg = -67;
+    int *const const volatile volatile x;
 
-    return arg;
-}
+    char *(*c[10])(int **p);
 
-int main(int argc, char **argv)
-{
-    int x = 5;
-    func(x);
+    return 0;
 }

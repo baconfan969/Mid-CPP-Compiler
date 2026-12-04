@@ -222,6 +222,9 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
     case MIDPAR_EXPRTYPE_FUNC_CALL:
         return "FUNC_CALL";
 
+    case MIDPAR_EXPRTYPE_FUNCTIONAL_CAST:
+        return "FUNCTIONAL_CAST";
+
     case MIDPAR_EXPRTYPE_POSTFIX_INC:
         return "POSTFIX_INC";
 

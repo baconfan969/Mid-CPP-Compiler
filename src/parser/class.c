@@ -451,7 +451,7 @@ static midlex_TokenIter parse_class_instances(
     MIDPAR_GET_START(self->var) = start;
     MIDPAR_GET_TYPE(self->var) = MIDPAR_ASTNODETYPE_VAR_DECL;
 
-    auto base = midsema_node_type(MIDPAR_GET_NODE(self), parent_scope);
+    auto base = midsema_node_type(MIDPAR_GET_NODE(self));
     base.squals = *squals;
     base.dquals.arr[0] = *dquals;
 

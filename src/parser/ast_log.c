@@ -179,7 +179,7 @@ static void log_func_call_expr(const struct midpar_Expr *expr, FILE *out)
 static void log_generic_expr(const struct midpar_Expr *expr, FILE *out)
 {
     fprintf(out, "_%s", midpar_exprtype_name(expr->type));
-    if (expr->overloaded)
+    if (expr->overloaded || expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
         fprintf(out, "#%" PRIi32 ":%" PRIi32, expr->node->start->pos.line,
                 expr->node->start->pos.column);
 

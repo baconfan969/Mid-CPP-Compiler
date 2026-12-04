@@ -227,6 +227,7 @@ static void set_quals_flag(const struct midlex_Token *tok,
 static midlex_TokenIter
 parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
                       struct midsema_Scope *scope, midlex_TokenIter lparen,
+                      struct midpar_Allocators *allocs,
                       struct mid_DiagVec *diags)
 {
     struct midpar_ExprVec exprs = {};
@@ -234,8 +235,8 @@ parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
     midlex_TokenIter i;
     for (i = lparen + 1; i->type != MIDLEX_TOKENTYPE_R_PAREN; ++i) {
         if (init)
-            midgen_dynpush(&exprs,
-                           midpar_parse_assign_expr(i, &i, scope, diags));
+            midgen_dynpush(
+                &exprs, midpar_parse_assign_expr(i, &i, scope, allocs, diags));
         else
             i = midpar_skip_expr(i, MIDPAR_ARG_ENDTYPES, diags);
 
@@ -286,11 +287,11 @@ static midlex_TokenIter parse_ctor_init(struct midpar_FuncDecl *self,
 
         struct midpar_CtorMemberInit *init = &node->memb_init;
         init->name = start->ident;
-        end = parse_ctor_init_exprs(init, scope, lparen, diags);
+        end = parse_ctor_init_exprs(init, scope, lparen, allocs, diags);
 
         midgen_dynpush(&self->memb_inits, init);
     } else {
-        end = parse_ctor_init_exprs(nullptr, scope, lparen, diags);
+        end = parse_ctor_init_exprs(nullptr, scope, lparen, allocs, diags);
     }
 
     return end;
@@ -731,7 +732,7 @@ static midlex_TokenIter parse_tor_type(struct midpar_FuncDecl *self,
     assert(class_);
     if (out_class)
         *out_class = class_;
-    self->ret = midsema_node_type(MIDPAR_GET_NODE(class_), res);
+    self->ret = midsema_node_type(MIDPAR_GET_NODE(class_));
 
     return name_idx + 1;
 }
