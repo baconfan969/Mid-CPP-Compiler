@@ -418,7 +418,13 @@ midlex_TokenIter midpar_parse_var_decl(
 struct midpar_VarDeclInst *
 midpar_decl_inst_of_name(const struct midpar_VarDecl *decl, const char *name)
 {
+    if (!name)
+        return nullptr;
+
     for (mid_isize i = 0; i < decl->insts.len; ++i) {
+        if (!decl->insts.arr[i]->name)
+            continue;
+
         if (!strcmp(decl->insts.arr[i]->name, name))
             return decl->insts.arr[i];
     }

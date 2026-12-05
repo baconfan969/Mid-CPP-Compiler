@@ -125,6 +125,9 @@ midsema_class_field_access(const struct midpar_Class *self,
 struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
                                                 const char *name)
 {
+    if (!name)
+        return nullptr;
+
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         auto child = self->childs.arr[i];
 
@@ -140,6 +143,8 @@ struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
             if (inst)
                 return MIDPAR_GET_NODE(inst);
         } else if (child->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
+            if (!child->func_decl.name)
+                continue;
             if (!strcmp(child->func_decl.name, name))
                 return child;
         }
