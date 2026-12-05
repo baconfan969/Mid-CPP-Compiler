@@ -127,8 +127,7 @@ static midlex_TokenIter parse_class_inheritance(struct midpar_Class *self,
 
     const char *super_name = ident->ident;
     struct midpar_Class *super =
-        &midsema_find_ident_const(midpar_class_parent(self), super_name)
-             ->def->class_;
+        &midsema_find_ident(midpar_class_parent(self), super_name)->def->class_;
 
     if (!super)
         midgen_dynpush(diags, ((struct mid_Diag){

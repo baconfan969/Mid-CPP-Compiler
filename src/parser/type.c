@@ -398,7 +398,7 @@ struct midpar_Type midpar_parse_base(midlex_TokenIter start,
                 --i;
             } else if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
                 const struct midsema_Ident *ident =
-                    midsema_find_ident_const(scope, i->ident);
+                    midsema_find_ident(scope, i->ident);
                 if (!ident) {
                     midgen_dynpush(
                         diags,

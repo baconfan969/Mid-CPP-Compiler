@@ -55,9 +55,7 @@ struct midsema_Scope *
 midsema_closest_scope_of_type(struct midsema_Scope *self,
                               enum midsema_ScopeType type);
 
-const struct midsema_Ident *
-midsema_find_ident_const(const struct midsema_Scope *scope, const char *name);
-struct midsema_Ident *midsema_find_ident(struct midsema_Scope *scope,
+struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
                                          const char *name);
 struct midsema_Ident *
 midsema_find_local_ident(const struct midsema_Scope *scope, const char *name);

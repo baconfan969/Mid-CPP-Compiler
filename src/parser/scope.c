@@ -157,7 +157,7 @@ get_bin_scope_res_scope(midlex_TokenIter start, midlex_TokenIter *out_end,
 
         // only search above the current scope on the first iteration
         const struct midsema_Ident *next =
-            i == start + 1 ? midsema_find_ident_const(scope, name)
+            i == start + 1 ? midsema_find_ident(scope, name)
                            : midsema_find_local_ident(scope, name);
 
         if (!next) {
@@ -230,9 +230,7 @@ struct midsema_Ident *midpar_parse_scope_res(midlex_TokenIter start,
         if (out_end)
             *out_end = start + 1;
 
-        struct midsema_Ident *ident =
-            (struct midsema_Ident *)midsema_find_ident_const(scope,
-                                                             start->ident);
+        struct midsema_Ident *ident = midsema_find_ident(scope, start->ident);
 
         if (!ident)
             midgen_dynpush(diags, middiag_ident_undeclared_err(

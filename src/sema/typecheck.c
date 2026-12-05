@@ -229,7 +229,7 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
 {
     assert(expr->type == MIDPAR_EXPRTYPE_IDENTIFIER);
 
-    auto ident = midsema_find_ident_const(scope, expr->info.ident);
+    auto ident = midsema_find_ident(scope, expr->info.ident);
     if (!ident) {
         midgen_dynpush(diags, middiag_ident_undeclared_err(
                                   expr->info.ident, expr->tok,

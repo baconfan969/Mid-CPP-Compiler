@@ -105,7 +105,7 @@ get_ident_value_raw(const struct midpar_Expr *expr,
         }
     }
 
-    auto ident = midsema_find_ident_const(scope, expr->info.ident);
+    auto ident = midsema_find_ident(scope, expr->info.ident);
     assert(ident);
 
     const struct midpar_VarDeclInst *inst = &ident->decl->var_inst;

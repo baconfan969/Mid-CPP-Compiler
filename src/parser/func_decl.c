@@ -751,10 +751,11 @@ parse_tor_type(struct midpar_FuncDecl *self, midlex_TokenIter start,
         if (start->type == MIDLEX_TOKENTYPE_BITWISE_NOT) {
             self->is_dtor = true;
             ++name;
+            ++end;
         }
 
-        assert(midpar_func_parent(self)->type == MIDSEMA_SCOPETYPE_CLASS);
-        class_ = &midpar_func_parent(self)->node->class_;
+        assert(MIDPAR_GET_PARENT(self)->type == MIDPAR_ASTNODETYPE_CLASS);
+        class_ = &MIDPAR_GET_PARENT(self)->class_;
 
         if (strcmp(class_->name, name->ident)) {
             midgen_dynpush(diags, bad_tor_name_err(name->ident, class_->name,
@@ -971,7 +972,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
     midlex_TokenIter lparen = parse_tor_type(
         self, start, &class_, &is_qualified, parent_scope, diags);
 
-    self->name = self->is_dtor ? midpar_dtor_name : midpar_ctor_name;
+    // self->name = self->is_dtor ? midpar_dtor_name : midpar_ctor_name;
 
     auto c_scope = midsema_deref_identptr(&class_->ident)->class_info.def_scope;
     self->param_scope = create_scope(c_scope, MIDPAR_GET_NODE(self), allocs,
@@ -981,6 +982,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
     self->params = midpar_parse_func_params(
         lparen, &rparen, MIDPAR_GET_NODE(self), self->param_scope, true,
         &self->variadic, allocs, diags);
+
     midlex_TokenIter body_start = parse_func_quals(
         rparen + 1, &self->quals, self->quals.is_constexpr, diags);
     add_func_to_scope(c_scope, self, is_qualified, diags);

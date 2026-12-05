@@ -152,27 +152,21 @@ midsema_find_local_ident(const struct midsema_Scope *scope, const char *name)
     return ident;
 }
 
-const struct midsema_Ident *
-midsema_find_ident_const(const struct midsema_Scope *scope, const char *name)
+struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
+                                         const char *name)
 {
-    const struct midsema_Ident *ident = midsema_find_local_ident(scope, name);
+    struct midsema_Ident *ident = midsema_find_local_ident(scope, name);
     if (ident)
         return ident;
 
     if (scope->parent)
-        return midsema_find_ident_const(scope->parent, name);
+        return midsema_find_ident(scope->parent, name);
     return nullptr;
-}
-
-struct midsema_Ident *midsema_find_ident(struct midsema_Scope *scope,
-                                         const char *name)
-{
-    return (struct midsema_Ident *)midsema_find_ident_const(scope, name);
 }
 
 bool midsema_is_type_name(const struct midsema_Scope *scope, const char *name)
 {
-    auto ident = midsema_find_ident_const(scope, name);
+    auto ident = midsema_find_ident(scope, name);
     if (!ident)
         return false;
 
@@ -184,7 +178,7 @@ bool midsema_is_type_name(const struct midsema_Scope *scope, const char *name)
 bool midsema_is_namespace_name(const struct midsema_Scope *scope,
                                const char *name)
 {
-    auto ident = midsema_find_ident_const(scope, name);
+    auto ident = midsema_find_ident(scope, name);
     if (!ident)
         return false;
 
@@ -206,7 +200,7 @@ bool midsema_get_ident_type(const struct midsema_Ident *ident,
 bool midsema_get_name_type(struct midsema_Scope *scope, const char *name,
                            struct midpar_Type *out_type)
 {
-    auto ident = midsema_find_ident_const(scope, name);
+    auto ident = midsema_find_ident(scope, name);
     if (!ident)
         return false;
 
