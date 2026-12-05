@@ -528,6 +528,13 @@ static void parse_decl_part_loop(midlex_TokenIter start,
                                  struct midpar_Allocators *allocs,
                                  struct mid_DiagVec *diags);
 
+static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
+                       midlex_TokenIter *out_end,
+                       midlex_TokenIter *out_declname, struct midpar_Type *res,
+                       struct midsema_Scope *scope,
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags);
+
 static void parse_array_brackets(midlex_TokenIter lbracket,
                                  midlex_TokenIter *out_end,
                                  struct midpar_Type *res,
@@ -556,12 +563,23 @@ static void parse_array_brackets(midlex_TokenIter lbracket,
 // shallow-copies elem
 static struct midpar_Type create_array(struct midpar_Type *elem)
 {
-    struct midpar_Type ret =
+    struct midpar_Type type =
         midpar_create_simple_type(MIDPAR_TYPESPEC_ARRAY, 0);
-    ret.array = mid_calloc(1, sizeof(*ret.array));
-    ret.array->elem = *elem;
+    type.array = mid_calloc(1, sizeof(*type.array));
+    type.array->elem = *elem;
 
-    return ret;
+    return type;
+}
+
+// shallow-copies elem
+static struct midpar_Type create_fptr(struct midpar_Type *ret)
+{
+    struct midpar_Type type =
+        midpar_create_simple_type(MIDPAR_TYPESPEC_FPTR, 0);
+    type.fptr = mid_calloc(1, sizeof(*type.fptr));
+    type.fptr->ret = *ret;
+
+    return type;
 }
 
 static struct mid_Diag
@@ -582,6 +600,50 @@ array_of_incomplete_type_err(const struct midpar_Type *elem,
     return ret;
 }
 
+static struct midpar_Type *get_next_type(const struct midpar_Type *type)
+{
+    if (type->spec == MIDPAR_TYPESPEC_ARRAY)
+        return &type->array->elem;
+    else if (type->spec == MIDPAR_TYPESPEC_FPTR)
+        return &type->fptr->ret;
+
+    MID_CRASH("cant get next type");
+}
+
+static void parse_trailing_fptrs_arrays(midlex_TokenIter start,
+                                        midlex_TokenIter *out_end,
+                                        struct midpar_Type *res,
+                                        struct midsema_Scope *scope,
+                                        struct midpar_Allocators *allocs,
+                                        struct mid_DiagVec *diags)
+{
+    midlex_TokenIter cur = start;
+    struct midpar_Type *cur_type = get_next_type(res);
+
+    while (cur->type == MIDLEX_TOKENTYPE_L_SQBRACKET ||
+           cur->type == MIDLEX_TOKENTYPE_L_PAREN) {
+        if (cur->type == MIDLEX_TOKENTYPE_L_PAREN) {
+            parse_fptr(nullptr, cur, &cur, nullptr, cur_type, scope, allocs,
+                       diags);
+            continue;
+        }
+
+        *cur_type = create_array(cur_type);
+
+        midlex_TokenIter cur_lbracket = cur;
+        parse_array_brackets(cur, &cur, cur_type, scope, allocs, diags);
+
+        if (!cur_type->array->len_expr)
+            midgen_dynpush(
+                diags, array_of_incomplete_type_err(cur_type, cur_lbracket));
+
+        cur_type = get_next_type(res);
+    }
+
+    if (out_end)
+        *out_end = cur;
+}
+
 // lparen           - set to NULL if there isnt one, like for simple types such
 //                    as "int arr[x]"
 // example:
@@ -600,29 +662,10 @@ static void parse_array(midlex_TokenIter lparen, midlex_TokenIter lbracket,
     midlex_TokenIter cur = lbracket;
     parse_array_brackets(cur, &cur, res, scope, allocs, diags);
 
-    struct midpar_Type *cur_arr = &res->array->elem;
-    while (cur->type == MIDLEX_TOKENTYPE_L_SQBRACKET) {
-        *cur_arr = create_array(cur_arr);
-
-        midlex_TokenIter cur_lbracket = cur;
-        parse_array_brackets(cur, &cur, cur_arr, scope, allocs, diags);
-
-        if (!cur_arr->array->len_expr)
-            midgen_dynpush(diags,
-                           array_of_incomplete_type_err(cur_arr, cur_lbracket));
-
-        cur_arr = &cur_arr->array->elem;
-    }
+    parse_trailing_fptrs_arrays(cur, &cur, res, scope, allocs, diags);
 
     if (out_end)
         *out_end = cur;
-
-    /*
-    // handle multidimensional arrays
-    if ((rbracket + 1)->type == MIDLEX_TOKENTYPE_L_SQBRACKET)
-        parse_array(nullptr, rbracket + 1, out_end, nullptr, res, scope, allocs,
-                    diags);
-                    */
 
     if (lparen)
         parse_decl_part_loop(lparen + 1, nullptr, out_declname, res, false,
@@ -640,25 +683,11 @@ static struct mid_Diag expected_param_err(const struct midlex_Token *tok)
     };
 }
 
-// lparen           - set to NULL if there isnt one, like for types such as
-//                    as "int fptr(int, ...)"
-// example:
-//          int (*const *fptr)(int, int, ...)
-//              ^             ^             ^
-//           lparen     param_lparen    out_end - 1
-static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
-                       midlex_TokenIter *out_end,
-                       midlex_TokenIter *out_declname, struct midpar_Type *res,
-                       struct midsema_Scope *scope,
-                       struct midpar_Allocators *allocs,
-                       struct mid_DiagVec *diags)
+static void
+parse_fptr_params(midlex_TokenIter param_lparen, midlex_TokenIter *out_end,
+                  struct midpar_Type *res, struct midsema_Scope *scope,
+                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    struct midpar_Type fptr_ret = *res;
-
-    *res = midpar_create_simple_type(MIDPAR_TYPESPEC_FPTR, 0);
-    res->fptr = mid_calloc(1, sizeof(*res->fptr));
-    res->fptr->ret = fptr_ret;
-
     midlex_TokenIter param_rparen =
         midpar_find_twin_paren(param_lparen, nullptr);
     if (!param_rparen) {
@@ -700,6 +729,30 @@ static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
     }
     if ((param_rparen - 1)->type == MIDLEX_TOKENTYPE_COMMA)
         midgen_dynpush(diags, expected_param_err(param_rparen - 1));
+}
+
+// lparen           - set to NULL if there isnt one, like for types such as
+//                    as "int fptr(int, ...)"
+// example:
+//          int (*const *fptr)(int, int, ...)
+//              ^             ^             ^
+//           lparen     param_lparen    out_end - 1
+static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
+                       midlex_TokenIter *out_end,
+                       midlex_TokenIter *out_declname, struct midpar_Type *res,
+                       struct midsema_Scope *scope,
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags)
+{
+    *res = create_fptr(res);
+
+    midlex_TokenIter cur = param_lparen;
+    parse_fptr_params(cur, &cur, res, scope, allocs, diags);
+
+    parse_trailing_fptrs_arrays(cur, &cur, res, scope, allocs, diags);
+
+    if (out_end)
+        *out_end = cur;
 
     if (lparen)
         parse_decl_part_loop(lparen + 1, nullptr, out_declname, res, false,
@@ -773,8 +826,11 @@ static void parse_decl_part_loop(midlex_TokenIter start,
         } else if (next->type == MIDLEX_TOKENTYPE_L_PAREN) {
             parse_fptr(i, next, out_end, out_declname, res, scope, allocs,
                        diags);
-        } else if (out_end) {
-            *out_end = next;
+        } else {
+            if (out_end)
+                *out_end = next;
+            parse_decl_part_loop(i + 1, nullptr, out_declname, res, false,
+                                 scope, allocs, diags);
         }
     } else {
         if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
