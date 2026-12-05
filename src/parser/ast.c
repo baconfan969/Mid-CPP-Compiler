@@ -35,6 +35,9 @@ void midpar_ast_node_deinit(struct midpar_ASTNode *self)
         midpar_expr_deinit(&self->expr);
         break;
 
+    case MIDPAR_ASTNODETYPE_NULL:
+        break;
+
     case MIDPAR_ASTNODETYPE_VAR_DECL:
         midpar_var_decl_deinit(&self->var_decl);
         break;
@@ -92,6 +95,9 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
 
     case MIDPAR_ASTNODETYPE_EXPR:
         dest->expr = midpar_copy_expr(&src->expr);
+        break;
+
+    case MIDPAR_ASTNODETYPE_NULL:
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL:
@@ -246,6 +252,12 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
                                                   .skip_init = flags.skip_def},
                 scope, allocs, diags);
         }
+    } else if (start->type == MIDLEX_TOKENTYPE_SEMICOLON) {
+        LOG_NODE(printf("NULL NODE\n"));
+        ret->type = MIDPAR_ASTNODETYPE_NULL;
+        end = start;
+    } else if (start->type == MIDLEX_TOKENTYPE_R_CURLY) {
+        end = start;
     } else {
         LOG_NODE(printf("EXPR NODE\n"));
         ret->type = MIDPAR_ASTNODETYPE_EXPR;

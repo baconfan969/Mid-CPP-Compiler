@@ -20,7 +20,7 @@ midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
     if (self->quals.is_delete || self->quals.is_default)
         return MIDSEMA_FUNC_CONSTEXPR_SUITABLE;
 
-    // FIXME: add support for null statements, static_assert and using
+    // FIXME: add support for static_assert and using
 
     bool ret_found = false;
     for (mid_isize i = 0; i < self->nodes.len; ++i) {
@@ -35,7 +35,7 @@ midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
         } else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
             if (!decl_is_typedef(&node->var_decl))
                 return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
-        } else {
+        } else if (node->type != MIDPAR_ASTNODETYPE_NULL) {
             return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
         }
     }

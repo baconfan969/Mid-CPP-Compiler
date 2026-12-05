@@ -5,6 +5,7 @@ constexpr const char *const_str_func()
 
 constexpr int const_func(int x)
 {
+    ;
     return 1 + const_str_func()[x];
 }
 

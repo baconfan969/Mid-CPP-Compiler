@@ -466,6 +466,8 @@ void midpar_log_node(const struct midpar_ASTNode *node, FILE *out, int indent)
         log_return_node(node, out, indent);
     else if (node->type == MIDPAR_ASTNODETYPE_EXPR)
         log_expr_node(node, out, indent);
+    else if (node->type == MIDPAR_ASTNODETYPE_NULL)
+        log_w_indent(out, indent, "(NULL EXPR)\n");
 }
 
 void midpar_log_ast(const struct midpar_ASTNode *root, FILE *out)

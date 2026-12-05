@@ -25,7 +25,7 @@ protected:
     float memb;
 };
 
-static void Class::f(int x, char c);
+// static void Class::f(int x, char c);
 
 int var = 67;
 
