@@ -207,113 +207,203 @@ struct midpar_Type midsema_deref_type(const struct midpar_Type *type,
 }
 
 static void type_to_str_impl(const struct midpar_Type *type,
-                             struct mid_Dynstr *str);
+                             struct mid_Dynstr *str, const char *decl_name);
+
+static void qual_to_str(const char *qual, struct mid_Dynstr *str,
+                        bool leading_space, bool trailing_space)
+{
+    if (leading_space)
+        midstr_append_char(str, ' ');
+    midstr_append(str, qual);
+    if (trailing_space)
+        midstr_append_char(str, ' ');
+}
+
+static void squals_to_str(const struct midpar_TypeStorQual *squals,
+                          struct mid_Dynstr *str, bool leading_space,
+                          bool trailing_space)
+{
+    bool printed = false;
+
+    if (squals->is_typedef) {
+        qual_to_str("typedef", str, leading_space, false);
+        printed = true;
+    }
+
+    if (squals->is_constexpr) {
+        qual_to_str("constexpr", str, printed, false);
+        printed = true;
+    }
+
+    if (squals->is_static) {
+        qual_to_str("static", str, printed, false);
+        printed = true;
+    }
+
+    if (printed && trailing_space)
+        midstr_append_char(str, ' ');
+}
 
 static void dquals_to_str(const struct midpar_TypeDataQual *dquals,
                           struct mid_Dynstr *str, bool leading_space,
                           bool trailing_space)
 {
-    if (dquals->is_const) {
-        if (leading_space)
-            midstr_append_char(str, ' ');
-        midstr_append(str, "const");
-        if (trailing_space)
-            midstr_append_char(str, ' ');
-    }
+    if (dquals->is_const)
+        qual_to_str("const", str, leading_space,
+                    !dquals->is_volatile && trailing_space);
+
+    if (dquals->is_volatile)
+        qual_to_str("volatile", str, dquals->is_const, trailing_space);
 }
 
-static void fptr_to_str(const struct midpar_Type *type, struct mid_Dynstr *str)
+static void type_base_to_str_impl(const struct midpar_Type *type,
+                                  struct mid_Dynstr *str, bool recursed)
 {
-    type_to_str_impl(&type->fptr->ret, str);
-    midstr_append_char(str, ' ');
+    if (!recursed)
+        squals_to_str(&type->squals, str, false, true);
 
-    midstr_append_char(str, '(');
-    for (mid_isize i = type->dquals.len - 1; i >= 0; --i) {
-        midstr_append_char(str, '*');
-        dquals_to_str(&type->dquals.arr[i], str, true, false);
+    if (type->spec == MIDPAR_TYPESPEC_FPTR) {
+        type_base_to_str_impl(&type->fptr->ret, str, true);
+        return;
+    } else if (type->spec == MIDPAR_TYPESPEC_ARRAY) {
+        type_base_to_str_impl(&type->array->elem, str, true);
+        return;
     }
+
+    dquals_to_str(&type->dquals.arr[type->dquals.len - 1], str, false, true);
+
+    if (midsema_typespec_is_named(type->spec))
+        midstr_append(str, midsema_deref_identptr(&type->named)->name);
+    else
+        midstr_append(str, midsema_typespec_to_str(type->spec));
+}
+
+static bool array_uses_parens(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) > 0 || midsema_type_is_ref(type);
+}
+
+// prints the part of the declarator part of a type up until the decl name
+static void declarator_lhs_to_str(const struct midpar_Type *type,
+                                  struct mid_Dynstr *str)
+{
+    bool enclose = false;
+
+    if (type->spec == MIDPAR_TYPESPEC_FPTR) {
+        declarator_lhs_to_str(&type->fptr->ret, str);
+        enclose = true;
+    } else if (type->spec == MIDPAR_TYPESPEC_ARRAY) {
+        declarator_lhs_to_str(&type->array->elem, str);
+        enclose = array_uses_parens(type);
+    }
+
+    if (enclose)
+        midstr_append_char(str, '(');
+
+    mid_isize start = type->dquals.len - 2;
+    // for fptrs we also wanna print the lower most level of indir cuz there's
+    // an extra implicit level
+    if (type->spec == MIDPAR_TYPESPEC_FPTR)
+        ++start;
+
+    for (mid_isize i = start; i >= 0; --i) {
+        midstr_append_char(str, '*');
+        dquals_to_str(&type->dquals.arr[i], str, false, true);
+    }
+
     if (type->lv_ref)
         midstr_append_char(str, '&');
     else if (type->rv_ref)
         midstr_append(str, "&&");
-    midstr_append_char(str, ')');
+}
 
+static void fptr_params_to_str(const struct midpar_TypeFPtr *fptr,
+                               struct mid_Dynstr *str)
+{
     midstr_append_char(str, '(');
-    for (mid_isize i = 0; i < type->fptr->params.len; ++i) {
+
+    for (mid_isize i = 0; i < fptr->params.len; ++i) {
         if (i > 0)
             midstr_append(str, ", ");
-        type_to_str_impl(&type->fptr->params.arr[i], str);
+        type_to_str_impl(&fptr->params.arr[i], str, nullptr);
     }
+
+    if (fptr->has_ellipsis)
+        midstr_append(str, ", ...");
+
     midstr_append_char(str, ')');
 }
 
-static void array_to_str(const struct midpar_Type *type, struct mid_Dynstr *str)
+static void declarator_rhs_to_str(const struct midpar_Type *type,
+                                  struct mid_Dynstr *str)
 {
-    type_to_str_impl(&type->array->elem, str);
-
-    if (midsema_n_indir(type) > 0) {
-        midstr_append(str, " (");
-
-        for (mid_isize i = midsema_n_indir(type) - 1; i >= 0; --i) {
-            midstr_append_char(str, '*');
-            dquals_to_str(&type->dquals.arr[i], str, true, false);
-        }
-
-        if (type->lv_ref)
-            midstr_append_char(str, '&');
-        else if (type->rv_ref)
-            midstr_append(str, "&&");
-
+    if (type->spec == MIDPAR_TYPESPEC_FPTR) {
         midstr_append_char(str, ')');
-    } else if (type->lv_ref) {
-        midstr_append(str, " (&)");
-    } else if (type->rv_ref) {
-        midstr_append(str, " (&&)");
-    }
+        fptr_params_to_str(type->fptr, str);
 
-    if (type->array->len_expr)
-        midstr_append_printf(str, "[%" PRIu64 "]", type->array->len);
-    else
-        midstr_append_printf(str, "[]");
+        declarator_rhs_to_str(&type->fptr->ret, str);
+    } else if (type->spec == MIDPAR_TYPESPEC_ARRAY) {
+        if (array_uses_parens(type))
+            midstr_append_char(str, ')');
+
+        if (type->array->len_expr)
+            midstr_append_printf(str, "[%" PRIu64 "]", type->array->len);
+        else
+            midstr_append(str, "[]");
+
+        declarator_rhs_to_str(&type->array->elem, str);
+    }
 }
 
-static void regular_type_to_str(const struct midpar_Type *type,
-                                struct mid_Dynstr *str)
+static void type_declarator_to_str_impl(const struct midpar_Type *type,
+                                        struct mid_Dynstr *str,
+                                        const char *decl_name)
 {
-    dquals_to_str(&type->dquals.arr[type->dquals.len - 1], str, false, true);
-    midstr_append(str, midsema_typespec_to_str(type->spec));
-    if (midsema_typespec_is_named(type->spec))
-        midstr_append_printf(
-            str, " %s", type->named.parent->idents.arr[type->named.idx].name);
+    declarator_lhs_to_str(type, str);
 
-    for (mid_isize i = midsema_n_indir(type) - 1; i >= 0; --i) {
-        midstr_append_char(str, '*');
-        dquals_to_str(&type->dquals.arr[i], str, true, false);
-    }
+    if (decl_name)
+        midstr_append(str, decl_name);
+    else if (str->str[str->len - 1] == ' ')
+        // remove trailing whitespaces from the lhs
+        midstr_pop(str);
 
-    if (type->lv_ref)
-        midstr_append_char(str, '&');
-    else if (type->rv_ref)
-        midstr_append(str, "&&");
+    declarator_rhs_to_str(type, str);
 }
 
 static void type_to_str_impl(const struct midpar_Type *type,
-                             struct mid_Dynstr *str)
+                             struct mid_Dynstr *str, const char *decl_name)
 {
-    if (type->spec == MIDPAR_TYPESPEC_FPTR)
-        fptr_to_str(type, str);
-    else if (type->spec == MIDPAR_TYPESPEC_ARRAY)
-        array_to_str(type, str);
-    else if (type->spec == MIDPAR_TYPESPEC_INVALID)
-        midstr_append(str, "INVALID-TYPE");
-    else
-        regular_type_to_str(type, str);
+    type_base_to_str_impl(type, str, false);
+
+    midstr_append_char(str, ' ');
+    mid_isize old_len = str->len;
+
+    type_declarator_to_str_impl(type, str, decl_name);
+
+    // if the declarator was empty we pop the trailing space
+    if (str->len == old_len)
+        midstr_pop(str);
 }
 
-char *midsema_type_to_str(const struct midpar_Type *type)
+char *midsema_type_base_to_str(const struct midpar_Type *type)
 {
     struct mid_Dynstr str = midstr_init();
-    type_to_str_impl(type, &str);
+    type_base_to_str_impl(type, &str, false);
+    return str.str;
+}
+
+char *midsema_type_declarator_to_str(const struct midpar_Type *type,
+                                     const char *decl_name)
+{
+    struct mid_Dynstr str = midstr_init();
+    type_declarator_to_str_impl(type, &str, decl_name);
+    return str.str;
+}
+
+char *midsema_type_to_str(const struct midpar_Type *type, const char *decl_name)
+{
+    struct mid_Dynstr str = midstr_init();
+    type_to_str_impl(type, &str, decl_name);
     return str.str;
 }
 

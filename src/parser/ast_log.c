@@ -224,13 +224,11 @@ static void log_func_params(const struct midpar_ASTNode *node, FILE *out)
     for (mid_isize i = 0; i < end; ++i) {
         auto param = node->func_decl.params.arr[i]->insts.arr[0];
 
-        char *type = midsema_type_to_str(&param->type);
+        char *type = midsema_type_to_str(&param->type, param->name);
         fprintf(out, "%s", type);
         free(type);
         type = NULL;
 
-        if (param->name)
-            fprintf(out, " %s", param->name);
         if (i + 1 < end)
             fprintf(out, ", ");
     }
@@ -254,8 +252,9 @@ static void log_tor_entry(const struct midpar_ASTNode *node, FILE *out,
 static void log_generic_func_entry(const struct midpar_ASTNode *node, FILE *out,
                                    int indent)
 {
-    char *type = midsema_type_to_str(&node->func_decl.ret);
-    log_w_indent(out, indent, "%s %s", type, node->func_decl.name);
+    char *type =
+        midsema_type_to_str(&node->func_decl.ret, node->func_decl.name);
+    log_w_indent(out, indent, "%s", type);
     free(type);
     type = NULL;
 
@@ -391,8 +390,8 @@ static void log_namespace_node(const struct midpar_ASTNode *node, FILE *out,
 
 static void log_var_inst(const struct midpar_VarDeclInst *inst, FILE *out)
 {
-    char *type = midsema_type_to_str(&inst->type);
-    fprintf(out, "%s %s", type, inst->name);
+    char *type = midsema_type_to_str(&inst->type, inst->name);
+    fprintf(out, "%s", type);
     free(type);
     type = NULL;
 

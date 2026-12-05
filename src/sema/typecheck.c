@@ -378,7 +378,7 @@ method_call_this_quals(struct midpar_Expr *call)
 static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
                                             const struct midlex_Token *tok)
 {
-    char *str = midsema_type_to_str(type);
+    char *str = midsema_type_to_str(type, nullptr);
 
     struct mid_Diag ret = {
         .pos = tok->pos,
@@ -614,7 +614,7 @@ static void typecheck_deref_expr(struct midpar_Expr *expr,
     auto arg = &expr->info.args.arr[0];
 
     if (midsema_n_indir(&arg->ret) == 0) {
-        char *tname = midsema_type_to_str(&arg->ret);
+        char *tname = midsema_type_to_str(&arg->ret, nullptr);
         midgen_dynpush(
             diags,
             ((struct mid_Diag){
@@ -668,8 +668,8 @@ static void typecheck_arr_subscr_expr(struct midpar_Expr *expr,
     bool rhs_int = midsema_type_is_integral(&rhs->ret);
 
     if (!(lhs_valid && rhs_int) && !(rhs_valid && lhs_int)) {
-        char *lhs_tname = midsema_type_to_str(&lhs->ret);
-        char *rhs_tname = midsema_type_to_str(&rhs->ret);
+        char *lhs_tname = midsema_type_to_str(&lhs->ret, nullptr);
+        char *rhs_tname = midsema_type_to_str(&rhs->ret, nullptr);
         midgen_dynpush(
             diags,
             ((struct mid_Diag){
@@ -767,8 +767,8 @@ static struct mid_Diag bad_operands(const struct midpar_Expr *expr,
     auto lhs = &expr->info.args.arr[0];
     auto rhs = &expr->info.args.arr[1];
 
-    char *lhs_tname = midsema_type_to_str(&lhs->ret);
-    char *rhs_tname = unary ? NULL : midsema_type_to_str(&rhs->ret);
+    char *lhs_tname = midsema_type_to_str(&lhs->ret, nullptr);
+    char *rhs_tname = unary ? NULL : midsema_type_to_str(&rhs->ret, nullptr);
     struct mid_Diag ret;
     if (unary) {
         ret = (struct mid_Diag){
@@ -1078,7 +1078,8 @@ static void typecheck_scope_res_expr(struct midpar_Expr *expr,
 static struct mid_Diag
 memb_sel_lhs_not_class_err(const struct midpar_Expr *memb_sel)
 {
-    char *lhs_type = midsema_type_to_str(&memb_sel->info.args.arr[0].ret);
+    char *lhs_type =
+        midsema_type_to_str(&memb_sel->info.args.arr[0].ret, nullptr);
 
     struct mid_Diag ret = {
         .pos = memb_sel->tok->pos,
@@ -1095,7 +1096,8 @@ memb_sel_lhs_not_class_err(const struct midpar_Expr *memb_sel)
 static struct mid_Diag
 memb_sel_expects_ptr_err(const struct midpar_Expr *memb_sel)
 {
-    char *lhs_type = midsema_type_to_str(&memb_sel->info.args.arr[0].ret);
+    char *lhs_type =
+        midsema_type_to_str(&memb_sel->info.args.arr[0].ret, nullptr);
 
     struct mid_Diag ret = {
         .pos = memb_sel->tok->pos,
@@ -1112,7 +1114,8 @@ memb_sel_expects_ptr_err(const struct midpar_Expr *memb_sel)
 static struct mid_Diag
 memb_sel_expects_non_ptr_err(const struct midpar_Expr *memb_sel)
 {
-    char *lhs_type = midsema_type_to_str(&memb_sel->info.args.arr[0].ret);
+    char *lhs_type =
+        midsema_type_to_str(&memb_sel->info.args.arr[0].ret, nullptr);
 
     struct mid_Diag ret = {.pos = memb_sel->tok->pos,
                            .line = memb_sel->tok->line,
@@ -1382,7 +1385,7 @@ constexpr_var_not_literal_type_err(const char *name,
                                    const struct midpar_Type *type,
                                    const struct midlex_Token *tok)
 {
-    char *type_str = midsema_type_to_str(type);
+    char *type_str = midsema_type_to_str(type, nullptr);
 
     struct mid_Diag ret = {
         .pos = tok->pos,
@@ -1634,12 +1637,12 @@ invalid_return_stmt_type_err(const struct midpar_Type *func_type,
                              const struct midpar_Type *ret_type,
                              const struct midlex_Token *tok)
 {
-    char *func_type_str = midsema_type_to_str(func_type);
+    char *func_type_str = midsema_type_to_str(func_type, nullptr);
 
     struct mid_Diag ret;
 
     if (ret_type) {
-        char *ret_type_str = midsema_type_to_str(ret_type);
+        char *ret_type_str = midsema_type_to_str(ret_type, nullptr);
 
         ret = (struct mid_Diag){
             .pos = tok->pos,

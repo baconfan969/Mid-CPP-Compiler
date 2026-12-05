@@ -586,7 +586,7 @@ static struct mid_Diag
 array_of_incomplete_type_err(const struct midpar_Type *elem,
                              const struct midlex_Token *tok)
 {
-    char *elem_str = midsema_type_to_str(elem);
+    char *elem_str = midsema_type_to_str(elem, nullptr);
 
     struct mid_Diag ret = {
         .pos = tok->pos,
