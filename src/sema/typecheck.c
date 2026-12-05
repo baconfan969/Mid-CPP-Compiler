@@ -839,7 +839,9 @@ static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
     bool rhs_ptr = midsema_n_indir(&rhs->ret) > 0;
 
     bool bad_op_types;
-    if (is_ptr_arith_op(expr->type)) {
+    if (midsema_type_is_void(&lhs->ret) || midsema_type_is_void(&rhs->ret)) {
+        bad_op_types = true;
+    } else if (is_ptr_arith_op(expr->type)) {
         if (lhs_ptr && rhs_ptr)
             bad_op_types = true;
         else if (lhs_ptr)
