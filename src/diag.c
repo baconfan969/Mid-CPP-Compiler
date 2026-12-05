@@ -199,3 +199,25 @@ struct mid_Diag middiag_type_id_w_name_warn(const struct midlex_Token *tok,
         .type = MIDDIAG_TYPE_WARNING,
     };
 }
+
+struct mid_Diag middiag_ident_declared_here_note(const char *name,
+                                                 const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("'%s' declared here", name),
+        .type = MIDDIAG_TYPE_NOTE,
+    };
+}
+
+struct mid_Diag middiag_ident_defined_here_note(const char *name,
+                                                const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("'%s' defined here", name),
+        .type = MIDDIAG_TYPE_NOTE,
+    };
+}

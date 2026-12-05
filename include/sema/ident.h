@@ -87,7 +87,7 @@ midgen_dynarray_struct_named(midsema_IdentPtrVec, struct midsema_IdentPtr);
 struct midsema_IdentPtr midsema_create_identptr(struct midsema_Ident *ident);
 // creates an ident ptr pointing to the last identifier in parent
 struct midsema_IdentPtr midsema_identptr_to_last(struct midsema_Scope *parent);
-struct midsema_IdentPtr midsema_identptr_null(struct midsema_Scope *parent);
+struct midsema_IdentPtr midsema_identptr_null(void);
 bool midsema_is_identptr_null(const struct midsema_IdentPtr *self);
 struct midsema_Ident *
 midsema_deref_identptr(const struct midsema_IdentPtr *self);

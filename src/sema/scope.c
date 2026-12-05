@@ -103,8 +103,14 @@ struct midsema_Scope *midsema_closest_scope_of_type(struct midsema_Scope *self,
 static struct midsema_Ident *
 find_ident_in_arr(const char *name, struct midsema_Ident *idents, mid_isize n)
 {
+    if (!name)
+        return nullptr;
+
     for (mid_isize i = 0; i < n; ++i) {
         auto ident = &idents[i];
+        if (!ident->name)
+            continue;
+
         if (!strcmp(ident->name, name)) {
             return ident;
         }
@@ -116,12 +122,17 @@ find_ident_in_arr(const char *name, struct midsema_Ident *idents, mid_isize n)
 static struct midsema_Ident *
 search_child_tmplt_scopes(const char *name, const struct midsema_Scope *scope)
 {
+    if (!name)
+        return nullptr;
+
     for (mid_isize i = 0; i < scope->childs.len; ++i) {
         auto child = scope->childs.arr[i];
         if (child->type != MIDSEMA_SCOPETYPE_TEMPLATE)
             continue;
 
         struct midsema_Ident *ident = midsema_tmplt_ident(&child->node->tmplt);
+        if (!ident->name)
+            continue;
         if (!strcmp(ident->name, name))
             return ident;
     }
@@ -247,6 +258,9 @@ static bool are_func_decls_same(const struct midpar_FuncDecl *a,
 static bool are_idents_equiv(const struct midsema_Ident *a,
                              const struct midsema_Ident *b)
 {
+    if (!a->name || !b->name)
+        return false;
+
     if (strcmp(a->name, b->name))
         return false;
 
@@ -332,33 +346,6 @@ int32_t midsema_add_ident_def(struct midsema_Scope *scope, const char *name,
 
     ident->def = def;
     return 0;
-}
-
-const struct midsema_Scope *
-midsema_resolve_scope_const(const char *name, const struct midsema_Scope *scope)
-{
-    for (mid_isize i = 0; i < scope->idents.len; ++i) {
-        auto ident = &scope->idents.arr[i];
-        if (!midsema_is_nce_ident(ident->type))
-            continue;
-        if (strcmp(ident->name, name))
-            continue;
-
-        return midsema_ident_child_scope(ident);
-    }
-
-    if (!scope->parent)
-        return NULL;
-
-    // keep searching through the parent scopes
-    auto next = midsema_closest_rnce_scope_const(scope->parent);
-    return midsema_resolve_scope_const(name, next);
-}
-
-struct midsema_Scope *midsema_resolve_scope(const char *name,
-                                            struct midsema_Scope *scope)
-{
-    return (struct midsema_Scope *)midsema_resolve_scope_const(name, scope);
 }
 
 const char *midsema_scope_name(const struct midsema_Scope *scope)

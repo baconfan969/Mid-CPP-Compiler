@@ -288,21 +288,18 @@ midlex_TokenIter midpar_parse_quals(midlex_TokenIter start,
     return i;
 }
 
-static struct midpar_Type type_name_type(midlex_TokenIter start,
+static struct midpar_Type type_name_type(midlex_TokenIter ident_end,
                                          midlex_TokenIter *out_end,
-                                         struct midsema_Scope *scope,
+                                         const struct midsema_Ident *ident,
                                          struct midpar_Allocators *allocs,
                                          struct mid_DiagVec *diags)
 {
-    assert(start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
-
-    auto ident = midsema_find_ident_const(scope, start->ident);
     if (!midsema_ident_is_tmplt(ident->type)) {
         if (out_end)
-            *out_end = start + 1;
+            *out_end = ident_end;
 
         struct midpar_Type ret;
-        assert(midsema_get_name_type(scope, start->ident, &ret));
+        assert(midsema_get_ident_type(ident, &ret));
         return ret;
     }
 
@@ -311,10 +308,10 @@ static struct midpar_Type type_name_type(midlex_TokenIter start,
     //  Type<...>
     //  ^
     // toks[start]
-    auto l_angle = start + 1;
+    auto l_angle = ident_end;
     midlex_TokenIter r_angle;
-    struct midpar_TmpltArgVec args =
-        midpar_parse_tmplt_args(l_angle, &r_angle, scope, allocs, diags);
+    struct midpar_TmpltArgVec args = midpar_parse_tmplt_args(
+        l_angle, &r_angle, ident->parent, allocs, diags);
     if (out_end)
         *out_end = r_angle + 1;
 
@@ -391,10 +388,28 @@ struct midpar_Type midpar_parse_base(midlex_TokenIter start,
             midpar_set_squal_flag(&squals, i->type);
         } else if (missing_spec) {
             missing_spec = false;
-            auto res = midpar_parse_scope_res(i, &i, scope, diags);
-            if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
-                ret = type_name_type(i, &i, res, allocs, diags);
+            if (midpar_is_scope_res(i)) {
+                const struct midsema_Ident *ident =
+                    midpar_parse_scope_res(i, &i, scope, diags);
+                if (!ident)
+                    ret = midpar_create_unknown_type();
+                else
+                    ret = type_name_type(i, &i, ident, allocs, diags);
                 --i;
+            } else if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
+                const struct midsema_Ident *ident =
+                    midsema_find_ident_const(scope, i->ident);
+                if (!ident) {
+                    midgen_dynpush(
+                        diags,
+                        middiag_ident_undeclared_err(
+                            i->ident, i, MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+                    ret = midpar_create_unknown_type();
+                } else {
+                    ++i;
+                    ret = type_name_type(i, &i, ident, allocs, diags);
+                    --i;
+                }
             } else {
                 ret = midpar_toktype_to_type(i->type);
             }
@@ -833,10 +848,15 @@ static void parse_decl_part_loop(midlex_TokenIter start,
                                  scope, allocs, diags);
         }
     } else {
-        if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
+        if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER ||
+            i->type == MIDLEX_TOKENTYPE_SCOPE_RES) {
             if (out_declname)
                 *out_declname = i;
-            ++i;
+
+            if (midpar_is_scope_res(i))
+                i = midpar_skip_scope_res(i);
+            else
+                ++i;
         }
 
         if (i->type == MIDLEX_TOKENTYPE_L_SQBRACKET) {
@@ -1035,12 +1055,21 @@ bool midpar_valid_type_start(midlex_TokenIter tok,
     if (midlex_is_typemod(tok->type) || midlex_is_typequal(tok->type))
         return true;
 
-    struct mid_DiagVec tmp = {};
-    midlex_TokenIter res_end;
-    auto res = midpar_parse_scope_res_const(tok, &res_end, scope, &tmp);
-    midgen_dyndeinit(&tmp);
+    if (midpar_is_scope_res(tok)) {
+        struct mid_DiagVec tmp = {};
+        midlex_TokenIter ident_end;
+        const struct midsema_Ident *ident =
+            midpar_parse_scope_res(tok, &ident_end, scope, &tmp);
+        midgen_dyndeinit(&tmp);
 
-    return tok_is_type_spec(res, res_end);
+        if (!ident)
+            return false;
+        return midsema_ident_is_type_name(ident->type);
+    } else if (tok->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
+        return midsema_is_type_name(scope, tok->ident);
+    } else {
+        return midlex_is_typespec(tok->type);
+    }
 }
 
 enum midpar_TypeSpec midpar_uint_type_of_width(int32_t bytes)

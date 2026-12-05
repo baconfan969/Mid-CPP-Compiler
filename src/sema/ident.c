@@ -123,6 +123,9 @@ mid_isize midsema_ident_idx(const struct midsema_Ident *self)
 
 struct midsema_IdentPtr midsema_create_identptr(struct midsema_Ident *ident)
 {
+    if (!ident)
+        return midsema_identptr_null();
+
     return (struct midsema_IdentPtr){.parent = ident->parent,
                                      .idx = midsema_ident_idx(ident)};
 }
@@ -133,9 +136,9 @@ struct midsema_IdentPtr midsema_identptr_to_last(struct midsema_Scope *parent)
                                      .idx = parent->idents.len - 1};
 }
 
-struct midsema_IdentPtr midsema_IdentPtr_null(struct midsema_Scope *parent)
+struct midsema_IdentPtr midsema_identptr_null(void)
 {
-    return (struct midsema_IdentPtr){.parent = parent, .idx = -1};
+    return (struct midsema_IdentPtr){.parent = nullptr, .idx = -1};
 }
 
 bool midsema_is_identptr_null(const struct midsema_IdentPtr *self)

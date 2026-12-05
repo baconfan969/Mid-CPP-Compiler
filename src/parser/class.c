@@ -168,6 +168,30 @@ static enum midpar_ClassType parse_class_type(midlex_TokenIter start)
     }
 }
 
+static void add_class_to_scope(struct midsema_Scope *scope,
+                               struct midpar_Class *self)
+{
+    self->ident.parent = scope;
+
+    enum midsema_IdentType type =
+        midpar_node_is_templated(MIDPAR_GET_NODE(self))
+            ? MIDSEMA_IDENTTYPE_TMPLT_CLASS
+            : MIDSEMA_IDENTTYPE_CLASS;
+    const struct midsema_Ident *old = midsema_add_ident(
+        scope, &(struct midsema_Ident){.name = self->name,
+                                       .decl = MIDPAR_GET_NODE(self),
+                                       .type = type});
+
+    if (old) {
+        // if this is false then the class exists across multiple scopes which
+        // is bad
+        assert(old->parent == self->ident.parent);
+        self->ident.idx = midsema_ident_idx(old);
+    } else {
+        self->ident.idx = scope->idents.len - 1;
+    }
+}
+
 static midlex_TokenIter parse_class_entry(struct midpar_Class *self,
                                           midlex_TokenIter start,
                                           struct midsema_Scope *parent_scope,
@@ -175,20 +199,24 @@ static midlex_TokenIter parse_class_entry(struct midpar_Class *self,
 {
     self->type = parse_class_type(start);
 
-    midlex_TokenIter ident = start + 1;
-    self->ident.parent =
-        midpar_parse_scope_res(ident, &ident, parent_scope, diags);
-    if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
-        midgen_dynpush(diags,
-                       middiag_expected_token_err("identifier", start,
-                                                  MIDDIAG_ERR_MISSING_TOKEN));
-        --ident;
-        self->name = "INVALID-NAME";
+    midlex_TokenIter name_start = start + 1;
+    midlex_TokenIter end = name_start + 1;
+
+    if (midpar_is_scope_res(name_start)) {
+        self->ident = midsema_create_identptr(
+            midpar_parse_scope_res(name_start, &end, parent_scope, diags));
+
+        if (!midsema_is_identptr_null(&self->ident))
+            self->name = midsema_deref_identptr(&self->ident)->name;
+        else
+            add_class_to_scope(parent_scope, self);
     } else {
-        self->name = ident->ident;
+        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
+
+        self->name = name_start->ident;
+        add_class_to_scope(parent_scope, self);
     }
 
-    midlex_TokenIter end = ident + 1;
     if (end->type == MIDLEX_TOKENTYPE_COLON)
         end = parse_class_inheritance(self, end, diags);
 
@@ -269,24 +297,23 @@ static void add_class_def(struct midpar_Class *self, struct mid_DiagVec *diags)
         return;
 
     auto ident = midsema_deref_identptr(&self->ident);
-    if (ident->def)
+    if (ident->def) {
         midgen_dynpush(diags,
                        middiag_ident_redefined_err(self->name, self->def_start,
                                                    MIDDIAG_ERR_BAD_IDENTIFIER));
+        midgen_dynpush(diags, middiag_ident_defined_here_note(
+                                  self->name, ident->def->start));
+    }
 
     ident->def = MIDPAR_GET_NODE(self);
 }
 
 static struct midsema_Scope *setup_def_scope(struct midpar_Class *self,
-                                             struct midpar_Allocators *allocs,
-                                             struct mid_DiagVec *diags)
+                                             struct midpar_Allocators *allocs)
 {
     auto def = &midsema_deref_identptr(&self->ident)->class_info.def_scope;
-    if (*def) {
-        midgen_dynpush(diags, middiag_ident_redefined_err(
-                                  self->name, MIDPAR_GET_START(self),
-                                  MIDDIAG_ERR_BAD_IDENTIFIER));
-    }
+    if (*def)
+        return *def;
 
     *def = create_scope(midpar_class_parent(self), MIDPAR_GET_NODE(self),
                         allocs, MIDSEMA_SCOPETYPE_CLASS);
@@ -354,7 +381,7 @@ static midlex_TokenIter parse_class_body(struct midpar_Class *self,
     // among other stuff
 
     add_class_def(self, diags);
-    setup_def_scope(self, allocs, diags);
+    setup_def_scope(self, allocs);
 
     midlex_TokenIter rcurly = find_rcurly(lcurly, diags);
 
@@ -388,28 +415,6 @@ void midpar_parse_class_def(struct midpar_Class *self,
         midpar_parse_var_decl_def(self->var, false, scope, allocs, diags);
 }
 
-static void add_class_to_scope(struct midsema_Scope *scope,
-                               struct midpar_Class *self)
-{
-    enum midsema_IdentType type =
-        midpar_node_is_templated(MIDPAR_GET_NODE(self))
-            ? MIDSEMA_IDENTTYPE_TMPLT_CLASS
-            : MIDSEMA_IDENTTYPE_CLASS;
-    const struct midsema_Ident *old = midsema_add_ident(
-        scope, &(struct midsema_Ident){.name = self->name,
-                                       .decl = MIDPAR_GET_NODE(self),
-                                       .type = type});
-
-    if (old) {
-        // if this is false then the class exists across multiple scopes which
-        // is bad
-        assert(old->parent == self->ident.parent);
-        self->ident.idx = midsema_ident_idx(old);
-    } else {
-        self->ident.idx = scope->idents.len - 1;
-    }
-}
-
 static midlex_TokenIter parse_class_till_instances(
     struct midpar_Class *self, struct midsema_Scope *parent_scope,
     midlex_TokenIter start, bool skip_def, struct midpar_Allocators *allocs,
@@ -418,9 +423,6 @@ static midlex_TokenIter parse_class_till_instances(
     *self = (struct midpar_Class){};
     midlex_TokenIter lcurly =
         parse_class_entry(self, start, parent_scope, diags);
-
-    if (self->name)
-        add_class_to_scope(midpar_class_parent(self), self);
 
     if (lcurly->type == MIDLEX_TOKENTYPE_SEMICOLON) {
         return lcurly;

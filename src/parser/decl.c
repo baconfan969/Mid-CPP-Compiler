@@ -5,10 +5,10 @@
 #include "lexer/token_type.h"
 #include "parser/ast.h"
 #include "parser/end_types.h"
-#include "parser/find_twin.h"
 #include "parser/scope.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
+#include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/type.h"
 #include <assert.h>
@@ -74,25 +74,48 @@ static bool are_params_ambig(midlex_TokenIter lparen,
     return true;
 }
 
-// does nothing if there isn't one
-// Type operator+(const Type &a, const Type &b)
-//              ^
-//            start
-static midlex_TokenIter skip_operator_overload(midlex_TokenIter start)
+// out_is_func              - if the name is unambiguous, this is set to true if
+//                            the decl is a func and false if its a var.
+//                            otherwise its unitialized.
+bool is_name_ambig(midlex_TokenIter name_start, struct midsema_Scope *scope,
+                   struct midsema_Scope **out_res_scope, bool *out_is_func,
+                   struct mid_DiagVec *diags)
 {
-    if (start->type == MIDLEX_TOKENTYPE_L_SQBRACKET)
-        return midpar_find_twin_sqbracket(start, nullptr) + 1;
-    else if (start->type == MIDLEX_TOKENTYPE_L_PAREN) {
-        return midpar_find_twin_paren(start, nullptr) + 1;
-    } else if (midlex_is_op(start->type))
-        return start + 1;
-    else
-        return start;
-}
+    if (out_res_scope)
+        *out_res_scope = scope;
 
-static bool valid_name_idx(midlex_TokenIter tok)
-{
-    return tok && tok->type == MIDLEX_TOKENTYPE_IDENTIFIER;
+    if (name_start && midpar_is_scope_res(name_start)) {
+        const struct midsema_Ident *ident =
+            midpar_parse_scope_res(name_start, nullptr, scope, diags);
+        if (!ident) {
+            if (out_is_func)
+                *out_is_func = false;
+            return false;
+        }
+
+        if (out_res_scope)
+            *out_res_scope = ident->parent;
+
+        if (!strcmp(ident->name, "operator")) {
+            if (out_is_func)
+                *out_is_func = true;
+            return false;
+        }
+    } else if (name_start) {
+        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
+        if (!strcmp(name_start->ident, "operator")) {
+            if (out_is_func)
+                *out_is_func = true;
+            return false;
+        }
+    } else {
+        // a function must have a name
+        if (out_is_func)
+            *out_is_func = false;
+        return false;
+    }
+
+    return true;
 }
 
 static bool decl_is_func_impl(midlex_TokenIter start,
@@ -106,15 +129,13 @@ static bool decl_is_func_impl(midlex_TokenIter start,
     bool ret;
 
     midlex_TokenIter type_end;
-    midlex_TokenIter name;
-    auto type =
-        midpar_parse_type(start, &type_end, scope, &name, false, allocs, diags);
+    midlex_TokenIter name_start;
+    auto type = midpar_parse_type(start, &type_end, scope, &name_start, false,
+                                  allocs, diags);
 
-    auto res =
-        !name ? scope : midpar_parse_scope_res(name, &name, scope, diags);
-
-    if (valid_name_idx(name) && !strcmp(name->ident, "operator"))
-        type_end = skip_operator_overload(type_end);
+    struct midsema_Scope *res_scope;
+    if (!is_name_ambig(name_start, scope, &res_scope, &ret, diags))
+        goto end;
 
     if (type_end->type != MIDLEX_TOKENTYPE_L_PAREN) {
         ret = false;
@@ -124,14 +145,15 @@ static bool decl_is_func_impl(midlex_TokenIter start,
         if ((lparen + 1)->type == MIDLEX_TOKENTYPE_R_PAREN) {
             mvp = true;
             ret = true;
-        } else if (midpar_valid_type_start(lparen + 1, res)) {
-            mvp = are_params_ambig(lparen, res, allocs, diags);
+        } else if (midpar_valid_type_start(lparen + 1, res_scope)) {
+            mvp = are_params_ambig(lparen, res_scope, allocs, diags);
             ret = true;
         } else {
             ret = false;
         }
     }
 
+end:
     if (out_mvp)
         *out_mvp = mvp;
     midpar_type_deinit(&type);

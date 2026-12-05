@@ -174,11 +174,6 @@ static struct mid_Diag uninited_deduced_type_err(const char *name,
     };
 }
 
-static bool valid_name_tok(const struct midlex_Token *tok)
-{
-    return tok && tok->type == MIDLEX_TOKENTYPE_IDENTIFIER;
-}
-
 static midlex_TokenIter parse_inst_ctor(midlex_TokenIter lparen,
                                         struct midpar_VarDeclInst *inst,
                                         struct midsema_Scope *scope,
@@ -232,6 +227,94 @@ static struct mid_Diag void_var_err(const char *name, midlex_TokenIter tok,
     };
 }
 
+static bool ident_matches_type(const struct midsema_Ident *ident,
+                               const struct midpar_Type *type)
+{
+    if (type->squals.is_typedef) {
+        if (ident->type != MIDSEMA_IDENTTYPE_TYPEDEF)
+            return false;
+
+        // make sure the ident is actually a typedef and not a using alias
+        if (ident->decl->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
+            return false;
+    } else if (ident->type != MIDSEMA_IDENTTYPE_VAR) {
+        return false;
+    }
+
+    return midsema_types_are_same(&ident->decl->var_inst.type, type);
+}
+
+static struct mid_Diag
+var_redeclared_w_type_mismatch_err(const char *name,
+                                   const struct midpar_Type *new_type,
+                                   const struct midlex_Token *tok)
+{
+    char *new_str = midsema_type_to_str(new_type, nullptr);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("'%s' declared with type '%s' which does not "
+                                 "match the previous declaration",
+                                 name, new_str),
+        .err = MIDDIAG_ERR_BAD_TYPE,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(new_str);
+    return ret;
+}
+
+static bool var_is_initialized(const struct midpar_VarDeclInst *var)
+{
+    return var->has_ctor || var->init.expr;
+}
+
+static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
+                                     midlex_TokenIter name_start,
+                                     bool add_to_scope,
+                                     struct midsema_Scope *scope,
+                                     struct mid_DiagVec *diags)
+{
+    if (name_start && midpar_is_scope_res(name_start)) {
+        struct midsema_Ident *ident =
+            midpar_parse_scope_res(name_start, nullptr, scope, diags);
+        self->ident = midsema_create_identptr(ident);
+        if (ident)
+            self->name = ident->name;
+
+        if (ident && !ident_matches_type(ident, &self->type)) {
+            midgen_dynpush(
+                diags, var_redeclared_w_type_mismatch_err(
+                           ident->name, &self->type, MIDPAR_GET_START(self)));
+            midgen_dynpush(diags, middiag_ident_declared_here_note(
+                                      ident->name, ident->decl->start));
+        } else if (ident && var_is_initialized(&ident->def->var_inst)) {
+            midgen_dynpush(diags, middiag_ident_redefined_err(
+                                      self->name, MIDPAR_GET_START(self),
+                                      MIDDIAG_ERR_REDEFINED_IDENTIFIER));
+            midgen_dynpush(diags, middiag_ident_declared_here_note(
+                                      ident->name, ident->decl->start));
+        }
+    } else if (name_start) {
+        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
+
+        self->name = name_start->ident;
+        struct midsema_Ident *prev;
+        if (add_to_scope && (prev = add_ident(self, scope))) {
+            midgen_dynpush(diags, middiag_ident_redefined_err(
+                                      self->name, MIDPAR_GET_START(self),
+                                      MIDDIAG_ERR_REDEFINED_IDENTIFIER));
+            midgen_dynpush(diags, middiag_ident_declared_here_note(
+                                      self->name, prev->decl->start));
+        }
+    }
+
+    if (midsema_type_is_void(&self->type) && self->name)
+        midgen_dynpush(diags, void_var_err(self->name, MIDPAR_GET_START(self),
+                                           MIDDIAG_ERR_BAD_VAR_DECLARATION));
+}
+
 midlex_TokenIter midpar_parse_var_decl_inst(
     struct midpar_VarDeclInst *self, midlex_TokenIter start,
     const enum midlex_TokenType *end_types, mid_isize n_end_types,
@@ -246,28 +329,24 @@ midlex_TokenIter midpar_parse_var_decl_inst(
     self->type = midpar_parse_type_no_base(start, &type_end, base, parent_scope,
                                            &name, false, allocs, diags);
 
-    auto res = !name ? parent_scope
-                     : midpar_parse_scope_res(name, &name, parent_scope, diags);
-    self->name = valid_name_tok(name) ? name->ident : nullptr;
-    if (midsema_type_is_void(&self->type) && self->name)
-        midgen_dynpush(diags, void_var_err(self->name, start,
-                                           MIDDIAG_ERR_BAD_VAR_DECLARATION));
-
-    if (self->name && flags.add_to_scope && add_ident(self, res))
-        midgen_dynpush(diags,
-                       middiag_ident_redefined_err(self->name, start,
-                                                   MIDDIAG_ERR_BAD_IDENTIFIER));
+    parse_var_decl_inst_name(self, name, flags.add_to_scope, parent_scope,
+                             diags);
 
     midlex_TokenIter assign_idx = type_end;
     self->has_ctor = assign_idx->type == MIDLEX_TOKENTYPE_L_PAREN;
     bool has_init = assign_idx->type == MIDLEX_TOKENTYPE_ASSIGN;
 
+    struct midsema_Scope *scope =
+        midsema_is_identptr_null(&self->ident)
+            ? parent_scope
+            : midsema_deref_identptr(&self->ident)->parent;
+
     midlex_TokenIter ret = type_end;
     if (self->has_ctor) {
-        ret = parse_inst_ctor(assign_idx, self, res, allocs, diags);
+        ret = parse_inst_ctor(assign_idx, self, scope, allocs, diags);
     } else if (has_init) {
         ret = parse_inst_init(assign_idx + 1, end_types, n_end_types, self,
-                              flags.skip_init, res, allocs, diags);
+                              flags.skip_init, scope, allocs, diags);
     } else if (self->type.spec == MIDPAR_TYPESPEC_AUTO) {
         midgen_dynpush(diags,
                        uninited_deduced_type_err(self->name, "auto", start));

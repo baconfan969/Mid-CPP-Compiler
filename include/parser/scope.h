@@ -7,15 +7,15 @@
 extern "C" {
 #endif
 
-const struct midsema_Scope *
-midpar_parse_scope_res_const(midlex_TokenIter start, midlex_TokenIter *out_end,
-                             const struct midsema_Scope *scope,
-                             struct mid_DiagVec *diags);
-struct midsema_Scope *midpar_parse_scope_res(midlex_TokenIter start,
+// FIXME: doesnt work with operator overloads
+struct midsema_Ident *midpar_parse_scope_res(midlex_TokenIter start,
                                              midlex_TokenIter *out_end,
-                                             struct midsema_Scope *scope,
+                                             const struct midsema_Scope *scope,
                                              struct mid_DiagVec *diags);
+// returns the next idx after the scope resolution
 midlex_TokenIter midpar_skip_scope_res(midlex_TokenIter start);
+// does start point to the beginning of a scope resolution
+bool midpar_is_scope_res(midlex_TokenIter start);
 
 #ifdef __cplusplus
 }

@@ -113,6 +113,8 @@ static void find_funcs_in_scope(const char *name,
     for (mid_isize i = 0; i < scope->idents.len; ++i) {
         auto ident = &scope->idents.arr[i];
 
+        if (!ident->name)
+            continue;
         if (strcmp(ident->name, name))
             continue;
 

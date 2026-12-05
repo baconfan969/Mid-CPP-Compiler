@@ -653,34 +653,46 @@ static enum midpar_ExprType parse_operator_overload(midlex_TokenIter op,
     }
 }
 
-static midlex_TokenIter parse_func_type(struct midpar_FuncDecl *self,
-                                        midlex_TokenIter start,
-                                        struct midsema_Scope *parent_scope,
-                                        struct midsema_Scope **out_res,
-                                        struct midpar_Allocators *allocs,
-                                        struct mid_DiagVec *diags)
+// out_res_scope                - gets set to the scope the function is in
+// out_is_qualified             - set to true if the function has a qualified
+//                                name.
+static midlex_TokenIter
+parse_func_type(struct midpar_FuncDecl *self, midlex_TokenIter start,
+                struct midsema_Scope *parent_scope,
+                struct midsema_Scope **out_res_scope, bool *out_is_qualified,
+                struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
     midlex_TokenIter type_end;
-    midlex_TokenIter name;
-    self->ret = midpar_parse_type(start, &type_end, parent_scope, &name, false,
-                                  allocs, diags);
+    midlex_TokenIter name_start;
+    self->ret = midpar_parse_type(start, &type_end, parent_scope, &name_start,
+                                  false, allocs, diags);
 
-    struct midsema_Scope *res =
-        !name ? parent_scope
-              : midpar_parse_scope_res(name, &name, parent_scope, diags);
-    if (out_res)
-        *out_res = res;
+    if (out_res_scope)
+        *out_res_scope = parent_scope;
+    if (out_is_qualified)
+        *out_is_qualified = false;
 
-    self->name = !name || name->type != MIDLEX_TOKENTYPE_IDENTIFIER
-                     ? nullptr
-                     : name->ident;
+    if (name_start && midpar_is_scope_res(name_start)) {
+        const struct midsema_Ident *ident =
+            midpar_parse_scope_res(name_start, nullptr, parent_scope, diags);
 
-    if (!self->name) {
+        if (ident) {
+            self->name = ident->name;
+            if (out_res_scope)
+                *out_res_scope = ident->parent;
+            if (out_is_qualified)
+                *out_is_qualified = true;
+        }
+    } else if (name_start) {
+        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
+        self->name = name_start->ident;
+    } else {
         midgen_dynpush(diags,
                        middiag_expected_token_err("identifier", start,
                                                   MIDDIAG_ERR_MISSING_TOKEN));
-        self->name = "INVALID-FUNC-NAME";
-    } else if (!strcmp(self->name, "operator")) {
+    }
+
+    if (self->name && !strcmp(self->name, "operator")) {
         self->is_op_overload = true;
         self->op_overload = parse_operator_overload(type_end, &type_end, diags);
     }
@@ -688,53 +700,73 @@ static midlex_TokenIter parse_func_type(struct midpar_FuncDecl *self,
     return type_end;
 }
 
-static struct midpar_Class *find_tor_class(struct midsema_Scope *scope,
-                                           const char *name)
+static struct mid_Diag bad_tor_name_err(const char *name,
+                                        const char *class_name, bool is_dtor,
+                                        const struct midlex_Token *tok)
 {
-    if (scope->type == MIDSEMA_SCOPETYPE_CLASS) {
-        if (!strcmp(scope->node->class_.name, name))
-            return &scope->node->class_;
-    }
-
-    for (mid_isize i = 0; i < scope->idents.len; ++i) {
-        auto ident = &scope->idents.arr[i];
-
-        if (ident->type != MIDSEMA_IDENTTYPE_CLASS)
-            continue;
-
-        if (!strcmp(ident->name, name))
-            return &ident->decl->class_;
-    }
-
-    return NULL;
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("%s name '%s' does not match class name '%s'",
+                                 is_dtor ? "destructor" : "constructor", name,
+                                 class_name),
+        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
 }
 
-static midlex_TokenIter parse_tor_type(struct midpar_FuncDecl *self,
-                                       midlex_TokenIter start,
-                                       struct midpar_Class **out_class,
-                                       struct midsema_Scope *parent_scope,
-                                       struct mid_DiagVec *diags)
+// out_is_qualified                 - set to true if the name of the tor is
+//                                    qualified.
+static midlex_TokenIter
+parse_tor_type(struct midpar_FuncDecl *self, midlex_TokenIter start,
+               struct midpar_Class **out_class, bool *out_is_qualified,
+               struct midsema_Scope *parent_scope, struct mid_DiagVec *diags)
 {
+    if (out_is_qualified)
+        *out_is_qualified = false;
+
     if (start->type == MIDLEX_TOKENTYPE_CONSTEXPR) {
         ++start;
         self->quals.is_constexpr = true;
     }
 
-    midlex_TokenIter name_idx;
-    auto res = midpar_parse_scope_res(start, &name_idx, parent_scope, diags);
+    struct midpar_Class *class_;
+    midlex_TokenIter end = start + 1;
 
-    self->is_dtor = name_idx->type == MIDLEX_TOKENTYPE_BITWISE_NOT;
-    if (self->is_dtor)
-        ++name_idx;
+    if (midpar_is_scope_res(start)) {
+        const struct midsema_Ident *ident =
+            midpar_parse_scope_res(start, &end, parent_scope, diags);
+        if (out_is_qualified)
+            *out_is_qualified = true;
 
-    assert(name_idx->type == MIDLEX_TOKENTYPE_IDENTIFIER);
-    auto class_ = find_tor_class(res, name_idx->ident);
-    assert(class_);
+        // FIXME: log errors instead of crashing
+        assert(ident);
+        assert(ident->type == MIDSEMA_IDENTTYPE_FUNC);
+        assert(ident->parent->type == MIDSEMA_SCOPETYPE_CLASS);
+
+        self->is_dtor = ident->decl->func_decl.is_dtor;
+        class_ = &ident->parent->node->class_;
+    } else {
+        midlex_TokenIter name = start;
+        if (start->type == MIDLEX_TOKENTYPE_BITWISE_NOT) {
+            self->is_dtor = true;
+            ++name;
+        }
+
+        assert(midpar_func_parent(self)->type == MIDSEMA_SCOPETYPE_CLASS);
+        class_ = &midpar_func_parent(self)->node->class_;
+
+        if (strcmp(class_->name, name->ident)) {
+            midgen_dynpush(diags, bad_tor_name_err(name->ident, class_->name,
+                                                   self->is_dtor, start));
+        }
+    }
+
     if (out_class)
         *out_class = class_;
     self->ret = midsema_node_type(MIDPAR_GET_NODE(class_));
 
-    return name_idx + 1;
+    return end;
 }
 
 // some operator overloads are ambiguous until the parameters have been parsed
@@ -777,8 +809,10 @@ static void disambig_operator_overload(struct midpar_FuncDecl *self)
     }
 }
 
+// is_qualified             - is the function name a qualified identifier
 static void add_func_to_scope(struct midsema_Scope *scope,
-                              struct midpar_FuncDecl *self)
+                              struct midpar_FuncDecl *self, bool is_qualified,
+                              struct mid_DiagVec *diags)
 {
     bool is_tmplt = midpar_node_is_templated(MIDPAR_GET_NODE(self));
     enum midsema_IdentType type =
@@ -789,10 +823,15 @@ static void add_func_to_scope(struct midsema_Scope *scope,
                                        .decl = MIDPAR_GET_NODE(self),
                                        .type = type});
 
-    if (old)
+    if (old) {
         self->ident_idx = old - scope->idents.arr;
-    else
+    } else {
+        if (is_qualified)
+            midgen_dynpush(diags, middiag_ident_undeclared_err(
+                                      self->name, MIDPAR_GET_START(self),
+                                      MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
         self->ident_idx = scope->idents.len - 1;
+    }
 }
 
 // default_args can't be const cuz of sum discarding qualifiers in nested ptrs
@@ -878,8 +917,10 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
     *self = (struct midpar_FuncDecl){.ident_idx = -1};
 
     struct midsema_Scope *res;
-    midlex_TokenIter type_end =
-        parse_func_type(self, start, parent_scope, &res, allocs, diags);
+    bool is_qualified;
+    midlex_TokenIter type_end = parse_func_type(self, start, parent_scope, &res,
+                                                &is_qualified, allocs, diags);
+
     if (type_end->type != MIDLEX_TOKENTYPE_L_PAREN)
         MID_CRASH("function missing left paren");
 
@@ -891,12 +932,14 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
     self->params = midpar_parse_func_params(
         lparen, &rparen, MIDPAR_GET_NODE(self), self->param_scope, true,
         &self->variadic, allocs, diags);
+
     midlex_TokenIter body_start = parse_func_quals(
         rparen + 1, &self->quals, self->ret.squals.is_constexpr, diags);
+
     if (self->is_op_overload)
         disambig_operator_overload(self);
     if (self->name)
-        add_func_to_scope(res, self);
+        add_func_to_scope(res, self, is_qualified, diags);
     register_default_args(self, diags);
 
     if (!skip_def)
@@ -924,8 +967,9 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
     *self = (struct midpar_FuncDecl){.ident_idx = -1, .is_tor = true};
 
     struct midpar_Class *class_;
-    midlex_TokenIter lparen =
-        parse_tor_type(self, start, &class_, parent_scope, diags);
+    bool is_qualified;
+    midlex_TokenIter lparen = parse_tor_type(
+        self, start, &class_, &is_qualified, parent_scope, diags);
 
     self->name = self->is_dtor ? midpar_dtor_name : midpar_ctor_name;
 
@@ -939,7 +983,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
         &self->variadic, allocs, diags);
     midlex_TokenIter body_start = parse_func_quals(
         rparen + 1, &self->quals, self->quals.is_constexpr, diags);
-    add_func_to_scope(c_scope, self);
+    add_func_to_scope(c_scope, self, is_qualified, diags);
     register_default_args(self, diags);
 
     if (!skip_def)

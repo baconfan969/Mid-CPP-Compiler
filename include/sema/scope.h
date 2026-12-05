@@ -87,14 +87,6 @@ struct midsema_Ident *midsema_add_ident_copy(struct midsema_Scope *scope,
 int32_t midsema_add_ident_def(struct midsema_Scope *scope, const char *name,
                               struct midpar_ASTNode *def);
 
-// finds an RNCE scope in scope
-// returns NULL if the scope name couldn't be resolved
-const struct midsema_Scope *
-midsema_resolve_scope_const(const char *name,
-                            const struct midsema_Scope *scope);
-struct midsema_Scope *midsema_resolve_scope(const char *name,
-                                            struct midsema_Scope *scope);
-
 // returns NULL if it doesn't have one
 const char *midsema_scope_name(const struct midsema_Scope *scope);
 

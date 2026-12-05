@@ -27,6 +27,7 @@ enum middiag_ErrT {
     MIDDIAG_ERR_TYPE_ALREADY_REF,
     MIDDIAG_ERR_UNEXPECTED_TOKEN,
     MIDDIAG_ERR_TYPEDEF_MISSING_NAME,
+    MIDDIAG_ERR_REDEFINED_IDENTIFIER,
     MIDDIAG_ERR_UNDECLARED_IDENTIFIER,
     MIDDIAG_ERR_UNDECLARED_FUNCTION,
     MIDDIAG_ERR_BAD_IDENTIFIER,
@@ -116,6 +117,12 @@ struct mid_Diag middiag_type_id_w_name_err(const struct midlex_Token *tok,
                                            enum middiag_ErrT type);
 struct mid_Diag middiag_type_id_w_name_warn(const struct midlex_Token *tok,
                                             enum middiag_WarnT type);
+
+struct mid_Diag
+middiag_ident_declared_here_note(const char *name,
+                                 const struct midlex_Token *tok);
+struct mid_Diag middiag_ident_defined_here_note(const char *name,
+                                                const struct midlex_Token *tok);
 
 #ifdef __cplusplus
 }
