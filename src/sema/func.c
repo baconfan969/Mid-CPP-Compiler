@@ -164,3 +164,14 @@ bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self)
 {
     return !self->quals.is_default && !self->quals.is_delete;
 }
+
+bool midsema_func_is_definition(const struct midpar_FuncDecl *self)
+{
+    return midsema_get_func_definition(self) == self;
+}
+
+struct midpar_FuncDecl *
+midsema_get_func_definition(const struct midpar_FuncDecl *self)
+{
+    return &midpar_func_ident(self)->def->func_decl;
+}

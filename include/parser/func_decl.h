@@ -13,9 +13,6 @@
 extern "C" {
 #endif
 
-constexpr char midpar_ctor_name[] = "$__constructor";
-constexpr char midpar_dtor_name[] = "$__destructor";
-
 struct midpar_FuncQuals {
     bool is_const;
     bool is_volatile;
@@ -34,8 +31,15 @@ struct midpar_FuncQuals {
 // represents a member intializer in a ctor
 struct midpar_CtorMemberInit {
     const char *name;
+    struct midpar_VarDeclInst *field;
+
+    struct midpar_FuncDecl *ctor;
+
     struct midpar_Expr *args;
     mid_isize n_args;
+
+    bool uses_curlies; // is the initializer list enclosed in curly brackets
+                       // instead of parentheses
 };
 midgen_dynarray_struct_named(midpar_CtorMemberInitPVec,
                              struct midpar_CtorMemberInit *);

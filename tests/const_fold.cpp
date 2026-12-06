@@ -100,4 +100,15 @@ void func()
     static Union rt_union_var;
     constexpr int *get_rt_union_memb_ptr = &rt_union_var.x;
     constexpr int &get_rt_union_memb_ref = rt_union_var.x;
+
+    class ClassWCtor {
+    public:
+        int x;
+        int y;
+        char z;
+
+        constexpr ClassWCtor(int arg) : x{arg}, y(10.f), z() {}
+    };
+
+    ClassWCtor class_w_ctor = ClassWCtor(x % 3);
 }

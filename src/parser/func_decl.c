@@ -223,6 +223,20 @@ static void set_quals_flag(const struct midlex_Token *tok,
     }
 }
 
+static midlex_TokenIter skip_ctor_init_exprs(midlex_TokenIter lparen)
+{
+    bool uses_curlies = lparen->type == MIDLEX_TOKENTYPE_L_CURLY;
+
+    midlex_TokenIter rparen = uses_curlies
+                                  ? midpar_find_twin_curly(lparen, nullptr)
+                                  : midpar_find_twin_paren(lparen, nullptr);
+
+    if (!rparen)
+        return lparen + 1;
+    else
+        return rparen + 1;
+}
+
 // if init is NULL then the initializer is skipped
 static midlex_TokenIter
 parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
@@ -232,28 +246,28 @@ parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
 {
     struct midpar_ExprVec exprs = {};
 
+    enum midlex_TokenType end_type = init->uses_curlies
+                                         ? MIDLEX_TOKENTYPE_R_CURLY
+                                         : MIDLEX_TOKENTYPE_R_PAREN;
+
     midlex_TokenIter i;
-    for (i = lparen + 1; i->type != MIDLEX_TOKENTYPE_R_PAREN; ++i) {
-        if (init)
-            midgen_dynpush(
-                &exprs, midpar_parse_assign_expr(i, &i, scope, allocs, diags));
-        else
-            i = midpar_skip_expr(i, MIDPAR_ARG_ENDTYPES, diags);
+    for (i = lparen + 1; i->type != end_type; ++i) {
+        midgen_dynpush(&exprs,
+                       midpar_parse_assign_expr(i, &i, scope, allocs, diags));
 
         if (i->type == MIDLEX_TOKENTYPE_COMMA)
             continue;
-        else if (i->type != MIDLEX_TOKENTYPE_R_PAREN)
+        else if (i->type != end_type)
             midgen_dynpush(diags, middiag_expected_token_err(
-                                      ")", i - 1, MIDDIAG_ERR_MISSING_PAREN));
+                                      init->uses_curlies ? "'}'" : "')'", i - 1,
+                                      MIDDIAG_ERR_MISSING_PAREN));
         break;
     }
 
-    if (init) {
-        init->args = exprs.arr;
-        init->n_args = exprs.len;
-    }
+    init->args = exprs.arr;
+    init->n_args = exprs.len;
 
-    if (i->type == MIDLEX_TOKENTYPE_R_PAREN)
+    if (i->type == end_type)
         return i + 1;
     else
         return i;
@@ -261,17 +275,19 @@ parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
 
 // if self is NULL the initializer is skipped
 static midlex_TokenIter parse_ctor_init(struct midpar_FuncDecl *self,
-                                        struct midsema_Scope *scope,
                                         midlex_TokenIter start,
                                         struct midpar_Allocators *allocs,
                                         struct mid_DiagVec *diags)
 {
-    // a ctor initializer goes like: a({expr}, {expr}, ...)
+    // a ctor initializer goes like: a(<assign-expr>, <assign-expr>, ...)
 
     assert(start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
 
+    bool uses_curlies = false;
     midlex_TokenIter lparen = start + 1;
-    if (lparen->type != MIDLEX_TOKENTYPE_L_PAREN) {
+    if (lparen->type == MIDLEX_TOKENTYPE_L_CURLY) {
+        uses_curlies = true;
+    } else if (lparen->type != MIDLEX_TOKENTYPE_L_PAREN) {
         midgen_dynpush(diags, middiag_expected_token_err(
                                   "(", start, MIDDIAG_ERR_MISSING_PAREN));
         return lparen;
@@ -279,19 +295,23 @@ static midlex_TokenIter parse_ctor_init(struct midpar_FuncDecl *self,
 
     midlex_TokenIter end;
     if (self) {
+        struct midsema_Scope *scope =
+            midpar_func_ident(self)->func_info.def_scope;
+
         struct midpar_ASTNode *node;
-        midgen_bumpmalloc(&allocs->ast, &node);
+        midgen_bumpcalloc(&allocs->ast, &node);
         node->parent = MIDPAR_GET_NODE(self);
         node->start = start;
         node->type = MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT;
 
         struct midpar_CtorMemberInit *init = &node->memb_init;
         init->name = start->ident;
+        init->uses_curlies = uses_curlies;
         end = parse_ctor_init_exprs(init, scope, lparen, allocs, diags);
 
         midgen_dynpush(&self->memb_inits, init);
     } else {
-        end = parse_ctor_init_exprs(nullptr, scope, lparen, allocs, diags);
+        end = skip_ctor_init_exprs(lparen);
     }
 
     return end;
@@ -299,7 +319,6 @@ static midlex_TokenIter parse_ctor_init(struct midpar_FuncDecl *self,
 
 // if self is NULL the initializer list is simply skipped
 static midlex_TokenIter parse_ctor_init_list(struct midpar_FuncDecl *self,
-                                             struct midsema_Scope *scope,
                                              midlex_TokenIter start,
                                              struct midpar_Allocators *allocs,
                                              struct mid_DiagVec *diags)
@@ -312,12 +331,13 @@ static midlex_TokenIter parse_ctor_init_list(struct midpar_FuncDecl *self,
 
     midlex_TokenIter i;
     for (i = start + 1;; ++i) {
-        i = parse_ctor_init(self, scope, i, allocs, diags);
+        i = parse_ctor_init(self, i, allocs, diags);
 
         if (i->type == MIDLEX_TOKENTYPE_COMMA)
             continue;
         else if (i->type != MIDLEX_TOKENTYPE_L_CURLY &&
-                 i->type != MIDLEX_TOKENTYPE_SEMICOLON)
+                 i->type != MIDLEX_TOKENTYPE_SEMICOLON &&
+                 i->type != MIDLEX_TOKENTYPE_ASSIGN && diags)
             midgen_dynpush(diags, middiag_expected_token_err(
                                       "{", i - 1, MIDDIAG_ERR_MISSING_PAREN));
         break;
@@ -369,10 +389,10 @@ static struct midsema_Scope *create_scope(struct midsema_Scope *scope,
 static void add_func_def(struct midpar_FuncDecl *func,
                          struct mid_DiagVec *diags)
 {
-    if (!func->name)
+    struct midsema_Ident *ident = midpar_func_ident(func);
+    if (!ident)
         return;
 
-    auto ident = midpar_func_ident(func);
     if (ident->def)
         midgen_dynpush(diags,
                        middiag_ident_redefined_err(func->name, func->def_start,
@@ -432,10 +452,10 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
                                         struct mid_DiagVec *diags)
 {
     add_func_def(self, diags);
+    struct midsema_Scope *def = setup_def_scope(self, allocs, diags);
 
     if (start->type == MIDLEX_TOKENTYPE_COLON)
-        start = parse_ctor_init_list(self, self->param_scope->parent, start,
-                                     allocs, diags);
+        start = parse_ctor_init_list(self, start, allocs, diags);
 
     if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
         return parse_default_or_delete(self, start, diags);
@@ -448,8 +468,6 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
                                   "'}'", lcurly, MIDDIAG_ERR_MISSING_CURLY));
         return lcurly + 1;
     }
-
-    auto def = setup_def_scope(self, allocs, diags);
 
     for (auto i = lcurly + 1; i < rcurly;) {
         auto child = midpar_parse_node(
@@ -889,10 +907,10 @@ static void register_default_args(struct midpar_FuncDecl *decl,
                            MIDDIAG_ERR_BAD_DEFAULT_ARGUMENT));
 }
 
-static midlex_TokenIter skip_til_body_end(midlex_TokenIter tok)
+static midlex_TokenIter skip_till_body_end(midlex_TokenIter tok)
 {
     if (tok->type == MIDLEX_TOKENTYPE_COLON)
-        tok = parse_ctor_init_list(nullptr, nullptr, tok, nullptr, nullptr);
+        tok = parse_ctor_init_list(nullptr, tok, nullptr, nullptr);
 
     if (tok->type == MIDLEX_TOKENTYPE_ASSIGN)
         return tok + 2;
@@ -952,7 +970,7 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
     self->has_def = true;
 
     if (skip_def) {
-        return skip_til_body_end(body_start);
+        return skip_till_body_end(body_start);
     } else {
         midlex_TokenIter body_end =
             midpar_parse_func_body(self, body_start, allocs, diags);
@@ -997,7 +1015,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
     self->has_def = true;
 
     if (skip_def) {
-        return skip_til_body_end(body_start);
+        return skip_till_body_end(body_start);
     } else {
         midlex_TokenIter body_end =
             midpar_parse_func_body(self, body_start, allocs, diags);

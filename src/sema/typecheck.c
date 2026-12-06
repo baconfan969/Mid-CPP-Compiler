@@ -1503,7 +1503,7 @@ ctor_field_isnt_nonstatic_dmemb_err(const char *name,
     };
 }
 
-static void typecheck_ctor_memb_init(const struct midpar_CtorMemberInit *init,
+static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
                                      const struct midpar_Class *class,
                                      struct mid_DiagVec *diags)
 {
@@ -1513,13 +1513,12 @@ static void typecheck_ctor_memb_init(const struct midpar_CtorMemberInit *init,
         return;
     }
 
-    const struct midpar_VarDeclInst *field =
-        &midsema_class_find_field(class, init->name)->var_inst;
+    init->field = &midsema_class_find_field(class, init->name)->var_inst;
 
-    struct midpar_FuncDecl *ctor;
-    if (!typecheck_ctor_call(&field->type, init->args, init->n_args, &ctor))
-        midgen_dynpush(
-            diags, no_matching_ctor_err(&field->type, MIDPAR_GET_START(init)));
+    if (!typecheck_ctor_call(&init->field->type, init->args, init->n_args,
+                             &init->ctor))
+        midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
+                                                   MIDPAR_GET_START(init)));
 }
 
 static void typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,

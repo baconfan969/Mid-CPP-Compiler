@@ -35,6 +35,11 @@ struct midpar_Type
 midsema_func_implicit_this_type(const struct midpar_FuncDecl *self);
 bool midsema_func_is_main(const struct midpar_FuncDecl *self);
 bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self);
+// does self hold the definition of the function
+bool midsema_func_is_definition(const struct midpar_FuncDecl *self);
+// returns NULL if there isnt one
+struct midpar_FuncDecl *
+midsema_get_func_definition(const struct midpar_FuncDecl *self);
 
 #ifdef __cplusplus
 }
