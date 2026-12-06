@@ -49,8 +49,8 @@ void midpar_var_decl_inst_deinit(struct midpar_VarDeclInst *self)
         free(self->constexpr_val);
     }
 
-    if (self->has_ctor)
-        midgen_dyndeinit(&self->ctor.args, midpar_expr_deinit);
+    if (self->uses_init_list)
+        midgen_dyndeinit(&self->init_list.args, midpar_expr_deinit);
     midpar_type_deinit(&self->type);
 }
 
@@ -63,12 +63,12 @@ void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
 
     dest->type = midpar_copy_type(&src->type);
 
-    if (src->has_ctor) {
-        dest->ctor.args = (struct midpar_ExprVec){};
-        midgen_dynreserve(&dest->ctor.args, src->ctor.args.len);
-        for (mid_isize i = 0; i < src->ctor.args.len; ++i) {
-            midgen_dynpush(&dest->ctor.args,
-                           midpar_copy_expr(&src->ctor.args.arr[i]));
+    if (src->uses_init_list) {
+        dest->init_list.args = (struct midpar_ExprVec){};
+        midgen_dynreserve(&dest->init_list.args, src->init_list.args.len);
+        for (mid_isize i = 0; i < src->init_list.args.len; ++i) {
+            midgen_dynpush(&dest->init_list.args,
+                           midpar_copy_expr(&src->init_list.args.arr[i]));
         }
     } else {
         if (src->init.expr) {
@@ -174,25 +174,34 @@ static struct mid_Diag uninited_deduced_type_err(const char *name,
     };
 }
 
-static midlex_TokenIter parse_inst_ctor(midlex_TokenIter lparen,
-                                        struct midpar_VarDeclInst *inst,
-                                        struct midsema_Scope *scope,
-                                        struct midpar_Allocators *allocs,
-                                        struct mid_DiagVec *diags)
+static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
+                                             struct midpar_VarDeclInst *inst,
+                                             struct midsema_Scope *scope,
+                                             struct midpar_Allocators *allocs,
+                                             struct mid_DiagVec *diags)
 {
-    midlex_TokenIter rparen = midpar_find_twin_paren(lparen, nullptr);
+    midlex_TokenIter rparen = inst->init_list.braced
+                                  ? midpar_find_twin_curly(lparen, nullptr)
+                                  : midpar_find_twin_paren(lparen, nullptr);
     if (!rparen) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "')'", lparen, MIDDIAG_ERR_MISSING_PAREN));
+        midgen_dynpush(diags,
+                       middiag_expected_token_err(
+                           inst->init_list.braced ? "'}'" : "')'", lparen,
+                           inst->init_list.braced ? MIDDIAG_ERR_MISSING_CURLY
+                                                  : MIDDIAG_ERR_MISSING_PAREN));
         rparen = lparen;
     }
 
-    for (midlex_TokenIter i = lparen + 1; i < rparen; ++i) {
-        auto arg = midpar_parse_assign_expr(i, &i, scope, allocs, diags);
-        midgen_dynpush(&inst->ctor.args, arg);
+    enum midlex_TokenType end_type = inst->init_list.braced
+                                         ? MIDLEX_TOKENTYPE_R_CURLY
+                                         : MIDLEX_TOKENTYPE_R_PAREN;
 
-        if (i->type != MIDLEX_TOKENTYPE_R_PAREN &&
-            i->type != MIDLEX_TOKENTYPE_COMMA) {
+    for (midlex_TokenIter i = lparen + 1; i < rparen; ++i) {
+        struct midpar_Expr arg =
+            midpar_parse_assign_expr(i, &i, scope, allocs, diags);
+        midgen_dynpush(&inst->init_list.args, arg);
+
+        if (i->type != end_type && i->type != MIDLEX_TOKENTYPE_COMMA) {
             midgen_dynpush(
                 diags, middiag_expected_token_err("','", lparen,
                                                   MIDDIAG_ERR_MISSING_PAREN));
@@ -267,7 +276,7 @@ var_redeclared_w_type_mismatch_err(const char *name,
 
 static bool var_is_initialized(const struct midpar_VarDeclInst *var)
 {
-    return var->has_ctor || var->init.expr;
+    return var->uses_init_list || var->init.expr;
 }
 
 static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
@@ -333,7 +342,10 @@ midlex_TokenIter midpar_parse_var_decl_inst(
                              diags);
 
     midlex_TokenIter assign_idx = type_end;
-    self->has_ctor = assign_idx->type == MIDLEX_TOKENTYPE_L_PAREN;
+    self->uses_init_list = assign_idx->type == MIDLEX_TOKENTYPE_L_PAREN ||
+                           assign_idx->type == MIDLEX_TOKENTYPE_L_CURLY;
+    if (self->uses_init_list)
+        self->init_list.braced = assign_idx->type == MIDLEX_TOKENTYPE_L_CURLY;
     bool has_init = assign_idx->type == MIDLEX_TOKENTYPE_ASSIGN;
 
     struct midsema_Scope *scope =
@@ -342,8 +354,8 @@ midlex_TokenIter midpar_parse_var_decl_inst(
             : midsema_deref_identptr(&self->ident)->parent;
 
     midlex_TokenIter ret = type_end;
-    if (self->has_ctor) {
-        ret = parse_inst_ctor(assign_idx, self, scope, allocs, diags);
+    if (self->uses_init_list) {
+        ret = parse_inst_init_list(assign_idx, self, scope, allocs, diags);
     } else if (has_init) {
         ret = parse_inst_init(assign_idx + 1, end_types, n_end_types, self,
                               flags.skip_init, scope, allocs, diags);

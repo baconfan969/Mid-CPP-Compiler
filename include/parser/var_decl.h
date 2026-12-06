@@ -18,10 +18,12 @@ struct midpar_VarDecl;
 
 struct midpar_VarDeclInst {
     struct midpar_Type type;
+    struct midsema_IdentPtr ident;
     const char *name;
     struct midlit_Value *constexpr_val; // used by constexpr and static
                                         // variables. NULL otherwise.
-    struct midsema_IdentPtr ident;
+
+    struct midpar_FuncDecl *ctor;
 
     // a var decl can have: an initializer, a ctor, or neither
     union {
@@ -33,10 +35,11 @@ struct midpar_VarDeclInst {
 
         struct {
             struct midpar_ExprVec args;
-            struct midpar_FuncDecl *ctor;
-        } ctor;
+            bool braced; // does the initializer list use curly braces
+                         // instead of parentheses
+        } init_list;
     };
-    bool has_ctor;
+    bool uses_init_list;
 
     bool typechecked;
 };

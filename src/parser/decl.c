@@ -40,7 +40,7 @@ static bool is_ambig_param(midlex_TokenIter start, midlex_TokenIter *out_end,
 
     auto inst = decl.var_decl.insts.arr[0];
 
-    bool has_init = !inst->has_ctor && inst->init.start;
+    bool has_init = !inst->uses_init_list && inst->init.start;
 
     bool has_dquals =
         memcmp(&inst->type.dquals.arr[0], &(struct midpar_TypeDataQual){},

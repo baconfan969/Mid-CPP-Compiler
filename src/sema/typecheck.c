@@ -1340,11 +1340,11 @@ void midsema_typecheck_expr(struct midpar_Expr *expr,
     typecheck_expr(expr, scope, diags, true);
 }
 
-static void typecheck_vdecl_ctor_call(struct midpar_VarDeclInst *inst,
+static void typecheck_vdecl_init_list(struct midpar_VarDeclInst *inst,
                                       struct mid_DiagVec *diags)
 {
-    bool failed = !typecheck_ctor_call(&inst->type, inst->ctor.args.arr,
-                                       inst->ctor.args.len, &inst->ctor.ctor);
+    bool failed = !typecheck_ctor_call(&inst->type, inst->init_list.args.arr,
+                                       inst->init_list.args.len, &inst->ctor);
 
     if (failed)
         midgen_dynpush(
@@ -1412,7 +1412,7 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
             diags, constexpr_var_not_literal_type_err(inst->name, &inst->type,
                                                       MIDPAR_GET_START(inst)));
 
-    if (!inst->has_ctor) {
+    if (!inst->uses_init_list) {
         if (inst->init.expr) {
             inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
 
@@ -1460,8 +1460,8 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
 {
     inst->typechecked = true;
 
-    if (inst->has_ctor)
-        typecheck_vdecl_ctor_call(inst, diags);
+    if (inst->uses_init_list)
+        typecheck_vdecl_init_list(inst, diags);
     else if (inst->init.expr)
         midsema_typecheck_expr(inst->init.expr, scope, diags);
 

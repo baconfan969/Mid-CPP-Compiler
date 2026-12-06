@@ -11,6 +11,16 @@
 extern "C" {
 #endif
 
+enum midsema_InitKind {
+    MIDSEMA_INIT_DEFAULT_INIT,
+    MIDSEMA_INIT_ZERO_INIT,
+    MIDSEMA_INIT_VALUE_INIT,
+    MIDSEMA_INIT_COPY_INIT,
+    MIDSEMA_INIT_DIRECT_INIT,
+    MIDSEMA_INIT_LIST_INIT,
+    MIDSEMA_INIT_AGGREGATE_INIT,
+};
+
 // returns whether or not the node creates a new named type
 bool midsema_node_creates_new_type(const struct midpar_ASTNode *node);
 // returns the type associated with the node.

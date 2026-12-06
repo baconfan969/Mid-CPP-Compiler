@@ -743,7 +743,7 @@ static bool get_default_memb_init_value(const struct midpar_Class *self,
     const struct midpar_VarDeclInst *inst = &field->var_inst;
 
     // TODO: add support for calling constructors for a field's default value
-    if (inst->has_ctor) {
+    if (inst->uses_init_list) {
         MID_CRASH("calling constructors for a field's default value isn't "
                   "supported yet");
     } else if (inst->init.expr) {

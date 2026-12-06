@@ -7,7 +7,7 @@
 
 bool midsema_var_inst_is_inited(const struct midpar_VarDeclInst *self)
 {
-    if (self->has_ctor || self->init.expr)
+    if (self->uses_init_list || self->init.expr)
         return true;
 
     return midsema_type_is_default_constructible(&self->type);
@@ -15,8 +15,11 @@ bool midsema_var_inst_is_inited(const struct midpar_VarDeclInst *self)
 
 bool midsema_var_inst_is_constexpr_inited(const struct midpar_VarDeclInst *self)
 {
-    if (self->has_ctor)
-        return self->ctor.ctor->quals.is_constexpr;
+    if (self->uses_init_list) {
+        if (!self->ctor)
+            return false;
+        return self->ctor->quals.is_constexpr;
+    }
 
     if (self->init.expr)
         return self->init.expr->constant;
@@ -55,9 +58,9 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
         return false;
 
     // TODO: add checking whether the constructor is constexpr
-    if (self->has_ctor)
+    if (self->uses_init_list)
         MID_CRASH(
-            "evaluating whether a constructor is constexpr not supported");
+            "evaluating whether a constructor is constexpr not supported yet");
     else if (self->init.expr)
         return self->init.expr->constant;
     else

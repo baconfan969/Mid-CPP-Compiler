@@ -875,21 +875,21 @@ static void call_ctor(const struct midpar_VarDeclInst *inst,
                       struct midllvm_Scope *scope, LLVMContextRef context,
                       LLVMModuleRef mod, LLVMBuilderRef builder)
 {
-    mid_isize n_args = inst->ctor.args.len + 1;
+    mid_isize n_args = inst->init_list.args.len + 1;
     LLVMValueRef *args = mid_malloc(n_args * sizeof(*args));
 
     args[0] = ident->val;
 
-    for (mid_isize i = 0; i < inst->ctor.args.len; ++i) {
+    for (mid_isize i = 0; i < inst->init_list.args.len; ++i) {
         auto arg = &args[i + 1];
-        auto arg_expr = &inst->ctor.args.arr[i];
-        auto param = inst->ctor.ctor->params.arr[i]->insts.arr[0];
+        auto arg_expr = &inst->init_list.args.arr[i];
+        auto param = inst->ctor->params.arr[i]->insts.arr[0];
 
         *arg = codegen_expr(arg_expr, scope, context, mod, builder);
         *arg = cast_value(*arg, &arg_expr->ret, &param->type, context, builder);
     }
 
-    char *name = midllvm_mangle_func(inst->ctor.ctor);
+    char *name = midllvm_mangle_func(inst->ctor);
     auto root = midllvm_find_root_scope_const(scope);
     auto func = midllvm_find_ident_const(root, name, NULL);
 
@@ -918,7 +918,7 @@ static void codegen_var_inst_node(const struct midpar_VarDeclInst *inst,
 
     midgen_dynpush(&scope->idents, ident);
 
-    if (inst->has_ctor) {
+    if (inst->uses_init_list) {
         call_ctor(inst, &ident, scope, context, mod, builder);
     } else if (inst->init.expr && !inst->type.lv_ref) {
         auto init = codegen_expr(inst->init.expr, scope, context, mod, builder);

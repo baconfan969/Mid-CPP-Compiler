@@ -332,14 +332,24 @@ static void log_var_inst(const struct midpar_VarDeclInst *inst, FILE *out)
     free(type);
     type = NULL;
 
-    if (inst->has_ctor) {
-        if (inst->ctor.ctor)
-            fprintf(out, "#%" PRIi32 ":%" PRIi32,
-                    MIDPAR_GET_START(inst->ctor.ctor)->pos.line,
-                    MIDPAR_GET_START(inst->ctor.ctor)->pos.column);
-        fprintf(out, "(");
-        log_initializer_list(inst->ctor.args.arr, inst->ctor.args.len, out);
-        fprintf(out, ")");
+    if (inst->ctor)
+        fprintf(out, "#%" PRIi32 ":%" PRIi32,
+                MIDPAR_GET_START(inst->ctor)->pos.line,
+                MIDPAR_GET_START(inst->ctor)->pos.column);
+
+    if (inst->uses_init_list) {
+        if (inst->init_list.braced)
+            fprintf(out, "{");
+        else
+            fprintf(out, "(");
+
+        log_initializer_list(inst->init_list.args.arr, inst->init_list.args.len,
+                             out);
+
+        if (inst->init_list.braced)
+            fprintf(out, "}");
+        else
+            fprintf(out, ")");
     } else if (inst->init.expr) {
         fprintf(out, " = ");
         log_expr(inst->init.expr, out);
