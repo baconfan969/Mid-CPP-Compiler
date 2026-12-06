@@ -405,12 +405,13 @@ typecheck_class_type_ctor_call(const struct midpar_Type *type,
 // returns whether or not the ctor is correct
 static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
                                              const struct midpar_Expr *args,
-                                             mid_isize n_args)
+                                             mid_isize n_args,
+                                             const struct midsema_Scope *scope)
 {
     if (n_args > 1)
         return false;
     else if (n_args == 0)
-        return midsema_type_is_default_constructible(type);
+        return midsema_type_is_default_constructible(type, scope);
 
     return midsema_can_convert(&args[0].ret, args[0].valtype, type);
 }
@@ -420,14 +421,15 @@ static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
 //                  that doesn't necessarily mean the function failed.
 bool typecheck_ctor_call(const struct midpar_Type *type,
                          const struct midpar_Expr *args, mid_isize n_args,
-                         struct midpar_FuncDecl **out_ctor)
+                         struct midpar_FuncDecl **out_ctor,
+                         const struct midsema_Scope *scope)
 {
     if (midsema_type_is_class(type)) {
         *out_ctor = typecheck_class_type_ctor_call(type, args, n_args);
         return *out_ctor != nullptr;
     } else {
         *out_ctor = nullptr;
-        return typecheck_generic_type_ctor_call(type, args, n_args);
+        return typecheck_generic_type_ctor_call(type, args, n_args, scope);
     }
 }
 
@@ -522,6 +524,7 @@ static void set_func_call_node(struct midpar_Expr *expr,
 }
 
 static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
+                                           const struct midsema_Scope *scope,
                                            struct mid_DiagVec *diags)
 {
     const struct midpar_Type *type = &expr->ret;
@@ -531,7 +534,7 @@ static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
     mid_isize n_args = expr->info.args.len;
 
     struct midpar_FuncDecl *ctor;
-    if (!typecheck_ctor_call(type, args, n_args, &ctor)) {
+    if (!typecheck_ctor_call(type, args, n_args, &ctor, scope)) {
         midgen_dynpush(diags, no_matching_ctor_err(type, expr->tok));
         return;
     }
@@ -1218,7 +1221,7 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         typecheck_call_expr(expr, scope, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
-        typecheck_functional_cast_expr(expr, diags);
+        typecheck_functional_cast_expr(expr, scope, diags);
     else if (midsema_is_assignment(expr->type))
         typecheck_assignment_expr(expr, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_PREFIX_INC ||
@@ -1248,11 +1251,14 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
         typecheck_memb_sel(expr, scope, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_SIZEOF)
         typecheck_sizeof_expr(expr);
+    else if (expr->type == MIDPAR_EXPRTYPE_INIT_LIST)
+        return;
     else if (expr->type == MIDPAR_EXPRTYPE_INVALID)
         return;
     else {
         printf("expr type = %s\n", midpar_exprtype_name(expr->type));
-        printf("op at %d:%d\n", expr->tok->pos.line, expr->tok->pos.column);
+        printf("op at %" PRId32 ":%" PRId32 "\n", expr->tok->pos.line,
+               expr->tok->pos.column);
         printf("op type = %d\n", expr->type);
         MID_CRASH("typechecking op not implemented");
     }
@@ -1360,6 +1366,7 @@ var_not_constructible_err(const struct midpar_VarDeclInst *inst,
 
 // returns true if the var uses default initialization
 static bool check_default_init(struct midpar_VarDeclInst *inst,
+                               const struct midsema_Scope *scope,
                                struct mid_DiagVec *diags)
 {
     if (inst->uses_init_list)
@@ -1370,11 +1377,12 @@ static bool check_default_init(struct midpar_VarDeclInst *inst,
     bool is_ctorible;
     if (midsema_var_is_constexpr(inst))
         is_ctorible =
-            midsema_type_is_constexpr_default_constructible(&inst->type);
+            midsema_type_is_constexpr_default_constructible(&inst->type, scope);
     else if (midsema_var_is_const(inst))
-        is_ctorible = midsema_type_is_const_default_constructible(&inst->type);
+        is_ctorible =
+            midsema_type_is_const_default_constructible(&inst->type, scope);
     else
-        is_ctorible = midsema_type_is_default_constructible(&inst->type);
+        is_ctorible = midsema_type_is_default_constructible(&inst->type, scope);
 
     if (!is_ctorible)
         midgen_dynpush(diags, var_not_constructible_err(inst, "default"));
@@ -1387,12 +1395,13 @@ static bool check_default_init(struct midpar_VarDeclInst *inst,
 
 // returns true if the var uses value initialization
 static bool check_value_init(struct midpar_VarDeclInst *inst,
+                             const struct midsema_Scope *scope,
                              struct mid_DiagVec *diags)
 {
     if (!inst->uses_init_list)
         return false;
 
-    if (!midsema_type_is_value_constructible(&inst->type))
+    if (!midsema_type_is_value_constructible(&inst->type, scope))
         midgen_dynpush(diags, var_not_constructible_err(inst, "value"));
     else
         inst->init_kind = MIDSEMA_INIT_VALUE_INIT;
@@ -1402,19 +1411,22 @@ static bool check_value_init(struct midpar_VarDeclInst *inst,
 }
 
 static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
+                                const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
 {
-    if (check_default_init(inst, diags))
+    if (check_default_init(inst, scope, diags))
         return;
-    if (check_value_init(inst, diags))
+    if (check_value_init(inst, scope, diags))
         return;
 }
 
 static void typecheck_vdecl_init_list(struct midpar_VarDeclInst *inst,
+                                      const struct midsema_Scope *scope,
                                       struct mid_DiagVec *diags)
 {
-    bool failed = !typecheck_ctor_call(&inst->type, inst->init_list.args.arr,
-                                       inst->init_list.args.len, &inst->ctor);
+    bool failed =
+        !typecheck_ctor_call(&inst->type, inst->init_list.args.arr,
+                             inst->init_list.args.len, &inst->ctor, scope);
 
     if (failed)
         midgen_dynpush(
@@ -1509,8 +1521,8 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
             }
 
             inst->constexpr_val->raw_ident = inst->ident;
-        } else if (midsema_type_is_constexpr_default_constructible(
-                       &inst->type)) {
+        } else if (midsema_type_is_constexpr_default_constructible(&inst->type,
+                                                                   scope)) {
             inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
             assert(midsema_type_constexpr_default_init(&inst->type,
                                                        inst->constexpr_val));
@@ -1531,11 +1543,11 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
     inst->typechecked = true;
 
     if (inst->uses_init_list)
-        typecheck_vdecl_init_list(inst, diags);
+        typecheck_vdecl_init_list(inst, scope, diags);
     else if (inst->init.expr)
         midsema_typecheck_expr(inst->init.expr, scope, diags);
 
-    set_vdecl_init_kind(inst, diags);
+    set_vdecl_init_kind(inst, scope, diags);
 
     if (midsema_var_is_constexpr(inst)) {
         typecheck_constexpr_var(inst, scope, diags);
@@ -1587,8 +1599,11 @@ static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
 
     init->field = &midsema_class_find_field(class, init->name)->var_inst;
 
+    const struct midsema_Scope *class_scope =
+        midsema_deref_identptr(&class->ident)->class_info.def_scope;
+
     if (!typecheck_ctor_call(&init->field->type, init->args, init->n_args,
-                             &init->ctor))
+                             &init->ctor, class_scope))
         midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
                                                    MIDPAR_GET_START(init)));
 }

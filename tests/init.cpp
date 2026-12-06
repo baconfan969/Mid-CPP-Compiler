@@ -1,7 +1,11 @@
 class Class {
+    Class() = default;
+
 public:
     int x;
     float y;
 };
 
-const Class x{};
+Class x{};
+
+Class var = {10, 20};

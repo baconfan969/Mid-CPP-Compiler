@@ -4,6 +4,7 @@
 #include "literal.h"
 #include "macros.h"
 #include "parser/ast.h"
+#include "parser/astvec.h"
 #include "parser/class.h"
 #include "parser/func_decl.h"
 #include "parser/var_decl.h"
@@ -12,9 +13,65 @@
 #include "sema/func.h"
 #include "sema/ident.h"
 #include "sema/init_kind.h"
+#include "sema/scope.h"
 #include "sema/type.h"
 #include "sema/var.h"
 #include <string.h>
+
+bool midsema_class_can_access_field(enum midpar_ClassAccess access,
+                                    enum midpar_ClassAccess priviledge)
+{
+    switch (access) {
+    case MIDPAR_CLASSACCESS_PRIVATE:
+        return priviledge == MIDPAR_CLASSACCESS_PRIVATE;
+
+    case MIDPAR_CLASSACCESS_PROTECTED:
+        return priviledge == MIDPAR_CLASSACCESS_PRIVATE ||
+               priviledge == MIDPAR_CLASSACCESS_PROTECTED;
+
+    case MIDPAR_CLASSACCESS_PUBLIC:
+        return true;
+    }
+}
+
+bool midsema_class_inherits_from_base(const struct midpar_Class *self,
+                                      const struct midpar_Class *base)
+{
+    for (mid_isize i = 0; i < self->supers.len; ++i) {
+        if (self->supers.arr[i] == base)
+            return true;
+        else if (midsema_class_inherits_from_base(self->supers.arr[i], base))
+            return true;
+    }
+
+    return false;
+}
+
+enum midpar_ClassAccess
+midsema_class_get_priviledge(const struct midpar_Class *self,
+                             const struct midsema_Scope *scope)
+{
+    scope = midsema_closest_rnce_scope_const(scope);
+
+    for (; scope->parent;
+         scope = midsema_closest_rnce_scope_const(scope->parent)) {
+        if (scope->type == MIDSEMA_SCOPETYPE_ENUM)
+            continue;
+        else if (scope->type != MIDSEMA_SCOPETYPE_CLASS)
+            break;
+
+        assert(scope->type == MIDSEMA_SCOPETYPE_CLASS);
+
+        if (midpar_class_scope(self) == scope)
+            return MIDPAR_CLASSACCESS_PRIVATE;
+
+        const struct midpar_Class *scope_class = &scope->node->class_;
+        if (midsema_class_inherits_from_base(scope_class, self))
+            return MIDPAR_CLASSACCESS_PROTECTED;
+    }
+
+    return MIDPAR_CLASSACCESS_PUBLIC;
+}
 
 const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
                                                 mid_isize idx)
@@ -31,6 +88,9 @@ const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
 mid_isize midsema_class_nonstatic_dfield_idx(const struct midpar_Class *self,
                                              const char *name)
 {
+    if (!name)
+        return -1;
+
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(self);
 
@@ -39,7 +99,8 @@ mid_isize midsema_class_nonstatic_dfield_idx(const struct midpar_Class *self,
         if (dfields.arr[i]->name == name)
             break;
     }
-    assert(i < dfields.len);
+    if (i == dfields.len)
+        return -1;
 
     midgen_dyndeinit(&dfields);
     return i;
@@ -212,6 +273,7 @@ midsema_class_noninherited_default_ctor(const struct midpar_Class *self)
         struct midpar_ASTNode *child = self->childs.arr[i];
         if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
             continue;
+
         struct midpar_FuncDecl *func = &child->func_decl;
 
         if (midsema_func_is_default_ctor(func))
@@ -230,7 +292,7 @@ midsema_class_default_ctor(const struct midpar_Class *self)
 
 struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
 {
-    struct midpar_FuncDeclPVec ret = {};
+    struct midpar_FuncDeclPVec ctors = {};
 
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         auto child = self->childs.arr[i];
@@ -240,10 +302,10 @@ struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
         if (!child->func_decl.is_tor || child->func_decl.is_dtor)
             continue;
 
-        midgen_dynpush(&ret, &child->func_decl);
+        midgen_dynpush(&ctors, &child->func_decl);
     }
 
-    return ret;
+    return ctors;
 }
 
 struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self)
@@ -258,7 +320,7 @@ struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self)
             return func;
     }
 
-    return NULL;
+    return nullptr;
 }
 
 bool midsema_class_has_explicit_ctors(const struct midpar_Class *self)
@@ -368,11 +430,27 @@ all_fields_are_constexpr_in_class_inited(const struct midpar_Class *self)
     return true;
 }
 
+bool midsema_class_is_default_constructible(const struct midpar_Class *self,
+                                            enum midpar_ClassAccess priviledge)
+{
+    if (!midsema_class_has_default_ctor(self))
+        return false;
+
+    struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+    // the implicitly defined default ctor is always public
+    if (!ctor)
+        return true;
+
+    enum midpar_ClassAccess access =
+        midsema_class_field_access(self, MIDPAR_GET_NODE(ctor));
+    return midsema_class_can_access_field(access, priviledge);
+}
+
 bool midsema_class_is_constexpr_default_constructible(
-    const struct midpar_Class *self)
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
 {
     if (midsema_class_has_constexpr_default_ctor(self))
-        return true;
+        return midsema_class_is_default_constructible(self, priviledge);
 
     if (!midsema_class_is_literal(self))
         return false;
@@ -382,7 +460,7 @@ bool midsema_class_is_constexpr_default_constructible(
 
     for (mid_isize i = 0; i < self->supers.len; ++i) {
         if (!midsema_class_is_constexpr_default_constructible(
-                self->supers.arr[i]))
+                self->supers.arr[i], priviledge))
             return false;
     }
 
@@ -390,26 +468,29 @@ bool midsema_class_is_constexpr_default_constructible(
 }
 
 static bool first_variant_memb_is_const_def_ctorible(
-    const struct midpar_VarDeclInstPVec *dfields)
+    const struct midpar_VarDeclInstPVec *dfields,
+    const struct midsema_Scope *scope)
 {
     if (dfields->len == 0)
         return false;
 
     const struct midpar_VarDeclInst *field = dfields->arr[0];
-    if (field->init_kind == MIDSEMA_INIT_ERROR ||
-        field->init_kind == MIDSEMA_INIT_DEFAULT_INIT)
-        return false;
+    if (midsema_var_inst_is_inited(field))
+        return true;
 
-    return midsema_type_is_const_default_constructible(&field->type);
+    return midsema_type_is_const_default_constructible(&field->type, scope);
 }
 
 bool midsema_class_is_const_default_constructible(
-    const struct midpar_Class *self)
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
 {
     if (!midsema_class_has_default_ctor(self))
         return false;
     if (midsema_class_has_user_provided_default_ctor(self))
-        return true;
+        return midsema_class_is_default_constructible(self, priviledge);
+
+    const struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_noninherited_nonstatic_dfields(self);
@@ -422,14 +503,15 @@ bool midsema_class_is_const_default_constructible(
 
         if (has_init)
             continue;
-        else if (midsema_type_is_const_default_constructible(&field->type))
+        else if (midsema_type_is_const_default_constructible(&field->type,
+                                                             scope))
             continue;
 
         goto failure;
     }
 
     if (self->type == MIDPAR_CLASSTYPE_UNION &&
-        !first_variant_memb_is_const_def_ctorible(&dfields)) {
+        !first_variant_memb_is_const_def_ctorible(&dfields, scope)) {
         goto failure;
     } else if (self->type != MIDPAR_CLASSTYPE_UNION) {
         for (mid_isize i = 0; i < dfields.len; ++i) {
@@ -441,8 +523,8 @@ bool midsema_class_is_const_default_constructible(
             struct midpar_VarDeclInstPVec union_dfields =
                 midsema_class_noninherited_nonstatic_dfields(self);
 
-            bool failed =
-                !first_variant_memb_is_const_def_ctorible(&union_dfields);
+            bool failed = !first_variant_memb_is_const_def_ctorible(
+                &union_dfields, scope);
 
             midgen_dyndeinit(&union_dfields);
             if (failed)
@@ -451,7 +533,7 @@ bool midsema_class_is_const_default_constructible(
 
         for (mid_isize i = 0; i < self->supers.len; ++i) {
             if (!midsema_class_is_const_default_constructible(
-                    self->supers.arr[i]))
+                    self->supers.arr[i], priviledge))
                 goto failure;
         }
     }
@@ -804,14 +886,10 @@ bool midsema_class_is_trivially_constructible(const struct midpar_Class *self)
     return true;
 }
 
-bool midsema_class_is_zero_constructible(const struct midpar_Class *self)
+bool midsema_class_is_value_constructible(const struct midpar_Class *self,
+                                          enum midpar_ClassAccess priviledge)
 {
-    return midsema_class_has_default_ctor(self);
-}
-
-bool midsema_class_is_value_constructible(const struct midpar_Class *self)
-{
-    return midsema_class_has_default_ctor(self);
+    return midsema_class_is_default_constructible(self, priviledge);
 }
 
 bool midsema_class_has_user_provided_default_ctor(

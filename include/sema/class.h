@@ -11,6 +11,9 @@ extern "C" {
 
 // TODO: add checks for nested classes with a built in variable declaration
 
+bool midsema_class_can_access_field(enum midpar_ClassAccess access,
+                                    enum midpar_ClassAccess priviledge);
+
 const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
                                                 mid_isize idx);
 
@@ -23,6 +26,10 @@ bool midsema_class_is_field_prot(const struct midpar_Class *self,
 enum midpar_ClassAccess
 midsema_class_field_access(const struct midpar_Class *self,
                            const struct midpar_ASTNode *child);
+// get the access priviledge scope has in the class
+enum midpar_ClassAccess
+midsema_class_get_priviledge(const struct midpar_Class *self,
+                             const struct midsema_Scope *scope);
 // returns a midpar_VarDeclInst if the field is a variable, and a
 // midpar_FuncDecl if the field is a method
 struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
@@ -64,18 +71,23 @@ bool midsema_class_is_trivially_constructible(const struct midpar_Class *self);
 bool midsema_class_is_ctor_trivial(const struct midpar_FuncDecl *ctor);
 bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self);
 bool midsema_class_has_constexpr_default_ctor(const struct midpar_Class *self);
+bool midsema_class_is_default_constructible(const struct midpar_Class *self,
+                                            enum midpar_ClassAccess priviledge);
 bool midsema_class_is_constexpr_default_constructible(
-    const struct midpar_Class *self);
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
 bool midsema_class_is_const_default_constructible(
-    const struct midpar_Class *self);
-bool midsema_class_is_zero_constructible(const struct midpar_Class *self);
-bool midsema_class_is_value_constructible(const struct midpar_Class *self);
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
+bool midsema_class_is_value_constructible(const struct midpar_Class *self,
+                                          enum midpar_ClassAccess priviledge);
 // returns true on success, returns false on failure. fails if the field doesn't
 // have a default value or if the default value isn't constexpr
 // out_val        - can't be NULL.
 bool midsema_class_field_default_value(const struct midpar_Class *self,
                                        const char *name,
                                        struct midlit_Value *out_val);
+
+bool midsema_class_inherits_from_base(const struct midpar_Class *self,
+                                      const struct midpar_Class *base);
 
 #ifdef __cplusplus
 }

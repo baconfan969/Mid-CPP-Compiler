@@ -134,11 +134,11 @@ static struct midpar_Expr this_tok_to_expr(const struct midlex_Token *tok)
 }
 
 // the expressions are appended to exprs
-static void parse_initializer_list(struct midpar_ExprVec *exprs,
-                                   midlex_TokenIter start, midlex_TokenIter end,
-                                   struct midsema_Scope *scope,
-                                   struct midpar_Allocators *allocs,
-                                   struct mid_DiagVec *diags)
+static void parse_expr_list(struct midpar_ExprVec *exprs,
+                            midlex_TokenIter start, midlex_TokenIter end,
+                            struct midsema_Scope *scope,
+                            struct midpar_Allocators *allocs,
+                            struct mid_DiagVec *diags)
 {
     for (midlex_TokenIter i = start; i < end; ++i) {
         auto arg = parse_expr_impl(i, &i, true, scope, allocs, diags);
@@ -169,8 +169,8 @@ static void parse_func_call_args(struct midpar_Expr *f_call,
 
     *out_end = rparen + 1;
 
-    parse_initializer_list(&f_call->info.args, lparen + 1, rparen, scope,
-                           allocs, diags);
+    parse_expr_list(&f_call->info.args, lparen + 1, rparen, scope, allocs,
+                    diags);
 }
 
 // assumes curly braces are used to enclose the initializer list
@@ -192,8 +192,7 @@ static void parse_functional_cast_args(struct midpar_Expr *cast,
 
     *out_end = rcurly + 1;
 
-    parse_initializer_list(&cast->info.args, lcurly + 1, rcurly, scope, allocs,
-                           diags);
+    parse_expr_list(&cast->info.args, lcurly + 1, rcurly, scope, allocs, diags);
 }
 
 // a sub expression is a part of an expression encased in parentheses
@@ -350,6 +349,30 @@ static struct midpar_Expr parse_type(midlex_TokenIter start,
     }
 }
 
+static struct midpar_Expr parse_init_list(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags)
+{
+    assert(start->type == MIDLEX_TOKENTYPE_L_CURLY);
+
+    struct midpar_Expr expr = {.tok = start, .type = MIDPAR_EXPRTYPE_INIT_LIST};
+
+    *out_end = midpar_find_twin_curly(start, nullptr);
+    if (!*out_end) {
+        midgen_dynpush(diags, middiag_expected_token_err(
+                                  "'}'", start, MIDDIAG_ERR_MISSING_CURLY));
+        *out_end = start + 1;
+    } else {
+        ++*out_end;
+    }
+
+    parse_expr_list(&expr.info.args, start + 1, *out_end - 1, scope, allocs,
+                    diags);
+    return expr;
+}
+
 // out_end          - can not be NULL.
 static struct midpar_Expr parse_primary(midlex_TokenIter start,
                                         midlex_TokenIter *out_end,
@@ -369,6 +392,8 @@ static struct midpar_Expr parse_primary(midlex_TokenIter start,
         return lit_tok_to_expr(start);
     } else if (start->type == MIDLEX_TOKENTYPE_L_PAREN) {
         return parse_sub_expr(start, out_end, scope, allocs, diags);
+    } else if (start->type == MIDLEX_TOKENTYPE_L_CURLY) {
+        return parse_init_list(start, out_end, scope, allocs, diags);
     } else if (start->type == MIDLEX_TOKENTYPE_SCOPE_RES) {
         return parse_unary_scope_res(start, out_end, diags);
     }

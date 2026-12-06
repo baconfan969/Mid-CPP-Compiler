@@ -46,13 +46,14 @@ bool midsema_type_is_array_of_class(const struct midpar_Type *type);
 bool midsema_type_is_typecheckable(const struct midpar_Type *type);
 bool midsema_type_is_trivially_constructible(const struct midpar_Type *type);
 bool midsema_type_has_trivial_default_ctor(const struct midpar_Type *type);
-bool midsema_type_is_default_constructible(const struct midpar_Type *type);
+bool midsema_type_is_default_constructible(const struct midpar_Type *type,
+                                           const struct midsema_Scope *scope);
 bool midsema_type_is_const_default_constructible(
-    const struct midpar_Type *type);
+    const struct midpar_Type *type, const struct midsema_Scope *scope);
 bool midsema_type_is_constexpr_default_constructible(
-    const struct midpar_Type *type);
-bool midsema_type_is_zero_constructible(const struct midpar_Type *type);
-bool midsema_type_is_value_constructible(const struct midpar_Type *type);
+    const struct midpar_Type *type, const struct midsema_Scope *scope);
+bool midsema_type_is_value_constructible(const struct midpar_Type *type,
+                                         const struct midsema_Scope *scope);
 bool midsema_type_dquals_are_same(const struct midpar_TypeDataQual *a,
                                   mid_isize n_a,
                                   const struct midpar_TypeDataQual *b,
