@@ -16,7 +16,7 @@ public:
 
     typedef int Type;
 
-    static void f(int x);
+    static void f(int x) {}
     static void f(float x);
 };
 
@@ -25,7 +25,7 @@ protected:
     float memb;
 };
 
-// static void Class::f(int x, char c);
+void Class::f(int x);
 
 int var = 67;
 

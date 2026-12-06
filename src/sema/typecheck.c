@@ -1616,11 +1616,27 @@ static void verify_constexpr_suitability(const struct midpar_FuncDecl *self,
     }
 }
 
+static struct mid_Diag out_of_method_wo_def(const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "an out of line declaration of a member must be its definition"),
+        .err = MIDDIAG_ERR_MISSING_DEFINITION,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
 void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
                                  struct mid_DiagVec *diags)
 {
     if (func->quals.is_constexpr)
         verify_constexpr_suitability(func, false, diags);
+
+    if (func->has_qualified_name && !midsema_func_is_definition(func)) {
+        midgen_dynpush(diags, out_of_method_wo_def(MIDPAR_GET_START(func)));
+    }
 }
 
 void midsema_typecheck_func_body(struct midpar_FuncDecl *func,

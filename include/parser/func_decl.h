@@ -53,6 +53,7 @@ struct midpar_FuncDecl {
     struct midpar_VarDeclPVec params;
     struct midpar_ASTNodePVec nodes;
     struct midpar_CtorMemberInitPVec memb_inits; // only used by ctors
+    struct midpar_FuncQuals quals;
     const char *name;
     struct midsema_Scope *param_scope;
     midlex_TokenIter def_start; // points to the left curly '{'
@@ -60,11 +61,11 @@ struct midpar_FuncDecl {
                        // in the parent scope. -1 if there is no identifier
     enum midpar_ExprType op_overload; // the operator that got overloaded
     bool is_op_overload;
-    struct midpar_FuncQuals quals;
     bool has_def; // does this node hold the definition of the func?
     bool variadic;
     bool is_tor; // if true the func is either a ctor or a dtor
     bool is_dtor;
+    bool has_qualified_name; // is the name of the function a qualified-id?
 };
 midgen_dynarray_struct_named(midpar_FuncDeclPVec, struct midpar_FuncDecl *);
 
