@@ -28,6 +28,7 @@ char *midsema_type_declarator_to_str(const struct midpar_Type *type,
 // decl_name        - can be NULL if there is no name, like for type-ids.
 char *midsema_type_to_str(const struct midpar_Type *type, const char *name);
 
+bool midsema_type_is_incomplete(const struct midpar_Type *type);
 bool midsema_type_is_scalar(const struct midpar_Type *type);
 bool midsema_type_is_integral(const struct midpar_Type *type);
 bool midsema_type_is_floating(const struct midpar_Type *type);
@@ -37,14 +38,21 @@ bool midsema_type_is_void_ptr(const struct midpar_Type *type);
 bool midsema_type_is_nullptr_t(const struct midpar_Type *type);
 bool midsema_type_is_ref(const struct midpar_Type *type);
 bool midsema_type_is_class(const struct midpar_Type *type);
+bool midsema_type_is_union(const struct midpar_Type *type);
+bool midsema_type_is_enum(const struct midpar_Type *type);
 bool midsema_type_is_array(const struct midpar_Type *type);
+bool midsema_type_is_array_of_class(const struct midpar_Type *type);
 // lvls of indir doesn't matter here
 bool midsema_type_is_typecheckable(const struct midpar_Type *type);
 bool midsema_type_is_trivially_constructible(const struct midpar_Type *type);
 bool midsema_type_has_trivial_default_ctor(const struct midpar_Type *type);
 bool midsema_type_is_default_constructible(const struct midpar_Type *type);
+bool midsema_type_is_const_default_constructible(
+    const struct midpar_Type *type);
 bool midsema_type_is_constexpr_default_constructible(
     const struct midpar_Type *type);
+bool midsema_type_is_zero_constructible(const struct midpar_Type *type);
+bool midsema_type_is_value_constructible(const struct midpar_Type *type);
 bool midsema_type_dquals_are_same(const struct midpar_TypeDataQual *a,
                                   mid_isize n_a,
                                   const struct midpar_TypeDataQual *b,

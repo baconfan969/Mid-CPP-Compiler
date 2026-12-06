@@ -1340,6 +1340,76 @@ void midsema_typecheck_expr(struct midpar_Expr *expr,
     typecheck_expr(expr, scope, diags, true);
 }
 
+static struct mid_Diag
+var_not_constructible_err(const struct midpar_VarDeclInst *inst,
+                          const char *construction_kind)
+{
+    return (struct mid_Diag){
+        .pos = MIDPAR_GET_START(inst)->pos,
+        .line = MIDPAR_GET_START(inst)->line,
+        .msg = midcmd_fmt_to_str("%svariable '%s' is not %s constructible",
+                                 midsema_type_is_ref(&inst->type) ? ""
+                                 : midsema_var_is_constexpr(inst) ? "constexpr "
+                                 : midsema_var_is_const(inst)     ? "const "
+                                                                  : "",
+                                 inst->name, construction_kind),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
+// returns true if the var uses default initialization
+static bool check_default_init(struct midpar_VarDeclInst *inst,
+                               struct mid_DiagVec *diags)
+{
+    if (inst->uses_init_list)
+        return false;
+    if (inst->init.expr)
+        return false;
+
+    bool is_ctorible;
+    if (midsema_var_is_constexpr(inst))
+        is_ctorible =
+            midsema_type_is_constexpr_default_constructible(&inst->type);
+    else if (midsema_var_is_const(inst))
+        is_ctorible = midsema_type_is_const_default_constructible(&inst->type);
+    else
+        is_ctorible = midsema_type_is_default_constructible(&inst->type);
+
+    if (!is_ctorible)
+        midgen_dynpush(diags, var_not_constructible_err(inst, "default"));
+    else
+        inst->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
+
+    printf("default init\n");
+    return true;
+}
+
+// returns true if the var uses value initialization
+static bool check_value_init(struct midpar_VarDeclInst *inst,
+                             struct mid_DiagVec *diags)
+{
+    if (!inst->uses_init_list)
+        return false;
+
+    if (!midsema_type_is_value_constructible(&inst->type))
+        midgen_dynpush(diags, var_not_constructible_err(inst, "value"));
+    else
+        inst->init_kind = MIDSEMA_INIT_VALUE_INIT;
+
+    printf("value init\n");
+    return true;
+}
+
+static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
+                                struct mid_DiagVec *diags)
+{
+    if (check_default_init(inst, diags))
+        return;
+    if (check_value_init(inst, diags))
+        return;
+}
+
 static void typecheck_vdecl_init_list(struct midpar_VarDeclInst *inst,
                                       struct mid_DiagVec *diags)
 {
@@ -1464,6 +1534,8 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
         typecheck_vdecl_init_list(inst, diags);
     else if (inst->init.expr)
         midsema_typecheck_expr(inst->init.expr, scope, diags);
+
+    set_vdecl_init_kind(inst, diags);
 
     if (midsema_var_is_constexpr(inst)) {
         typecheck_constexpr_var(inst, scope, diags);

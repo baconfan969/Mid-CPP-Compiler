@@ -66,3 +66,13 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
     else
         return midsema_type_is_constexpr_default_constructible(&self->type);
 }
+
+bool midsema_var_is_const(const struct midpar_VarDeclInst *self)
+{
+    return self->type.dquals.arr[0].is_const;
+}
+
+bool midsema_var_is_volatile(const struct midpar_VarDeclInst *self)
+{
+    return self->type.dquals.arr[0].is_volatile;
+}

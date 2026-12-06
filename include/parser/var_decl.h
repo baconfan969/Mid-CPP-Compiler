@@ -7,6 +7,7 @@
 #include "lexer/token.h"
 #include "lexer/token_type.h"
 #include "parser/expr.h"
+#include "sema/init_kind.h"
 #include "sema/scope.h"
 #include "type.h"
 
@@ -25,22 +26,25 @@ struct midpar_VarDeclInst {
 
     struct midpar_FuncDecl *ctor;
 
-    // a var decl can have: an initializer, a ctor, or neither
     union {
+        // used if uses_init_list is false
         struct {
             struct midpar_Expr *expr;
             midlex_TokenIter start; // points to the first token of the
                                     // initialization expr if there is one
         } init;
 
+        // used if uses_init_list is true
         struct {
             struct midpar_ExprVec args;
             bool braced; // does the initializer list use curly braces
                          // instead of parentheses
         } init_list;
     };
-    bool uses_init_list;
 
+    enum midsema_InitKind init_kind;
+
+    bool uses_init_list;
     bool typechecked;
 };
 midgen_dynarray_struct_named(midpar_VarDeclInstPVec,

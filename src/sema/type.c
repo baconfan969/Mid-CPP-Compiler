@@ -904,9 +904,20 @@ bool midsema_type_is_class(const struct midpar_Type *type)
             type->spec == MIDPAR_TYPESPEC_UNION);
 }
 
+bool midsema_type_is_union(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) == 0 & type->spec == MIDPAR_TYPESPEC_UNION;
+}
+
 bool midsema_type_is_array(const struct midpar_Type *type)
 {
     return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_ARRAY;
+}
+
+bool midsema_type_is_array_of_class(const struct midpar_Type *type)
+{
+    return midsema_type_is_array(type) &&
+           midsema_type_is_class(&type->array->elem);
 }
 
 static bool class_type_has_trivial_dtor(const struct midpar_Type *type)
@@ -966,6 +977,16 @@ static bool class_type_has_default_ctor(const struct midpar_Type *type)
 }
 
 static bool
+class_type_is_const_default_constructible(const struct midpar_Type *type)
+{
+    const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
+    assert(ident->def);
+    assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
+
+    return midsema_class_is_const_default_constructible(&ident->def->class_);
+}
+
+static bool
 class_type_is_constexpr_default_constructible(const struct midpar_Type *type)
 {
     const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
@@ -976,8 +997,20 @@ class_type_is_constexpr_default_constructible(const struct midpar_Type *type)
         &ident->def->class_);
 }
 
+static bool class_type_is_zero_constructible(const struct midpar_Type *type)
+{
+    const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
+    assert(ident->def);
+    assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
+
+    return midsema_class_is_zero_constructible(&ident->def->class_);
+}
+
 bool midsema_type_has_trivial_default_ctor(const struct midpar_Type *type)
 {
+    if (midsema_type_is_incomplete(type))
+        return false;
+
     if (midsema_type_is_class(type))
         return class_type_has_trivial_default_ctor(type);
     else if (midsema_type_is_array(type))
@@ -990,6 +1023,9 @@ bool midsema_type_has_trivial_default_ctor(const struct midpar_Type *type)
 
 bool midsema_type_is_default_constructible(const struct midpar_Type *type)
 {
+    if (midsema_type_is_incomplete(type))
+        return false;
+
     if (midsema_type_is_class(type))
         return class_type_has_default_ctor(type);
     else if (midsema_type_is_array(type))
@@ -1000,9 +1036,27 @@ bool midsema_type_is_default_constructible(const struct midpar_Type *type)
         return true;
 }
 
+bool midsema_type_is_const_default_constructible(const struct midpar_Type *type)
+{
+    if (midsema_type_is_ref(type))
+        return false;
+    else if (midsema_type_is_incomplete(type))
+        return false;
+
+    if (midsema_type_is_class(type))
+        return class_type_is_const_default_constructible(type);
+    else if (midsema_type_is_array(type))
+        return midsema_type_is_const_default_constructible(&type->array->elem);
+    else
+        return false;
+}
+
 bool midsema_type_is_constexpr_default_constructible(
     const struct midpar_Type *type)
 {
+    if (midsema_type_is_incomplete(type))
+        return false;
+
     if (midsema_type_is_class(type))
         return class_type_is_constexpr_default_constructible(type);
     else if (midsema_type_is_array(type))
@@ -1011,7 +1065,72 @@ bool midsema_type_is_constexpr_default_constructible(
     else if (midsema_type_is_ref(type))
         return false;
     else
+        return false;
+}
+
+bool midsema_type_is_zero_constructible(const struct midpar_Type *type)
+{
+    if (midsema_type_is_ref(type))
+        return false;
+    else if (midsema_type_is_incomplete(type))
+        return false;
+
+    if (midsema_type_is_class(type))
+        return class_type_is_zero_constructible(type);
+    else if (midsema_type_is_array(type))
+        return midsema_type_is_zero_constructible(&type->array->elem);
+    else
         return true;
+}
+
+static bool class_type_is_value_constructible(const struct midpar_Type *type)
+{
+    const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
+    assert(ident->def);
+    assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
+
+    return midsema_class_is_value_constructible(&ident->def->class_);
+}
+
+bool midsema_type_is_value_constructible(const struct midpar_Type *type)
+{
+    if (midsema_type_is_ref(type))
+        return false;
+    else if (midsema_type_is_incomplete(type))
+        return false;
+
+    if (midsema_type_is_class(type))
+        return class_type_is_value_constructible(type);
+    else if (midsema_type_is_array(type))
+        return midsema_type_is_value_constructible(&type->array->elem);
+    else
+        return midsema_type_is_zero_constructible(type);
+}
+
+bool midsema_type_is_incomplete(const struct midpar_Type *type)
+{
+    if (midsema_type_is_ref(type))
+        return false;
+
+    if (midsema_type_is_void(type)) {
+        return true;
+    } else if (midsema_type_is_array(type)) {
+        if (!type->array->len_expr)
+            return true;
+        else
+            return midsema_type_is_incomplete(&type->array->elem);
+    } else if (midsema_type_is_class(type) || midsema_type_is_enum(type)) {
+        const struct midsema_Ident *ident =
+            midsema_deref_identptr(&type->named);
+        return !ident->def;
+    } else {
+        return false;
+    }
+}
+
+bool midsema_type_is_enum(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_ENUM;
 }
 
 static bool constexpr_default_init_arr(const struct midpar_Type *type,

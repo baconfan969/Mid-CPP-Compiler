@@ -287,5 +287,8 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
 
     case MIDPAR_EXPRTYPE_UNARYOP_END:
         return "UNARYOP_END";
+
+    case MIDPAR_EXPRTYPE_INIT_LIST:
+        return "INIT_LIST";
     }
 }

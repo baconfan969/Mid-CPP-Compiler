@@ -34,12 +34,18 @@ bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
 // returns an array of every non-static data field in self
 struct midpar_VarDeclInstPVec
 midsema_class_nonstatic_dfields(const struct midpar_Class *self);
+struct midpar_VarDeclInstPVec
+midsema_class_noninherited_nonstatic_dfields(const struct midpar_Class *self);
 struct midpar_FuncDecl *
 midsema_class_default_ctor(const struct midpar_Class *self);
+struct midpar_FuncDecl *
+midsema_class_noninherited_default_ctor(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self);
 struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self);
 bool midsema_class_has_explicit_ctors(const struct midpar_Class *self);
 bool midsema_class_has_user_provided_ctors(const struct midpar_Class *self);
+bool midsema_class_has_user_provided_default_ctor(
+    const struct midpar_Class *self);
 bool midsema_class_has_user_provided_dtor(const struct midpar_Class *self);
 bool midsema_class_has_trivial_dtor(const struct midpar_Class *self);
 // is the class a valid literal type?
@@ -60,6 +66,10 @@ bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self);
 bool midsema_class_has_constexpr_default_ctor(const struct midpar_Class *self);
 bool midsema_class_is_constexpr_default_constructible(
     const struct midpar_Class *self);
+bool midsema_class_is_const_default_constructible(
+    const struct midpar_Class *self);
+bool midsema_class_is_zero_constructible(const struct midpar_Class *self);
+bool midsema_class_is_value_constructible(const struct midpar_Class *self);
 // returns true on success, returns false on failure. fails if the field doesn't
 // have a default value or if the default value isn't constexpr
 // out_val        - can't be NULL.

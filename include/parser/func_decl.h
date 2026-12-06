@@ -8,6 +8,7 @@
 #include "parser/astvec.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
+#include "sema/init_kind.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +38,8 @@ struct midpar_CtorMemberInit {
 
     struct midpar_Expr *args;
     mid_isize n_args;
+
+    enum midsema_InitKind init_kind;
 
     bool uses_curlies; // is the initializer list enclosed in curly brackets
                        // instead of parentheses
