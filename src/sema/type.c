@@ -1171,8 +1171,8 @@ bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
     if (midsema_type_is_ref(type)) {
         return false;
     } else if (midsema_n_indir(type) > 0) {
-        out_val->raw_kind = MIDLIT_VALUE_UNSIGNED_INT;
-        out_val->raw_v.i = midint_zero(midtype_ptr_size * 8);
+        out_val->raw_kind = MIDLIT_VALUE_PTR;
+        out_val->raw_v.ptr = (struct midlit_Ptr){};
         return true;
     }
 
