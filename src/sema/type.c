@@ -13,6 +13,7 @@
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "types.h"
+#include <stdint.h>
 #include <string.h>
 
 bool midsema_typespec_is_typecheckable(enum midpar_TypeSpec spec)
@@ -608,20 +609,16 @@ enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec)
     int32_t int_rank = midsema_typespec_conv_rank(MIDPAR_TYPESPEC_INT);
 
     if (spec_rank < int_rank) {
-        struct mid_APInt spec_max = midsema_integral_typespec_max(spec);
-        struct mid_APInt spec_min = midsema_integral_typespec_min(spec);
+        uint_least32_t spec_size = midsema_typespec_size(spec);
 
-        enum midpar_TypeSpec new_spec;
-
-        if (midint_is_ugteq_diff_sizes(midtype_int_smax(), &spec_max) &&
-            midint_is_ulteq_diff_sizes(midtype_int_smin(), &spec_min))
-            new_spec = MIDPAR_TYPESPEC_INT;
+        if (midtype_int_size > spec_size)
+            return MIDPAR_TYPESPEC_INT;
         else
-            new_spec = MIDPAR_TYPESPEC_UINT;
-
-        midint_deinit(&spec_max);
-        midint_deinit(&spec_min);
-        return new_spec;
+            // if spec is an unsigned type as big as an int then an unsigned
+            // int is needed to fit it
+            return midsema_typespec_is_signed_integral(spec)
+                       ? MIDPAR_TYPESPEC_INT
+                       : MIDPAR_TYPESPEC_UINT;
     } else {
         return spec;
     }
