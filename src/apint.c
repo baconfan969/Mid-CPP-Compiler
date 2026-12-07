@@ -2092,11 +2092,13 @@ bool midint_is_negative(const struct mid_APInt *self)
 
 static int count_trailing_zeroes(midint_Word word, int n_bits)
 {
+    word = mask_extra_bits(word, n_bits);
+
     if (word == 0)
         return n_bits;
 
-    int n = 0;
-    while (((word >>= 1) & 1) == 0)
+    int n;
+    for (n = 0; (word & 1) == 0; word >>= 1)
         ++n;
 
     return n;
