@@ -18,6 +18,17 @@
 #include "sema/var.h"
 #include <string.h>
 
+mid_isize midsema_class_n_nonstatic_dfields(const struct midpar_Class *self)
+{
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    mid_isize n = dfields.len;
+
+    midgen_dyndeinit(&dfields);
+    return n;
+}
+
 bool midsema_class_can_access_field(enum midpar_ClassAccess access,
                                     enum midpar_ClassAccess priviledge)
 {

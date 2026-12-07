@@ -5,6 +5,7 @@
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "lexer/token.h"
+#include "lexer/token_type.h"
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
@@ -22,6 +23,7 @@
 #include "sema/expr_eval.h"
 #include "sema/func.h"
 #include "sema/ident.h"
+#include "sema/init_kind.h"
 #include "sema/lookup.h"
 #include "sema/scope.h"
 #include "sema/type.h"
@@ -1393,6 +1395,163 @@ static bool check_default_init(struct midpar_VarDeclInst *inst,
     return true;
 }
 
+static struct mid_Diag
+excess_elements_in_aggr_init(mid_isize init_list_len, mid_isize n_expected,
+                             const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("aggregate initializer expects %" MID_PRIdsz
+                                 " elements, got %" MID_PRIdsz,
+                                 n_expected, init_list_len),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
+static struct mid_Diag
+cant_non_narrowing_implicit_conv_err(const struct midpar_Type *dest,
+                                     const struct midpar_Type *src,
+                                     const struct midlex_Token *tok)
+{
+    char *dest_str = midsema_type_to_str(dest, nullptr);
+    char *src_str = midsema_type_to_str(src, nullptr);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("can not do a non-narrowing implicit type "
+                                 "conversion from '%s' to '%s'",
+                                 src_str, dest_str),
+        .err = MIDDIAG_ERR_BAD_TYPE,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(src_str);
+    free(dest_str);
+    return ret;
+}
+
+static bool can_non_narrowing_implicit_conv(const struct midpar_Type *dest,
+                                            const struct midpar_Expr *src,
+                                            const struct midsema_Scope *scope)
+{
+    if (!src->constant)
+        return midsema_can_non_narrowing_implicit_conv_type(dest, &src->ret,
+                                                            nullptr);
+
+    bool failed;
+    struct midlit_Value val = midsema_eval_expr(src, scope, &failed, false);
+    assert(!failed);
+
+    bool ret =
+        midsema_can_non_narrowing_implicit_conv_type(dest, &src->ret, &val);
+
+    midlit_value_deinit(&val);
+    return ret;
+}
+
+static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
+                                    const struct midpar_Expr *exprs,
+                                    mid_isize n_exprs,
+                                    const struct midlex_Token *start,
+                                    const struct midsema_Scope *scope,
+                                    struct mid_DiagVec *diags)
+{
+    if (type->array->len_expr && (size_t)n_exprs > type->array->len) {
+        midgen_dynpush(diags, excess_elements_in_aggr_init(
+                                  n_exprs, type->array->len, start));
+        return false;
+    }
+
+    for (mid_isize i = 0; i < n_exprs; ++i) {
+        if (!can_non_narrowing_implicit_conv(&type->array->elem, &exprs[i],
+                                             scope)) {
+            midgen_dynpush(
+                diags, cant_non_narrowing_implicit_conv_err(
+                           &type->array->elem, &exprs[i].ret, exprs[i].tok));
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool typecheck_class_aggr_init(const struct midpar_Type *type,
+                                      const struct midpar_Expr *exprs,
+                                      mid_isize n_exprs,
+                                      const struct midlex_Token *start,
+                                      const struct midsema_Scope *scope,
+                                      struct mid_DiagVec *diags)
+{
+    const struct midpar_Class *class_ =
+        &midsema_deref_identptr(&type->named)->def->class_;
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(class_);
+
+    if (n_exprs > dfields.len) {
+        midgen_dynpush(
+            diags, excess_elements_in_aggr_init(n_exprs, dfields.len, start));
+        goto failure;
+    }
+
+    for (mid_isize i = 0; i < n_exprs; ++i) {
+        if (!can_non_narrowing_implicit_conv(&dfields.arr[i]->type, &exprs[i],
+                                             scope)) {
+            midgen_dynpush(
+                diags, cant_non_narrowing_implicit_conv_err(
+                           &dfields.arr[i]->type, &exprs[i].ret, exprs[i].tok));
+            goto failure;
+        }
+    }
+
+    midgen_dyndeinit(&dfields);
+    return true;
+
+failure:
+    midgen_dyndeinit(&dfields);
+    return false;
+}
+
+// returns true on success, false if there were any errors
+static bool typecheck_aggregate_init(const struct midpar_Type *type,
+                                     const struct midpar_Expr *exprs,
+                                     mid_isize n_exprs,
+                                     const struct midlex_Token *start,
+                                     const struct midsema_Scope *scope,
+                                     struct mid_DiagVec *diags)
+{
+    if (midsema_type_is_array(type))
+        return typecheck_arr_aggr_init(type, exprs, n_exprs, start, scope,
+                                       diags);
+    else
+        return typecheck_class_aggr_init(type, exprs, n_exprs, start, scope,
+                                         diags);
+}
+
+// returns true if inst uses aggregate initialization
+static bool check_aggregate_init(struct midpar_VarDeclInst *inst,
+                                 const struct midsema_Scope *scope,
+                                 struct mid_DiagVec *diags)
+{
+    if (!inst->uses_init_list)
+        return false;
+    if (!midsema_type_is_aggregate(&inst->type))
+        return false;
+
+    if (!typecheck_aggregate_init(&inst->type, inst->init_list.args.arr,
+                                  inst->init_list.args.len,
+                                  MIDPAR_GET_START(inst), scope, diags))
+        return true;
+
+    inst->init_kind = MIDSEMA_INIT_AGGREGATE_INIT;
+
+    printf("aggregate init\n");
+    return true;
+}
+
 // returns true if the var uses value initialization
 static bool check_value_init(struct midpar_VarDeclInst *inst,
                              const struct midsema_Scope *scope,
@@ -1415,6 +1574,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
                                 struct mid_DiagVec *diags)
 {
     if (check_default_init(inst, scope, diags))
+        return;
+    if (check_aggregate_init(inst, scope, diags))
         return;
     if (check_value_init(inst, scope, diags))
         return;

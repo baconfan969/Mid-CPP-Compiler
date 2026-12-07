@@ -32,6 +32,13 @@ constexpr enum midflt_Kind midtype_float_kind = MIDFLT_KIND_IEEE_SINGLE;
 constexpr enum midflt_Kind midtype_double_kind = MIDFLT_KIND_IEEE_DOUBLE;
 constexpr enum midflt_Kind midtype_longdouble_kind = MIDFLT_KIND_IEEE_DOUBLE;
 
+constexpr int32_t midtype_float_mant_bits = 24;
+constexpr int32_t midtype_float_exp_bits = 8;
+constexpr int32_t midtype_double_mant_bits = 53;
+constexpr int32_t midtype_double_exp_bits = 11;
+constexpr int32_t midtype_longdouble_mant_bits = 53;
+constexpr int32_t midtype_longdouble_exp_bits = 11;
+
 typedef int8_t TypesCharType;
 constexpr int32_t midtype_char_size = 1;
 constexpr bool midtype_char_signed = true;

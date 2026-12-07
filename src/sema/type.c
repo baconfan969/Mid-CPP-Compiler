@@ -713,6 +713,23 @@ bool midsema_type_is_typecheckable(const struct midpar_Type *type)
     return midsema_typespec_is_typecheckable(type->spec);
 }
 
+static bool class_type_is_literal(const struct midpar_Type *type)
+{
+    const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
+    assert(ident->def);
+    assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
+
+    return midsema_class_is_aggregate(&ident->def->class_);
+}
+
+bool midsema_type_is_aggregate(const struct midpar_Type *type)
+{
+    if (midsema_type_is_class(type))
+        return class_type_is_literal(type);
+    else
+        return midsema_type_is_array(type);
+}
+
 enum midlit_ValueKind
 midsema_type_lit_value_kind(const struct midpar_Type *type)
 {
@@ -1400,4 +1417,125 @@ bool midsema_types_are_same(const struct midpar_Type *a,
                a->named.idx == b->named.idx;
     else
         return true;
+}
+
+// float < double < long double
+static bool float_is_smaller(enum midpar_TypeSpec lhs, enum midpar_TypeSpec rhs)
+{
+    if (lhs == MIDPAR_TYPESPEC_FLOAT)
+        return rhs != MIDPAR_TYPESPEC_FLOAT;
+    else if (lhs == MIDPAR_TYPESPEC_DOUBLE)
+        return rhs == MIDPAR_TYPESPEC_LONGDOUBLE;
+    else
+        return false;
+}
+
+// assumes both dest and src are integrals
+static bool int_can_hold_int(enum midpar_TypeSpec dest,
+                             enum midpar_TypeSpec src)
+{
+    uint_least32_t dest_sz = midsema_typespec_size(dest);
+    uint_least32_t src_sz = midsema_typespec_size(src);
+
+    if (dest_sz != src_sz)
+        return dest_sz > src_sz;
+
+    bool dest_signed = midsema_typespec_is_signed_integral(dest);
+    bool src_signed = midsema_typespec_is_signed_integral(src);
+    return dest_signed == src_signed;
+}
+
+bool can_non_narrowing_implicit_conv_floats(enum midpar_TypeSpec dest,
+                                            enum midpar_TypeSpec src,
+                                            const struct midlit_Value *src_val)
+{
+    if (!float_is_smaller(dest, src))
+        return true;
+
+    // FIXME: check if src_val actually fits in dest
+    if (src_val)
+        return true;
+    else
+        return false;
+}
+
+bool can_non_narrowing_implicit_conv_ints(enum midpar_TypeSpec dest,
+                                          enum midpar_TypeSpec src,
+                                          const struct midlit_Value *src_val)
+{
+    if (int_can_hold_int(dest, src))
+        return true;
+
+    if (!src_val)
+        return false;
+
+    bool dest_signed = midsema_typespec_is_signed_integral(dest);
+    bool src_signed = midsema_typespec_is_signed_integral(src);
+    if (src_signed && !dest_signed && midint_is_negative(&src_val->raw_v.i))
+        return false;
+
+    int_least32_t dest_bits = midsema_typespec_size(dest) * 8;
+    int_least32_t src_bits = src_signed
+                                 ? midint_signed_sig_bits(&src_val->raw_v.i)
+                                 : midint_unsigned_sig_bits(&src_val->raw_v.i);
+
+    if (src_bits != dest_bits)
+        return dest_bits > src_bits;
+    else
+        return dest_signed == src_signed;
+}
+
+bool can_non_narrowing_implicit_conv_int_to_float(
+    enum midpar_TypeSpec dest, enum midpar_TypeSpec src,
+    const struct midlit_Value *src_val)
+{
+    if (!src_val)
+        return false;
+
+    bool src_signed = midsema_typespec_is_signed_integral(src);
+    int_least32_t src_bits;
+    if (src_signed)
+        // we subtract one cuz we dont need the extra sign bit
+        src_bits = midint_signed_sig_bits(&src_val->raw_v.i) - 1;
+    else
+        src_bits = midint_unsigned_sig_bits(&src_val->raw_v.i);
+
+    int_least32_t mant_bits =
+        dest == MIDPAR_TYPESPEC_FLOAT    ? midtype_float_mant_bits
+        : dest == MIDPAR_TYPESPEC_DOUBLE ? midtype_double_mant_bits
+                                         : midtype_longdouble_mant_bits;
+
+    if (src_bits <= mant_bits)
+        return true;
+    else if (src_bits == mant_bits + 1)
+        // if src is exactly equal to 2^mant_bits then it'll still fit
+        return midint_count_trailing_zeroes(&src_val->raw_v.i) == mant_bits;
+    else
+        return false;
+}
+
+bool midsema_can_non_narrowing_implicit_conv_type(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    const struct midlit_Value *src_val)
+{
+    bool src_flt = midsema_type_is_floating(src);
+    bool dest_flt = midsema_type_is_floating(dest);
+    bool src_int = midsema_type_is_integral(src);
+    bool dest_int = midsema_type_is_integral(dest);
+
+    if (src_flt && dest_int) {
+        return false;
+    }
+    if (src_flt && dest_flt) {
+        return can_non_narrowing_implicit_conv_floats(dest->spec, src->spec,
+                                                      src_val);
+    } else if (src_int && dest_int) {
+        return can_non_narrowing_implicit_conv_ints(dest->spec, src->spec,
+                                                    src_val);
+    } else if (src_int && dest_flt) {
+        return can_non_narrowing_implicit_conv_int_to_float(dest->spec,
+                                                            src->spec, src_val);
+    }
+
+    return false;
 }

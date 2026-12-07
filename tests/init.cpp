@@ -3,9 +3,8 @@ class Class {
 
 public:
     int x;
-    float y;
+    long long y;
 };
 
-Class x{};
-
-Class var = {10, 20};
+Class x{10, -16777215};
+int arr[]{10, 20};
