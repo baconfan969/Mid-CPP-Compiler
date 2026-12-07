@@ -8,6 +8,16 @@
 #include <string.h>
 #include <strings.h>
 
+static midint_Word mask_extra_bits(midint_Word word, int n_bits)
+{
+    if (n_bits == midint_word_n_bits) {
+        return word;
+    } else {
+        midint_Word mask = (1ULL << n_bits) - 1;
+        return word & mask;
+    }
+}
+
 static int countl_zero_32(uint32_t num)
 {
     if (num == 0)
@@ -25,14 +35,18 @@ static int countl_zero_32(uint32_t num)
     return zeroes;
 }
 
-static int countl_zero_word(midint_Word num)
+static int countl_zero_word(midint_Word num, int32_t n_bits)
 {
+    assert(n_bits <= midint_word_n_bits);
+
+    num = mask_extra_bits(num, n_bits);
+
     if (num == 0)
-        return midint_word_n_bits;
+        return n_bits;
 
     int zeroes = 0;
-    for (uint32_t shift = midint_word_n_bits / 2; shift; shift >>= 1) {
-        auto tmp = num >> shift;
+    for (uint32_t shift = n_bits / 2; shift; shift >>= 1) {
+        midint_Word tmp = num >> shift;
         if (tmp)
             num = tmp;
         else
@@ -42,9 +56,9 @@ static int countl_zero_word(midint_Word num)
     return zeroes;
 }
 
-static int countl_one_word(midint_Word num)
+static int countl_one_word(midint_Word num, int32_t n_bits)
 {
-    return countl_zero_word(~num);
+    return countl_zero_word(~num, n_bits);
 }
 
 static int unsigned_sig_bits(midint_Word word)
@@ -112,16 +126,6 @@ static int32_t get_n_words(int32_t n_bits)
 static bool is_bignum_used(int32_t n_bits)
 {
     return n_bits > midint_word_n_bits;
-}
-
-static midint_Word mask_extra_bits(midint_Word word, int n_bits)
-{
-    if (n_bits == midint_word_n_bits) {
-        return word;
-    } else {
-        midint_Word mask = (1ULL << n_bits) - 1;
-        return word & mask;
-    }
 }
 
 static midint_Word sign_ext_word(midint_Word word, int old_n_bits,
@@ -571,17 +575,21 @@ static int32_t countl_zero(const struct mid_APInt *self)
 
         int32_t zeroes = 0;
         for (int32_t i = n_words - 1; i >= 0; --i) {
+            int32_t word_bits = i == n_words - 1
+                                    ? n_bits_in_last_word(self->n_bits)
+                                    : midint_word_n_bits;
+
             if (self->v.words[i] != 0) {
-                zeroes += countl_zero_word(self->v.words[i]);
+                zeroes += countl_zero_word(self->v.words[i], word_bits);
                 return zeroes;
             }
 
-            zeroes += midint_word_n_bits;
+            zeroes += word_bits;
         }
 
         return self->n_bits;
     } else {
-        return countl_zero_word(self->v.val);
+        return countl_zero_word(self->v.val, self->n_bits);
     }
 }
 
@@ -592,17 +600,21 @@ static int32_t countl_one(const struct mid_APInt *self)
 
         int32_t ones = 0;
         for (int32_t i = n_words - 1; i >= 0; --i) {
+            int32_t word_bits = i == n_words - 1
+                                    ? n_bits_in_last_word(self->n_bits)
+                                    : midint_word_n_bits;
+
             if (self->v.words[i] != midint_word_max) {
-                ones += countl_one_word(self->v.words[i]);
+                ones += countl_one_word(self->v.words[i], word_bits);
                 return ones;
             }
 
-            ones += midint_word_n_bits;
+            ones += word_bits;
         }
 
         return self->n_bits;
     } else {
-        return countl_one_word(self->v.val);
+        return countl_one_word(self->v.val, self->n_bits);
     }
 }
 
