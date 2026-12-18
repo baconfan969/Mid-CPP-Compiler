@@ -286,7 +286,6 @@ midsema_class_noninherited_default_ctor(const struct midpar_Class *self)
             continue;
 
         struct midpar_FuncDecl *func = &child->func_decl;
-
         if (midsema_func_is_default_ctor(func))
             return func;
     }
@@ -299,6 +298,21 @@ midsema_class_default_ctor(const struct midpar_Class *self)
 {
     // FIXME: doesnt check for inherited default ctors
     return midsema_class_noninherited_default_ctor(self);
+}
+
+struct midpar_FuncDecl *midsema_class_copy_ctor(const struct midpar_Class *self)
+{
+    for (mid_isize i = 0; i < self->childs.len; ++i) {
+        struct midpar_ASTNode *child = self->childs.arr[i];
+        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+            continue;
+
+        struct midpar_FuncDecl *func = &child->func_decl;
+        if (midsema_func_is_copy_ctor(func))
+            return func;
+    }
+
+    return nullptr;
 }
 
 struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
@@ -832,15 +846,29 @@ bool midsema_union_has_variant_member(const struct midpar_Class *self)
 bool midsema_class_has_default_ctor(const struct midpar_Class *self)
 {
     struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    // FIXME: check if class is implicitly default constructible
     if (ctors.len == 0)
         return true;
 
     for (mid_isize i = 0; i < ctors.len; ++i) {
         if (midsema_func_is_default_ctor(ctors.arr[i]))
             return !ctors.arr[i]->quals.is_delete;
+        else if (!ctors.arr[i]->quals.is_delete &&
+                 !ctors.arr[i]->quals.is_default)
+            break;
     }
 
     return false;
+}
+
+bool midsema_class_has_copy_ctor(const struct midpar_Class *self)
+{
+    const struct midpar_FuncDecl *ctor = midsema_class_copy_ctor(self);
+    // FIXME: check if class is implicitly copy constructible
+    if (!ctor)
+        return true;
+
+    return ctor->quals.is_default || !ctor->quals.is_delete;
 }
 
 static bool class_type_has_trivial_default_ctor(const struct midpar_Type *type)
@@ -910,6 +938,15 @@ bool midsema_class_has_user_provided_default_ctor(
         return false;
 
     const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+    return ctor && midsema_func_is_user_provided(ctor);
+}
+
+bool midsema_class_has_user_provided_copy_ctor(const struct midpar_Class *self)
+{
+    if (!midsema_class_has_copy_ctor(self))
+        return false;
+
+    const struct midpar_FuncDecl *ctor = midsema_class_copy_ctor(self);
     return ctor && midsema_func_is_user_provided(ctor);
 }
 
@@ -1041,3 +1078,27 @@ bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
 
     return !node->var_inst.type.squals.is_static;
 }
+
+/*
+bool midsema_class_can_implicit_convert_from(const struct midpar_Class *self,
+                                             const struct midpar_Type *src,
+                                             enum midpar_ClassAccess priviledge)
+{
+    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+
+    for (mid_isize i = 0; i < ctors.len; ++i) {
+        const struct midpar_FuncDecl *ctor = ctors.arr[i];
+        if (ctor->params.len != 1)
+            continue;
+
+        const struct midpar_Type *param_type =
+            &ctor->params.arr[i]->insts.arr[0]->type;
+
+        if (!midsema_can_implicit_conv_type(param_type, src))
+            continue;
+
+        if (ctor->quals.is_delete || ctor->quals.is_explicit)
+            return false;
+    }
+}
+*/

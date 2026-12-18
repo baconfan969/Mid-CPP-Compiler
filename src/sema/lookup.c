@@ -13,7 +13,6 @@
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/type.h"
-#include "sema/typecheck.h"
 #include "sort.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -305,15 +304,25 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
     }
 
     mid_isize n = MID_MIN(n_args, func->params.len);
-    for (mid_isize i = 0; i < n; ++i) {
+    for (mid_isize param_i = 0; param_i < n; ++param_i) {
         // if this is passed and the function implicitly takes this we can skip
         // the first arg
-        mid_isize j =
+        const struct midpar_Expr *cur_arg =
             !implicit_this && midsema_func_takes_implicit_this(func, false)
-                ? i + 1
-                : i;
-        if (!midsema_can_convert(&args[j].ret, args[j].valtype,
-                                 &func->params.arr[i]->insts.arr[0]->type))
+                ? &args[param_i + 1]
+                : &args[param_i];
+
+        const struct midpar_Type *param =
+            &func->params.arr[param_i]->insts.arr[0]->type;
+
+        /*
+        if (!midsema_can_convert(&cur_arg->ret, cur_arg->valtype,
+                                 param))
+            return false;
+        */
+        if (midsema_get_implicit_conv_rank(param, &cur_arg->ret,
+                                           cur_arg->valtype,
+                                           true) == MIDSEMA_TYPE_CONV_FAILURE)
             return false;
     }
 
@@ -367,8 +376,10 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
         auto a_param = a->params.arr[i]->insts.arr[0];
         auto b_param = b->params.arr[i]->insts.arr[0];
 
-        int a_rank = midsema_conversion_rank(&arg->ret, &a_param->type);
-        int b_rank = midsema_conversion_rank(&arg->ret, &b_param->type);
+        enum midsema_TypeConvRank a_rank = midsema_get_implicit_conv_rank(
+            &a_param->type, &arg->ret, arg->valtype, true);
+        enum midsema_TypeConvRank b_rank = midsema_get_implicit_conv_rank(
+            &b_param->type, &arg->ret, arg->valtype, true);
 
         if (a_rank < b_rank)
             return -1;
@@ -391,7 +402,7 @@ midsema_best_viable_func(const struct midpar_Expr *args, mid_isize n_args,
     mid_qsort(viable.arr, viable.len, sizeof(*viable.arr), compare_viable_funcs,
               &(struct CmpViableFuncsInfo){.args = args, .n_args = n_args});
 
-    auto ret = viable.arr[0];
+    auto ret = viable.arr[viable.len - 1];
     midgen_dyndeinit(&viable);
     return ret;
 }

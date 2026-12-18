@@ -146,6 +146,12 @@ bool midsema_is_identptr_null(const struct midsema_IdentPtr *self)
     return !self->parent || self->idx == -1;
 }
 
+bool midsema_are_identptrs_eq(const struct midsema_IdentPtr *a,
+                              const struct midsema_IdentPtr *b)
+{
+    return a->parent == b->parent && a->idx == b->idx;
+}
+
 struct midsema_Ident *
 midsema_deref_identptr(const struct midsema_IdentPtr *self)
 {

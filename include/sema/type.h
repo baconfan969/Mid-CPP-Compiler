@@ -1,5 +1,6 @@
 #pragma once
 
+#include "parser/expr.h"
 #include "parser/type.h"
 
 #ifdef __cplusplus
@@ -42,6 +43,7 @@ bool midsema_type_is_union(const struct midpar_Type *type);
 bool midsema_type_is_enum(const struct midpar_Type *type);
 bool midsema_type_is_array(const struct midpar_Type *type);
 bool midsema_type_is_array_of_class(const struct midpar_Type *type);
+bool midsema_type_is_func(const struct midpar_Type *type);
 bool midsema_type_is_aggregate(const struct midpar_Type *type);
 // lvls of indir doesn't matter here
 bool midsema_type_is_typecheckable(const struct midpar_Type *type);
@@ -91,6 +93,25 @@ struct mid_APInt midsema_integral_typespec_min(enum midpar_TypeSpec spec);
 int32_t midsema_typespec_conv_rank(enum midpar_TypeSpec spec);
 enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec);
 
+// ordered from worst to best
+enum midsema_TypeConvRank {
+    MIDSEMA_TYPE_CONV_FAILURE,
+    MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION,
+    MIDSEMA_TYPE_CONV_CONVERSION,
+    MIDSEMA_TYPE_CONV_PROMOTION,
+    MIDSEMA_TYPE_CONV_EXACT_MATCH,
+};
+
+// expects_prvalue          - does the destination expect a prvalue or a glvalue
+enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue);
+
+// expects_prvalue          - does the destination expect a prvalue or a glvalue
+enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue);
+
 // src_val                  - can be NULL if the value of src isnt known
 bool midsema_can_non_narrowing_implicit_conv_type(
     const struct midpar_Type *dest, const struct midpar_Type *src,
@@ -101,6 +122,8 @@ bool midsema_can_non_narrowing_implicit_conv_type(
 // out_val        - must not be NULL.
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_Value *out_val);
+
+struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self);
 
 #ifdef __cplusplus
 }

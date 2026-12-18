@@ -1,7 +1,10 @@
+void func(const int *p);
+void func(int *p);
+
 int main()
 {
-    int *(*(*p0)(int, char **)[5]);
-    int((*(*p1)[10])(int, char, ...)[20]);
+    int arr[10];
+    func(arr);
 
     return 0;
 }

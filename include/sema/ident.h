@@ -89,6 +89,8 @@ struct midsema_IdentPtr midsema_create_identptr(struct midsema_Ident *ident);
 struct midsema_IdentPtr midsema_identptr_to_last(struct midsema_Scope *parent);
 struct midsema_IdentPtr midsema_identptr_null(void);
 bool midsema_is_identptr_null(const struct midsema_IdentPtr *self);
+bool midsema_are_identptrs_eq(const struct midsema_IdentPtr *a,
+                              const struct midsema_IdentPtr *b);
 struct midsema_Ident *
 midsema_deref_identptr(const struct midsema_IdentPtr *self);
 

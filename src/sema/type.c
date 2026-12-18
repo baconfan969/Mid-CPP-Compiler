@@ -2,14 +2,17 @@
 #include "apint.h"
 #include "cmd.h"
 #include "dynstr.h"
+#include "generics/dynarray.h"
 #include "ints.h"
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
 #include "parser/ast.h"
 #include "parser/class.h"
+#include "parser/expr.h"
 #include "parser/type.h"
 #include "sema/class.h"
+#include "sema/expr.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "types.h"
@@ -1535,4 +1538,289 @@ bool midsema_can_non_narrowing_implicit_conv_type(
     }
 
     return false;
+}
+
+#if 0
+enum NumConvRank {
+    NUM_CONV_NONE,
+    NUM_CONV_TRUNC_OR_SIGN_SHIFT,
+};
+
+static enum NumConvRank int_conv_rank(enum midpar_TypeSpec dest,
+                                      enum midpar_TypeSpec src)
+{
+    bool dest_signed = midsema_typespec_is_signed_integral(dest);
+    bool src_signed = midsema_typespec_is_signed_integral(src);
+    int_least32_t dest_size = midsema_typespec_size(dest);
+    int_least32_t src_size = midsema_typespec_size(src);
+
+    if (dest_signed == src_signed) {
+        if (dest_size >= src_size)
+            return NUM_CONV_NONE;
+        else
+            return NUM_CONV_TRUNC_OR_SIGN_SHIFT;
+    } else if (src_signed && !dest_signed) {
+        return NUM_CONV_TRUNC_OR_SIGN_SHIFT;
+    } else if (!src_signed && dest_signed) {
+        if (dest_size > src_size)
+            return NUM_CONV_NONE;
+        else
+            return NUM_CONV_TRUNC_OR_SIGN_SHIFT;
+    }
+
+    MID_CRASH("integer conversion failed");
+}
+
+static enum NumConvRank flt_conv_rank(enum midpar_TypeSpec dest,
+                                      enum midpar_TypeSpec src)
+{
+    int_least32_t dest_size = midsema_typespec_size(dest);
+    int_least32_t src_size = midsema_typespec_size(src);
+
+    if (dest_size >= src_size)
+        return NUM_CONV_NONE;
+    else
+        return NUM_CONV_TRUNC_OR_SIGN_SHIFT;
+}
+
+static enum PtrConvRank {
+    PTR_CONV_FAILURE,
+    PTR_CONV_NONE,
+    PTR_CONV_CONV,
+} ptr_conv_rank(const struct midpar_Type *dest, const struct midpar_Type *src)
+{
+    if (src->spec == MIDPAR_TYPESPEC_VOID) {
+        return PTR_CONV_CONV;
+    } else if (dest->spec != src->spec) {
+        return PTR_CONV_FAILURE;
+    } else if (dest->spec == MIDPAR_TYPESPEC_STRUCT ||
+               dest->spec == MIDPAR_TYPESPEC_UNION) {
+        if (midsema_are_identptrs_eq(&dest->named, &src->named))
+            return PTR_CONV_NONE;
+
+        const struct midpar_Class *dest_class =
+            &midsema_deref_identptr(&dest->named)->def->class_;
+        const struct midpar_Class *src_class =
+            &midsema_deref_identptr(&src->named)->def->class_;
+
+        if (!dest_class || !src_class)
+            return PTR_CONV_FAILURE;
+
+        return midsema_class_inherits_from_base(dest_class, src_class);
+    } else if (dest->spec == MIDPAR_TYPESPEC_ENUM) {
+        if (midsema_are_identptrs_eq(&dest->named, &src->named))
+            return PTR_CONV_NONE;
+        else
+            return PTR_CONV_FAILURE;
+    } else if (dest->spec == MIDPAR_TYPESPEC_ARRAY) {
+        return ptr_conv_rank(&dest->array->elem, &src->array->elem);
+    } else if (dest->spec == MIDPAR_TYPESPEC_FPTR) {
+        if (dest->fptr->params.len != src->fptr->params.len)
+            return PTR_CONV_FAILURE;
+        if (dest->fptr->has_ellipsis != src->fptr->has_ellipsis)
+            return PTR_CONV_FAILURE;
+
+        for (mid_isize i = 0; i < dest->fptr->params.len; ++i) {
+            if (!midsema_types_are_same(&dest->fptr->params.arr[i],
+                                        &src->fptr->params.arr[i]))
+                return PTR_CONV_FAILURE;
+        }
+
+        return PTR_CONV_NONE;
+    } else {
+        return PTR_CONV_NONE;
+    }
+}
+#endif
+
+// out_conv_type            - the converted to type, can NOT be NULL.
+static bool can_do_lvalue_to_rvalue_conv(const struct midpar_Type *type,
+                                         struct midpar_Type *out_conv_type)
+{
+    if (!midsema_type_is_func(type) && !midsema_type_is_array(type)) {
+        if (midsema_type_is_incomplete(type))
+            return false;
+        else if (midsema_type_is_class(type))
+            *out_conv_type = midpar_copy_type(type);
+        else
+            *out_conv_type = midsema_cv_unqualify_type(type);
+    } else {
+        // FIXME: handle the rest of the cases
+        return false;
+    }
+
+    return true;
+}
+
+static struct midpar_Type arr_to_ptr_conv(const struct midpar_Type *arr)
+{
+    struct midpar_Type ptr = midpar_copy_type(&arr->array->elem);
+    midgen_dyninsert(&ptr.dquals, 0, (struct midpar_TypeDataQual){});
+    return ptr;
+}
+
+static struct midpar_Type integral_prom(const struct midpar_Type *src)
+{
+    bool is_signed = midsema_typespec_is_signed_integral(src->spec);
+    int_least32_t size = midsema_typespec_size(src->spec);
+
+    if (src->spec == MIDPAR_TYPESPEC_CHAR16 ||
+        src->spec == MIDPAR_TYPESPEC_CHAR32 ||
+        src->spec == MIDPAR_TYPESPEC_WCHAR) {
+        if (size < midtype_int_size || (is_signed && size == midtype_int_size))
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_INT, 0);
+        else if (!is_signed && size <= midtype_int_size)
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_UINT, 0);
+        else if (size < midtype_long_size ||
+                 (is_signed && size == midtype_long_size))
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_LONG, 0);
+        else if (!is_signed && size <= midtype_long_size)
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_ULONG, 0);
+        else if (size < midtype_longlong_size ||
+                 (is_signed && size == midtype_longlong_size))
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_LONGLONG, 0);
+        else
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_ULONGLONG, 0);
+    } else if (src->spec == MIDPAR_TYPESPEC_BOOL) {
+        return midpar_create_simple_type(MIDPAR_TYPESPEC_INT, 0);
+    } else if (midsema_typespec_conv_rank(src->spec) <
+               midsema_typespec_conv_rank(MIDPAR_TYPESPEC_INT)) {
+        if (size < midtype_int_size || (is_signed && size == midtype_int_size))
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_INT, 0);
+        else
+            return midpar_create_simple_type(MIDPAR_TYPESPEC_UINT, 0);
+    } else if (src->spec == MIDPAR_TYPESPEC_ENUM) {
+        MID_CRASH("performing integral conversion on enums isnt supported yet");
+    } else {
+        return midpar_copy_type(src);
+    }
+}
+
+static struct midpar_Type floating_promotion(const struct midpar_Type *src)
+{
+    if (src->spec == MIDPAR_TYPESPEC_FLOAT)
+        return midpar_create_simple_type(MIDPAR_TYPESPEC_DOUBLE, 0);
+    else
+        return midpar_copy_type(src);
+}
+
+// ignores qualifiers
+static bool can_do_ptr_conversion(const struct midpar_Type *dest,
+                                  const struct midpar_Type *src)
+{
+    if (src->spec == MIDPAR_TYPESPEC_NULLPTR) {
+        return true;
+    } else if (midsema_type_is_void_ptr(dest)) {
+        return true;
+    } else if (dest->spec == MIDPAR_TYPESPEC_STRUCT &&
+               src->spec == MIDPAR_TYPESPEC_STRUCT &&
+               midsema_n_indir(dest) == 1 && midsema_n_indir(src) == 1) {
+        const struct midpar_Class *src_class =
+            &midsema_deref_identptr(&src->named)->def->class_;
+        const struct midpar_Class *dest_class =
+            &midsema_deref_identptr(&src->named)->def->class_;
+        if (!src_class || !dest_class)
+            return false;
+        return midsema_class_inherits_from_base(src_class, dest_class);
+    } else if (midsema_typespec_is_named(dest->spec) ||
+               midsema_typespec_is_named(src->spec)) {
+        if (dest->spec != src->spec)
+            return false;
+        return midsema_are_identptrs_eq(&dest->named, &src->named);
+    } else {
+        return dest->spec == src->spec;
+    }
+}
+
+static bool can_do_qual_conversion(const struct midpar_Type *dest,
+                                   const struct midpar_Type *src)
+{
+    if (midsema_n_indir(dest) != midsema_n_indir(src))
+        return false;
+
+    // start at 1 cuz the top level cv qualifier doesnt matter
+    for (mid_isize i = 1; i < midsema_n_indir(dest); ++i) {
+        const struct midpar_TypeDataQual *dest_dq = &dest->dquals.arr[i];
+        const struct midpar_TypeDataQual *src_dq = &dest->dquals.arr[i];
+
+        if (src_dq->is_const != dest_dq->is_const)
+            return false;
+        if (src_dq->is_volatile != dest_dq->is_volatile)
+            return false;
+    }
+
+    return true;
+}
+
+enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
+{
+    enum midsema_TypeConvRank rank = MIDSEMA_TYPE_CONV_FAILURE;
+    struct midpar_Type cur = {};
+
+    if (midsema_type_is_func(src)) {
+        // FIXME: implement func to fptr conversion
+        goto end;
+    } else if (midsema_type_is_array(src)) {
+        cur = arr_to_ptr_conv(src);
+    } else if (midsema_is_glvalue(src_val_cat) && expects_prvalue) {
+        if (!can_do_lvalue_to_rvalue_conv(src, &cur))
+            goto end;
+    } else {
+        cur = midpar_copy_type(src);
+    }
+
+    if (midsema_types_have_same_base(dest, &cur, true)) {
+        rank = MIDSEMA_TYPE_CONV_EXACT_MATCH;
+        goto end;
+    }
+
+    bool did_prom = true;
+    if (midsema_type_is_integral(&cur))
+        cur = integral_prom(&cur);
+    else if (midsema_type_is_floating(&cur))
+        cur = floating_promotion(&cur);
+    else
+        did_prom = false;
+
+    if (did_prom && midsema_types_have_same_base(dest, &cur, true)) {
+        rank = MIDSEMA_TYPE_CONV_PROMOTION;
+        goto end;
+    }
+
+    if (midsema_n_indir(&cur) > 0) {
+        if (can_do_ptr_conversion(dest, &cur) &&
+            can_do_qual_conversion(dest, &cur))
+            rank = MIDSEMA_TYPE_CONV_CONVERSION;
+    } else if ((midsema_type_is_integral(&cur) ||
+                midsema_type_is_floating(&cur)) &&
+               (midsema_type_is_integral(dest) ||
+                midsema_type_is_floating(dest))) {
+        rank = MIDSEMA_TYPE_CONV_CONVERSION;
+    }
+
+end:
+    midpar_type_deinit(&cur);
+    return rank;
+}
+
+bool midsema_type_is_func(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_FUNC;
+}
+
+struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self)
+{
+    struct midpar_Type ret = midpar_copy_type(self);
+    ret.dquals.arr[0] = (struct midpar_TypeDataQual){};
+    return ret;
+}
+
+enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
+{
+    return midsema_get_std_type_conv_rank(dest, src, src_val_cat,
+                                          expects_prvalue);
 }
