@@ -1819,8 +1819,24 @@ struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self)
 
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue,
+    const struct midsema_Scope *scope)
 {
-    return midsema_get_std_type_conv_rank(dest, src, src_val_cat,
-                                          expects_prvalue);
+    enum midsema_TypeConvRank rank =
+        midsema_get_std_type_conv_rank(dest, src, src_val_cat, expects_prvalue);
+    if (rank != MIDSEMA_TYPE_CONV_FAILURE)
+        return rank;
+
+    if (midsema_type_is_class(dest)) {
+        const struct midpar_Class *class_ =
+            &midsema_deref_identptr(&dest->named)->def->class_;
+        if (!class_)
+            return MIDSEMA_TYPE_CONV_FAILURE;
+
+        if (midsema_class_can_implicit_convert_from(class_, src, src_val_cat,
+                                                    scope))
+            return MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION;
+    }
+
+    return MIDSEMA_TYPE_CONV_FAILURE;
 }

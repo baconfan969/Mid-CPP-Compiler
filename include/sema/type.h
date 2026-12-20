@@ -110,7 +110,8 @@ enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
 // expects_prvalue          - does the destination expect a prvalue or a glvalue
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, bool expects_prvalue);
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue,
+    const struct midsema_Scope *scope);
 
 // src_val                  - can be NULL if the value of src isnt known
 bool midsema_can_non_narrowing_implicit_conv_type(

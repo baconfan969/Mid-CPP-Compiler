@@ -6,13 +6,16 @@
 #include "parser/ast.h"
 #include "parser/astvec.h"
 #include "parser/class.h"
+#include "parser/expr.h"
 #include "parser/func_decl.h"
+#include "parser/type.h"
 #include "parser/var_decl.h"
 #include "sema/class_lit.h"
 #include "sema/expr_eval.h"
 #include "sema/func.h"
 #include "sema/ident.h"
 #include "sema/init_kind.h"
+#include "sema/lookup.h"
 #include "sema/scope.h"
 #include "sema/type.h"
 #include "sema/var.h"
@@ -315,7 +318,10 @@ struct midpar_FuncDecl *midsema_class_copy_ctor(const struct midpar_Class *self)
     return nullptr;
 }
 
-struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
+// only_implicit            - if true, explicit ctors are skipped and only
+//                            implicit ones are returned.
+static struct midpar_FuncDeclPVec
+get_class_ctors(const struct midpar_Class *self, bool only_implicit)
 {
     struct midpar_FuncDeclPVec ctors = {};
 
@@ -326,11 +332,24 @@ struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
             continue;
         if (!child->func_decl.is_tor || child->func_decl.is_dtor)
             continue;
+        if (only_implicit && child->func_decl.quals.is_explicit)
+            continue;
 
         midgen_dynpush(&ctors, &child->func_decl);
     }
 
     return ctors;
+}
+
+struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
+{
+    return get_class_ctors(self, false);
+}
+
+struct midpar_FuncDeclPVec
+midsema_class_implicit_ctors(const struct midpar_Class *self)
+{
+    return get_class_ctors(self, true);
 }
 
 struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self)
@@ -853,8 +872,7 @@ bool midsema_class_has_default_ctor(const struct midpar_Class *self)
     for (mid_isize i = 0; i < ctors.len; ++i) {
         if (midsema_func_is_default_ctor(ctors.arr[i]))
             return !ctors.arr[i]->quals.is_delete;
-        else if (!ctors.arr[i]->quals.is_delete &&
-                 !ctors.arr[i]->quals.is_default)
+        else if (midsema_func_is_user_provided(ctors.arr[i]))
             break;
     }
 
@@ -1102,3 +1120,43 @@ bool midsema_class_can_implicit_convert_from(const struct midpar_Class *self,
     }
 }
 */
+
+static bool type_is_of_class(const struct midpar_Type *type,
+                             const struct midpar_Class *class_)
+{
+    if (!midsema_type_is_class(type))
+        return false;
+
+    return midsema_are_identptrs_eq(&type->named, &class_->ident);
+}
+
+bool midsema_class_can_implicit_convert_from(const struct midpar_Class *self,
+                                             const struct midpar_Type *src,
+                                             enum midpar_ExprValueType val_cat,
+                                             const struct midsema_Scope *scope)
+{
+    if (type_is_of_class(src, self))
+        return true;
+
+    struct midpar_FuncDeclPVec ctors = midsema_class_implicit_ctors(self);
+    printf("n ctors = %" MID_PRIdsz "\n", ctors.len);
+
+    // we simulate a function call to reuse the function lookup code
+    const struct midpar_Expr call_arg = {.ret = *src, .valtype = val_cat};
+    struct midpar_FuncDeclPVec viables = midsema_viable_funcs(
+        &call_arg, 1, scope, &ctors, &(struct midpar_TypeDataQual){});
+    printf("n viables = %" MID_PRIdsz "\n", viables.len);
+    struct midpar_FuncDecl *best = midsema_best_viable_func(
+        &call_arg, 1, scope, &viables, &(struct midpar_TypeDataQual){});
+
+    midgen_dyndeinit(&viables);
+    midgen_dyndeinit(&ctors);
+
+    if (!best || best->quals.is_delete)
+        return false;
+
+    printf("best implicit conversion ctor at %" PRId32 ":%" PRId32 "\n",
+           MIDPAR_GET_START(best)->pos.line,
+           MIDPAR_GET_START(best)->pos.column);
+    return true;
+}

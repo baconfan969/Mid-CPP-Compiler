@@ -11,18 +11,24 @@
 extern "C" {
 #endif
 
-// this_quals - set to NULL to if "this" is explicitly passed
+// this_quals - the data qualifiers used by the implicit this parameter.
+//              set to NULL to if "this" is explicitly passed
 bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
+                            const struct midsema_Scope *call_scope,
                             const struct midpar_FuncDecl *func,
                             const struct midpar_TypeDataQual *this_quals);
-// this_quals - set to NULL to if "this" is explicitly passed
+// this_quals - the data qualifiers used by the implicit this parameter.
+//              set to NULL to if "this" is explicitly passed
 struct midpar_FuncDeclPVec
 midsema_viable_funcs(const struct midpar_Expr *args, mid_isize n_args,
+                     const struct midsema_Scope *call_scope,
                      const struct midpar_FuncDeclPVec *funcs,
                      const struct midpar_TypeDataQual *this_quals);
-// this_quals - set to NULL to if "this" is explicitly passed
+// this_quals - the data qualifiers used by the implicit this parameter.
+//              set to NULL to if "this" is explicitly passed
 struct midpar_FuncDecl *
 midsema_best_viable_func(const struct midpar_Expr *args, mid_isize n_args,
+                         const struct midsema_Scope *call_scope,
                          const struct midpar_FuncDeclPVec *funcs,
                          const struct midpar_TypeDataQual *this_quals);
 
@@ -37,6 +43,8 @@ struct midpar_FuncDecl *midsema_find_func(const char *name,
                                           bool is_qualified);
 struct midpar_FuncDeclPVec
 midsema_find_candidate_methods(const char *name, struct midsema_Scope *scope);
+// this_quals - the data qualifiers used by the implicit this parameter.
+//              set to NULL to if "this" is explicitly passed
 struct midpar_FuncDecl *
 midsema_find_method(const char *name, const struct midpar_Expr *args,
                     mid_isize n_args, struct midsema_Scope *scope,

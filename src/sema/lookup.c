@@ -179,7 +179,7 @@ struct midpar_FuncDecl *midsema_find_func(const char *name,
 
     struct midpar_FuncDecl *ret = NULL;
     if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, &funcs, NULL);
+        ret = midsema_best_viable_func(args, n_args, scope, &funcs, NULL);
 
     midgen_dyndeinit(&funcs);
     return ret;
@@ -208,7 +208,7 @@ midsema_find_method(const char *name, const struct midpar_Expr *args,
 
     struct midpar_FuncDecl *ret = NULL;
     if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, &funcs, this_quals);
+        ret = midsema_best_viable_func(args, n_args, scope, &funcs, this_quals);
 
     midgen_dyndeinit(&funcs);
     return ret;
@@ -230,7 +230,7 @@ struct midpar_FuncDecl *midsema_find_op_overload(enum midpar_ExprType op,
 
     struct midpar_FuncDecl *ret = NULL;
     if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, &funcs, NULL);
+        ret = midsema_best_viable_func(args, n_args, scope, &funcs, NULL);
 
     midgen_dyndeinit(&funcs);
     midgen_dyndeinit(&scopes);
@@ -284,6 +284,7 @@ static bool func_params_viable(mid_isize n_args, bool implicit_this,
 }
 
 bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
+                            const struct midsema_Scope *call_scope,
                             const struct midpar_FuncDecl *func,
                             const struct midpar_TypeDataQual *this_quals)
 {
@@ -295,7 +296,7 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
     if (!implicit_this && midsema_func_takes_implicit_this(func, false) &&
         !valid_this_arg(func, &args[0]))
         return false;
-    else if (implicit_this) {
+    else if (implicit_this && !midsema_func_is_ctor(func)) {
         if (!midsema_func_takes_implicit_this(func, false))
             return false;
         if ((this_quals->is_const && !func->quals.is_const) ||
@@ -320,9 +321,9 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
                                  param))
             return false;
         */
-        if (midsema_get_implicit_conv_rank(param, &cur_arg->ret,
-                                           cur_arg->valtype,
-                                           true) == MIDSEMA_TYPE_CONV_FAILURE)
+        if (midsema_get_implicit_conv_rank(
+                param, &cur_arg->ret, cur_arg->valtype, true, call_scope) ==
+            MIDSEMA_TYPE_CONV_FAILURE)
             return false;
     }
 
@@ -331,6 +332,7 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
 
 struct midpar_FuncDeclPVec
 midsema_viable_funcs(const struct midpar_Expr *args, mid_isize n_args,
+                     const struct midsema_Scope *call_scope,
                      const struct midpar_FuncDeclPVec *funcs,
                      const struct midpar_TypeDataQual *this_quals)
 {
@@ -338,7 +340,7 @@ midsema_viable_funcs(const struct midpar_Expr *args, mid_isize n_args,
 
     for (mid_isize i = 0; i < funcs->len; ++i) {
         auto func = funcs->arr[i];
-        if (midsema_is_func_viable(args, n_args, func, this_quals))
+        if (midsema_is_func_viable(args, n_args, call_scope, func, this_quals))
             midgen_dynpush(&ret, func);
     }
 
@@ -346,6 +348,7 @@ midsema_viable_funcs(const struct midpar_Expr *args, mid_isize n_args,
 }
 
 struct CmpViableFuncsInfo {
+    const struct midsema_Scope *call_scope;
     const struct midpar_Expr *args;
     mid_isize n_args;
 };
@@ -377,9 +380,9 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
         auto b_param = b->params.arr[i]->insts.arr[0];
 
         enum midsema_TypeConvRank a_rank = midsema_get_implicit_conv_rank(
-            &a_param->type, &arg->ret, arg->valtype, true);
+            &a_param->type, &arg->ret, arg->valtype, true, info->call_scope);
         enum midsema_TypeConvRank b_rank = midsema_get_implicit_conv_rank(
-            &b_param->type, &arg->ret, arg->valtype, true);
+            &b_param->type, &arg->ret, arg->valtype, true, info->call_scope);
 
         if (a_rank < b_rank)
             return -1;
@@ -392,15 +395,18 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
 
 struct midpar_FuncDecl *
 midsema_best_viable_func(const struct midpar_Expr *args, mid_isize n_args,
+                         const struct midsema_Scope *call_scope,
                          const struct midpar_FuncDeclPVec *funcs,
                          const struct midpar_TypeDataQual *this_quals)
 {
-    auto viable = midsema_viable_funcs(args, n_args, funcs, this_quals);
+    auto viable =
+        midsema_viable_funcs(args, n_args, call_scope, funcs, this_quals);
     if (viable.len == 0)
         return NULL;
 
     mid_qsort(viable.arr, viable.len, sizeof(*viable.arr), compare_viable_funcs,
-              &(struct CmpViableFuncsInfo){.args = args, .n_args = n_args});
+              &(struct CmpViableFuncsInfo){
+                  .call_scope = call_scope, .args = args, .n_args = n_args});
 
     auto ret = viable.arr[viable.len - 1];
     midgen_dyndeinit(&viable);

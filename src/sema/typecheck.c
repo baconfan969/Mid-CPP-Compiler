@@ -1708,7 +1708,11 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
     else if (inst->init.expr)
         midsema_typecheck_expr(inst->init.expr, scope, diags);
 
-    set_vdecl_init_kind(inst, scope, diags);
+    // parameters only get initialized if they actually have any kind of
+    // initializer
+    bool is_param = scope->type == MIDSEMA_SCOPETYPE_FUNC_PARAMS;
+    if (!is_param || inst->uses_init_list || inst->init.expr)
+        set_vdecl_init_kind(inst, scope, diags);
 
     if (midsema_var_is_constexpr(inst)) {
         typecheck_constexpr_var(inst, scope, diags);
