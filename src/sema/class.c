@@ -1145,7 +1145,6 @@ bool midsema_class_can_implicit_convert_from(
     struct midpar_FuncDeclPVec ctors =
         get_class_ctors(self, true, is_not_move_or_copy_ctor);
 
-    // we simulate a function call to reuse the function lookup code
     const struct midpar_Expr call_arg = {
         .ret = *src, .valtype = src_val_cat, .tok = src_tok};
     bool ambiguous;
@@ -1178,11 +1177,9 @@ bool midsema_class_can_copy_construct_from(
         *out_ctor = nullptr;
 
     struct midpar_FuncDeclPVec ctors = midsema_class_copy_ctors(self);
-    printf("n copy ctors = %" MID_PRIdsz "\n", ctors.len);
 
     // FIXME: check for implicitly defined copy ctors
 
-    // we simulate a function call to reuse the function lookup code
     const struct midpar_Expr call_arg = {
         .ret = *src, .valtype = src_val_cat, .tok = src_tok};
     bool ambiguous;
@@ -1200,7 +1197,41 @@ bool midsema_class_can_copy_construct_from(
 
     if (out_ctor)
         *out_ctor = best;
+    return !best->quals.is_delete &&
+           can_access_field(self, MIDPAR_GET_NODE(best),
+                            midsema_class_get_priviledge(self, scope));
+}
 
+bool midsema_class_can_move_construct_from(
+    const struct midpar_Class *self, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
+{
+    if (out_ctor)
+        *out_ctor = nullptr;
+
+    struct midpar_FuncDeclPVec ctors = midsema_class_move_ctors(self);
+
+    // FIXME: check for implicitly defined move ctors
+
+    const struct midpar_Expr call_arg = {
+        .ret = *src, .valtype = src_val_cat, .tok = src_tok};
+    bool ambiguous;
+    struct midpar_FuncDecl *best = midsema_best_viable_func(
+        &call_arg, 1, scope, &ctors, nullptr, &ambiguous);
+
+    midgen_dyndeinit(&ctors);
+
+    if (ambiguous)
+        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
+                                  "move constructor", src_tok));
+
+    if (!best)
+        return false;
+
+    if (out_ctor)
+        *out_ctor = best;
     return !best->quals.is_delete &&
            can_access_field(self, MIDPAR_GET_NODE(best),
                             midsema_class_get_priviledge(self, scope));

@@ -104,6 +104,13 @@ bool midsema_class_can_copy_construct_from(
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
+// out_ctor                 - optional, set to the copy constructor if its
+//                            user declared.
+bool midsema_class_can_move_construct_from(
+    const struct midpar_Class *self, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags);
 // returns true on success, returns false on failure. fails if the field doesn't
 // have a default value or if the default value isn't constexpr
 // out_val        - can't be NULL.

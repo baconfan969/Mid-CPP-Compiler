@@ -1685,17 +1685,23 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
             return true;
 
         struct midpar_FuncDecl *ctor;
-        if (!midsema_class_can_copy_construct_from(
+        bool move_init = true; // are we move or copy initalizing?
+        if (!midsema_class_can_move_construct_from(
                 class_, &inst->init.expr->ret, inst->init.expr->valtype,
                 inst->init.expr->tok, &ctor, scope, diags)) {
-            midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
-            return true;
+            move_init = false;
+            if (!midsema_class_can_copy_construct_from(
+                    class_, &inst->init.expr->ret, inst->init.expr->valtype,
+                    inst->init.expr->tok, &ctor, scope, diags)) {
+                midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+                return true;
+            }
         }
 
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
             &inst->type, &inst->init.expr->ret, inst->init.expr->valtype,
-            inst->init.expr->tok, false, &conv, scope, diags);
+            inst->init.expr->tok, move_init, &conv, scope, diags);
         assert(rank != MIDSEMA_TYPE_CONV_FAILURE);
         if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
             midsema_add_implicit_cast(&inst->type, inst->init.expr, conv);
