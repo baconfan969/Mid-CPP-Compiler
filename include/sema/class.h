@@ -50,8 +50,6 @@ mid_isize midsema_class_n_nonstatic_dfields(const struct midpar_Class *self);
 struct midpar_FuncDecl *
 midsema_class_default_ctor(const struct midpar_Class *self);
 struct midpar_FuncDecl *
-midsema_class_copy_ctor(const struct midpar_Class *self);
-struct midpar_FuncDecl *
 midsema_class_noninherited_default_ctor(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec
@@ -65,7 +63,6 @@ bool midsema_class_has_explicit_ctors(const struct midpar_Class *self);
 bool midsema_class_has_user_provided_ctors(const struct midpar_Class *self);
 bool midsema_class_has_user_provided_default_ctor(
     const struct midpar_Class *self);
-bool midsema_class_has_user_provided_copy_ctor(const struct midpar_Class *self);
 bool midsema_class_has_user_provided_dtor(const struct midpar_Class *self);
 bool midsema_class_has_trivial_dtor(const struct midpar_Class *self);
 // is the class a valid literal type?
@@ -80,7 +77,6 @@ bool midsema_class_has_default_memb_initializers(
 // default ctor
 bool midsema_union_has_variant_member(const struct midpar_Class *self);
 bool midsema_class_has_default_ctor(const struct midpar_Class *self);
-bool midsema_class_has_copy_ctor(const struct midpar_Class *self);
 bool midsema_class_is_trivially_constructible(const struct midpar_Class *self);
 bool midsema_class_is_ctor_trivial(const struct midpar_FuncDecl *ctor);
 bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self);

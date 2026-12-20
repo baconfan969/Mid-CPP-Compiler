@@ -304,21 +304,6 @@ midsema_class_default_ctor(const struct midpar_Class *self)
     return midsema_class_noninherited_default_ctor(self);
 }
 
-struct midpar_FuncDecl *midsema_class_copy_ctor(const struct midpar_Class *self)
-{
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midpar_ASTNode *child = self->childs.arr[i];
-        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
-            continue;
-
-        struct midpar_FuncDecl *func = &child->func_decl;
-        if (midsema_func_is_copy_ctor(func))
-            return func;
-    }
-
-    return nullptr;
-}
-
 // only_implicit            - if true, explicit ctors are skipped and only
 //                            implicit ones are returned.
 // condition                - optional, a function that a ctor needs to pass to
@@ -898,16 +883,6 @@ bool midsema_class_has_default_ctor(const struct midpar_Class *self)
     return false;
 }
 
-bool midsema_class_has_copy_ctor(const struct midpar_Class *self)
-{
-    const struct midpar_FuncDecl *ctor = midsema_class_copy_ctor(self);
-    // FIXME: check if class is implicitly copy constructible
-    if (!ctor)
-        return true;
-
-    return ctor->quals.is_default || !ctor->quals.is_delete;
-}
-
 static bool class_type_has_trivial_default_ctor(const struct midpar_Type *type)
 {
     assert(midsema_type_is_class(type));
@@ -975,15 +950,6 @@ bool midsema_class_has_user_provided_default_ctor(
         return false;
 
     const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
-    return ctor && midsema_func_is_user_provided(ctor);
-}
-
-bool midsema_class_has_user_provided_copy_ctor(const struct midpar_Class *self)
-{
-    if (!midsema_class_has_copy_ctor(self))
-        return false;
-
-    const struct midpar_FuncDecl *ctor = midsema_class_copy_ctor(self);
     return ctor && midsema_func_is_user_provided(ctor);
 }
 
