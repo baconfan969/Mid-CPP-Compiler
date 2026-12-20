@@ -544,6 +544,41 @@ static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
     expr->node = MIDPAR_GET_NODE(ctor);
 }
 
+static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
+                                    struct midpar_Expr *args, mid_isize n_args,
+                                    const struct midsema_Scope *scope)
+{
+    for (mid_isize i = 0; i < n_args; ++i) {
+        const struct midpar_Type *param =
+            &callee->params.arr[i]->insts.arr[0]->type;
+
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank;
+        if (midsema_type_is_ref(param))
+            rank =
+                midsema_get_ref_bind_rank(param, &args[i].ret, args[i].valtype,
+                                          param->lv_ref, &conv, scope);
+        else
+            rank = midsema_get_implicit_conv_rank(
+                param, &args[i].ret, args[i].valtype, true, &conv, scope);
+
+        if (rank == MIDSEMA_TYPE_CONV_EXACT_MATCH ||
+            rank == MIDSEMA_TYPE_CONV_FAILURE)
+            continue;
+
+        // FIXME: check if the implicit cast is constant
+        struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
+                                   .tok = args[i].tok,
+                                   .ret = midpar_copy_type(param),
+                                   .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
+                                   .valtype = MIDPAR_EXPRVALUE_PRVALUE,
+                                   .overloaded = false,
+                                   .typechecked = true};
+        midgen_dynpush(&cast.info.args, args[i]);
+        args[i] = cast;
+    }
+}
+
 static void typecheck_call_expr(struct midpar_Expr *expr,
                                 struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
@@ -551,6 +586,9 @@ static void typecheck_call_expr(struct midpar_Expr *expr,
     set_func_call_node(expr, scope, diags);
     if (!expr->node)
         return;
+
+    add_call_implicit_casts(&expr->node->func_decl, &expr->info.args.arr[1],
+                            expr->info.args.len - 1, scope);
 
     expr->ret = midpar_copy_type(&expr->node->func_decl.ret);
 

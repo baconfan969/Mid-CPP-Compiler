@@ -1,6 +1,7 @@
 #pragma once
 
 #include "parser/expr.h"
+#include "parser/func_decl.h"
 #include "parser/type.h"
 
 #ifdef __cplusplus
@@ -99,24 +100,42 @@ enum midsema_TypeConvRank {
     MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION,
     MIDSEMA_TYPE_CONV_CONVERSION,
     MIDSEMA_TYPE_CONV_PROMOTION,
+    MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH, // very minor adjustments like
+                                          // array decay
     MIDSEMA_TYPE_CONV_EXACT_MATCH,
 };
 
-// expects_prvalue          - does the destination expect a prvalue or a glvalue
+// expects_prvalue          - does the destination specifically expect a
+//                            prvalue?
 enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, bool expects_prvalue);
 
-// expects_prvalue          - does the destination expect a prvalue or a glvalue
+// expects_prvalue          - does the destination specifically expect a
+//                            prvalue?
+// out_conv_func            - optional, gets set to the function holding the
+//                            conversion if its user defined or user deleted,
+//                            otherwise its set to NULL.
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, bool expects_prvalue,
-    const struct midsema_Scope *scope);
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope);
 
 // src_val                  - can be NULL if the value of src isnt known
 bool midsema_can_non_narrowing_implicit_conv_type(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     const struct midlit_Value *src_val);
+
+// is_lv_ref                - true if we're binding to an lvalue reference,
+//                            false if we're binding to an rvalue reference.
+// out_conv_func            - optional, if a type conversion needed to be done,
+//                            this is set to the function holding the conversion
+//                            if its user defined or user deleted, otherwise its
+//                            set to NULL.
+enum midsema_TypeConvRank midsema_get_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool is_lv_ref,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope);
 
 // returns true on success, returns false if the type isn't constexpr default
 // constructible.

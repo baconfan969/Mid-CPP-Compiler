@@ -32,7 +32,7 @@ enum midpar_ExprType {
     MIDPAR_EXPRTYPE_NULLPTR_LIT,
     MIDPAR_EXPRTYPE_NUMLIT_END,
 
-    MIDPAR_EXPRTYPE_CONST_FOLD, // a constant folded expressio node
+    MIDPAR_EXPRTYPE_CONST_FOLD, // a constant folded expression node
 
     MIDPAR_EXPRTYPE_IDENTIFIER,
     MIDPAR_EXPRTYPE_THIS,
@@ -86,6 +86,7 @@ enum midpar_ExprType {
 
     // unary ops
     MIDPAR_EXPRTYPE_UNARYOP_START,
+    MIDPAR_EXPRTYPE_IMPLICIT_CAST,
     MIDPAR_EXPRTYPE_UNARY_SCOPE_RES, // example: ::X
     MIDPAR_EXPRTYPE_FUNC_CALL,       // not really a unary operator but close
                                      // enough
@@ -102,6 +103,7 @@ enum midpar_ExprType {
     MIDPAR_EXPRTYPE_PREFIX_DEC,
     MIDPAR_EXPRTYPE_BITWISE_NOT,
     MIDPAR_EXPRTYPE_LOGICAL_NOT,
+    MIDPAR_EXPRTYPE_C_STYLE_CAST,
     MIDPAR_EXPRTYPE_UNARY_PLUS,
     MIDPAR_EXPRTYPE_UNARY_MINUS,
     MIDPAR_EXPRTYPE_DEREF,

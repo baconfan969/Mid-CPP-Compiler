@@ -246,7 +246,7 @@ static bool param_has_default(const struct midpar_FuncDecl *func,
 static bool valid_this_arg(const struct midpar_FuncDecl *func,
                            const struct midpar_Expr *arg)
 {
-    assert(midsema_func_takes_implicit_this(func, false));
+    assert(midsema_func_takes_implicit_this(func));
 
     if (arg->ret.spec != MIDPAR_TYPESPEC_STRUCT &&
         arg->ret.spec != MIDPAR_TYPESPEC_UNION)
@@ -269,8 +269,7 @@ static bool func_params_viable(mid_isize n_args, bool implicit_this,
 {
     mid_isize n_params = func->params.len;
 
-    bool skip_first =
-        !implicit_this && midsema_func_takes_implicit_this(func, false);
+    bool skip_first = !implicit_this && midsema_func_takes_implicit_this(func);
     if (skip_first)
         --n_args;
 
@@ -283,6 +282,19 @@ static bool func_params_viable(mid_isize n_args, bool implicit_this,
     return false;
 }
 
+static enum midsema_TypeConvRank
+param_implicit_conv_rank(const struct midpar_Type *dest,
+                         const struct midpar_Expr *src,
+                         const struct midsema_Scope *scope)
+{
+    if (midsema_type_is_ref(dest))
+        return midsema_get_ref_bind_rank(dest, &src->ret, src->valtype,
+                                         dest->lv_ref, nullptr, scope);
+    else
+        return midsema_get_implicit_conv_rank(dest, &src->ret, src->valtype,
+                                              true, nullptr, scope);
+}
+
 bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
                             const struct midsema_Scope *call_scope,
                             const struct midpar_FuncDecl *func,
@@ -293,11 +305,11 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
     if (!func_params_viable(n_args, implicit_this, func))
         return false;
 
-    if (!implicit_this && midsema_func_takes_implicit_this(func, false) &&
+    if (!implicit_this && midsema_func_takes_implicit_this(func) &&
         !valid_this_arg(func, &args[0]))
         return false;
-    else if (implicit_this && !midsema_func_is_ctor(func)) {
-        if (!midsema_func_takes_implicit_this(func, false))
+    else if (implicit_this) {
+        if (!midsema_func_takes_implicit_this(func))
             return false;
         if ((this_quals->is_const && !func->quals.is_const) ||
             (this_quals->is_volatile && !func->quals.is_volatile))
@@ -309,20 +321,14 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
         // if this is passed and the function implicitly takes this we can skip
         // the first arg
         const struct midpar_Expr *cur_arg =
-            !implicit_this && midsema_func_takes_implicit_this(func, false)
+            !implicit_this && midsema_func_takes_implicit_this(func)
                 ? &args[param_i + 1]
                 : &args[param_i];
 
         const struct midpar_Type *param =
             &func->params.arr[param_i]->insts.arr[0]->type;
 
-        /*
-        if (!midsema_can_convert(&cur_arg->ret, cur_arg->valtype,
-                                 param))
-            return false;
-        */
-        if (midsema_get_implicit_conv_rank(
-                param, &cur_arg->ret, cur_arg->valtype, true, call_scope) ==
+        if (param_implicit_conv_rank(param, cur_arg, call_scope) ==
             MIDSEMA_TYPE_CONV_FAILURE)
             return false;
     }
@@ -379,10 +385,10 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
         auto a_param = a->params.arr[i]->insts.arr[0];
         auto b_param = b->params.arr[i]->insts.arr[0];
 
-        enum midsema_TypeConvRank a_rank = midsema_get_implicit_conv_rank(
-            &a_param->type, &arg->ret, arg->valtype, true, info->call_scope);
-        enum midsema_TypeConvRank b_rank = midsema_get_implicit_conv_rank(
-            &b_param->type, &arg->ret, arg->valtype, true, info->call_scope);
+        enum midsema_TypeConvRank a_rank =
+            param_implicit_conv_rank(&a_param->type, arg, info->call_scope);
+        enum midsema_TypeConvRank b_rank =
+            param_implicit_conv_rank(&b_param->type, arg, info->call_scope);
 
         if (a_rank < b_rank)
             return -1;

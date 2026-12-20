@@ -216,6 +216,9 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
     case MIDPAR_EXPRTYPE_UNARYOP_START:
         return "UNARYOP_START";
 
+    case MIDPAR_EXPRTYPE_IMPLICIT_CAST:
+        return "IMPLICIT_CAST";
+
     case MIDPAR_EXPRTYPE_UNARY_SCOPE_RES:
         return "UNARY_SCOPE_RES";
 
@@ -260,6 +263,9 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
 
     case MIDPAR_EXPRTYPE_LOGICAL_NOT:
         return "LOGICAL_NOT";
+
+    case MIDPAR_EXPRTYPE_C_STYLE_CAST:
+        return "C_STYLE_CAST";
 
     case MIDPAR_EXPRTYPE_UNARY_PLUS:
         return "UNARY_PLUS";

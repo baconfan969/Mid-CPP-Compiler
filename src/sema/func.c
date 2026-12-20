@@ -138,11 +138,8 @@ bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self)
     return ident->def == MIDPAR_GET_NODE(class);
 }
 
-bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self,
-                                      bool cnt_ctors)
+bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self)
 {
-    if (cnt_ctors && midsema_func_is_ctor(self))
-        return true;
     return midsema_func_is_method(self) && !midsema_func_is_ctor(self) &&
            !self->ret.squals.is_static;
 }

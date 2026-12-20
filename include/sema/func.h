@@ -28,9 +28,8 @@ bool midsema_func_is_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_default_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self);
-// cnt_ctors    - do constructors also count?
-bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self,
-                                      bool cnt_ctors);
+// ctors dont count
+bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self);
 struct midpar_Type
 midsema_func_implicit_this_type(const struct midpar_FuncDecl *self);
 bool midsema_func_is_main(const struct midpar_FuncDecl *self);

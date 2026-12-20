@@ -10,6 +10,7 @@
 #include "parser/ast.h"
 #include "parser/class.h"
 #include "parser/expr.h"
+#include "parser/func_decl.h"
 #include "parser/type.h"
 #include "sema/class.h"
 #include "sema/expr.h"
@@ -1756,6 +1757,9 @@ enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
 {
+    if (midsema_types_have_same_base(dest, src, true))
+        return MIDSEMA_TYPE_CONV_EXACT_MATCH;
+
     enum midsema_TypeConvRank rank = MIDSEMA_TYPE_CONV_FAILURE;
     struct midpar_Type cur = {};
 
@@ -1772,7 +1776,7 @@ enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
     }
 
     if (midsema_types_have_same_base(dest, &cur, true)) {
-        rank = MIDSEMA_TYPE_CONV_EXACT_MATCH;
+        rank = MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
         goto end;
     }
 
@@ -1820,8 +1824,11 @@ struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self)
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, bool expects_prvalue,
-    const struct midsema_Scope *scope)
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope)
 {
+    if (out_conv_func)
+        *out_conv_func = nullptr;
+
     enum midsema_TypeConvRank rank =
         midsema_get_std_type_conv_rank(dest, src, src_val_cat, expects_prvalue);
     if (rank != MIDSEMA_TYPE_CONV_FAILURE)
@@ -1834,9 +1841,51 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
             return MIDSEMA_TYPE_CONV_FAILURE;
 
         if (midsema_class_can_implicit_convert_from(class_, src, src_val_cat,
-                                                    scope))
+                                                    out_conv_func, scope))
             return MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION;
     }
 
     return MIDSEMA_TYPE_CONV_FAILURE;
+}
+
+// dest_top_const               - the destination's top level constness
+static bool can_ref_bind_val_cat(bool is_lv_ref, bool dest_top_const,
+                                 enum midpar_ExprValueType src_val_cat)
+{
+    if (!is_lv_ref)
+        return src_val_cat != MIDPAR_EXPRVALUE_LVALUE;
+
+    if (src_val_cat == MIDPAR_EXPRVALUE_LVALUE)
+        return true;
+    // const lvalue references can bind to rvalues
+    return dest_top_const;
+}
+
+enum midsema_TypeConvRank midsema_get_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool is_lv_ref,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope)
+{
+    if (out_conv_func)
+        *out_conv_func = nullptr;
+
+    const struct midpar_TypeDataQual *dest_top = &dest->dquals.arr[0];
+    const struct midpar_TypeDataQual *src_top = &src->dquals.arr[0];
+
+    if (midsema_types_have_same_base(dest, src, true)) {
+        if (src_top->is_const && !dest_top->is_const)
+            return MIDSEMA_TYPE_CONV_FAILURE;
+        if (src_top->is_volatile && !dest_top->is_volatile)
+            return MIDSEMA_TYPE_CONV_FAILURE;
+        return can_ref_bind_val_cat(is_lv_ref, dest_top->is_const, src_val_cat)
+                   ? MIDSEMA_TYPE_CONV_EXACT_MATCH
+                   : MIDSEMA_TYPE_CONV_FAILURE;
+    } else if (!is_lv_ref) {
+        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            dest, src, src_val_cat, true, out_conv_func, scope);
+        assert(rank != MIDSEMA_TYPE_CONV_EXACT_MATCH);
+        return rank;
+    } else {
+        return MIDSEMA_TYPE_CONV_FAILURE;
+    }
 }

@@ -1130,11 +1130,25 @@ static bool type_is_of_class(const struct midpar_Type *type,
     return midsema_are_identptrs_eq(&type->named, &class_->ident);
 }
 
-bool midsema_class_can_implicit_convert_from(const struct midpar_Class *self,
-                                             const struct midpar_Type *src,
-                                             enum midpar_ExprValueType val_cat,
-                                             const struct midsema_Scope *scope)
+static bool can_access_field(const struct midpar_Class *self,
+                             const struct midpar_ASTNode *field,
+                             const struct midsema_Scope *scope)
 {
+    enum midpar_ClassAccess access = midsema_class_field_access(self, field);
+    enum midpar_ClassAccess priviledge =
+        midsema_class_get_priviledge(self, scope);
+    return midsema_class_can_access_field(access, priviledge);
+}
+
+bool midsema_class_can_implicit_convert_from(
+    const struct midpar_Class *self, const struct midpar_Type *src,
+    enum midpar_ExprValueType val_cat,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *scope)
+{
+    if (out_conversion_func)
+        *out_conversion_func = nullptr;
+
     if (type_is_of_class(src, self))
         return true;
 
@@ -1143,20 +1157,25 @@ bool midsema_class_can_implicit_convert_from(const struct midpar_Class *self,
 
     // we simulate a function call to reuse the function lookup code
     const struct midpar_Expr call_arg = {.ret = *src, .valtype = val_cat};
-    struct midpar_FuncDeclPVec viables = midsema_viable_funcs(
-        &call_arg, 1, scope, &ctors, &(struct midpar_TypeDataQual){});
+    struct midpar_FuncDeclPVec viables =
+        midsema_viable_funcs(&call_arg, 1, scope, &ctors, nullptr);
     printf("n viables = %" MID_PRIdsz "\n", viables.len);
-    struct midpar_FuncDecl *best = midsema_best_viable_func(
-        &call_arg, 1, scope, &viables, &(struct midpar_TypeDataQual){});
+    struct midpar_FuncDecl *best =
+        midsema_best_viable_func(&call_arg, 1, scope, &viables, nullptr);
 
     midgen_dyndeinit(&viables);
     midgen_dyndeinit(&ctors);
 
-    if (!best || best->quals.is_delete)
+    if (!best)
         return false;
+
+    if (out_conversion_func)
+        *out_conversion_func = best;
 
     printf("best implicit conversion ctor at %" PRId32 ":%" PRId32 "\n",
            MIDPAR_GET_START(best)->pos.line,
            MIDPAR_GET_START(best)->pos.column);
-    return true;
+
+    return !best->quals.is_delete &&
+           can_access_field(self, MIDPAR_GET_NODE(best), scope);
 }

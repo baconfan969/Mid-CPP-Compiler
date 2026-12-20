@@ -477,7 +477,8 @@ static LLVMValueRef *get_call_args(const struct midpar_Expr *expr,
                                    mid_isize *out_n_args)
 {
     bool implicit_this =
-        midsema_func_takes_implicit_this(&expr->node->func_decl, true);
+        midsema_func_is_ctor(&expr->node->func_decl) ||
+        midsema_func_takes_implicit_this(&expr->node->func_decl);
 
     mid_isize n_args = expr->info.args.len - 1 + implicit_this;
     if (out_n_args)
@@ -824,8 +825,8 @@ static LLVMTypeRef *get_func_params(const struct midpar_ASTNode *node,
                                     LLVMContextRef context,
                                     mid_isize *out_n_params)
 {
-    bool implicit_this =
-        midsema_func_takes_implicit_this(&node->func_decl, true);
+    bool implicit_this = midsema_func_is_ctor(&node->func_decl) ||
+                         midsema_func_takes_implicit_this(&node->func_decl);
     mid_isize n_params = node->func_decl.params.len + implicit_this;
     if (out_n_params)
         *out_n_params = n_params;

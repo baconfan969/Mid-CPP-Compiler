@@ -28,6 +28,7 @@ bool midsema_is_comp_op(enum midpar_ExprType type);
 // checks for both regular and compound assignment
 bool midsema_is_assignment(enum midpar_ExprType type);
 bool midsema_is_memb_sel(enum midpar_ExprType type);
+bool midsema_is_cast(enum midpar_ExprType type);
 
 bool midsema_op_has_side_effects(enum midpar_ExprType type);
 

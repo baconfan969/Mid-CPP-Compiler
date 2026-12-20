@@ -3,6 +3,7 @@
 #include "ints.h"
 #include "literal.h"
 #include "parser/class.h"
+#include "parser/func_decl.h"
 #include "parser/var_decl.h"
 
 #ifdef __cplusplus
@@ -86,10 +87,13 @@ bool midsema_class_is_const_default_constructible(
     const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
 bool midsema_class_is_value_constructible(const struct midpar_Class *self,
                                           enum midpar_ClassAccess priviledge);
-// conversion_scope         - the scope the conversion occurs in
+// out_conversion_func      - optional, set to the function holding the
+//                            conversion if there is one, otherwise set to NULL.
+// conversion_scope         - the scope the conversion occurs in.
 bool midsema_class_can_implicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Type *src,
     enum midpar_ExprValueType val_cat,
+    struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *conversion_scope);
 // returns true on success, returns false on failure. fails if the field doesn't
 // have a default value or if the default value isn't constexpr

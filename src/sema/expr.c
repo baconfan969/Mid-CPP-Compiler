@@ -1,5 +1,6 @@
 #include "sema/expr.h"
 #include "macros.h"
+#include "parser/expr_type.h"
 
 bool midsema_is_glvalue(enum midpar_ExprValueType type)
 {
@@ -299,4 +300,15 @@ bool midsema_op_ltr_assoc(enum midpar_ExprType op)
 bool midsema_expr_uses_args(enum midpar_ExprType type)
 {
     return midsema_is_op(type);
+}
+
+bool midsema_is_cast(enum midpar_ExprType type)
+{
+    return type == MIDPAR_EXPRTYPE_IMPLICIT_CAST ||
+           type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST ||
+           type == MIDPAR_EXPRTYPE_CONSTCAST ||
+           type == MIDPAR_EXPRTYPE_DYNAMICCAST ||
+           type == MIDPAR_EXPRTYPE_REINTERPRETCAST ||
+           type == MIDPAR_EXPRTYPE_STATICCAST ||
+           type == MIDPAR_EXPRTYPE_C_STYLE_CAST;
 }
