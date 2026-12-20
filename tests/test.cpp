@@ -9,6 +9,8 @@ public:
 };
 
 void func_2(Class arg);
+void func_2(float arg);
+void func_2(long arg);
 
 void func_3(Class &&arg);
 

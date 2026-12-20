@@ -394,14 +394,24 @@ static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
     return ret;
 }
 
-// returns whether or not the ctor is correct
 static struct midpar_FuncDecl *
 typecheck_class_type_ctor_call(const struct midpar_Type *type,
-                               const struct midpar_Expr *args, mid_isize n_args)
+                               const struct midpar_Expr *args, mid_isize n_args,
+                               const struct midlex_Token *start,
+                               struct mid_DiagVec *diags)
 {
     auto ident = midsema_deref_identptr(&type->named);
-    return midsema_find_func(ident->name, args, n_args,
-                             ident->class_info.def_scope, true);
+
+    bool ambiguous;
+    struct midpar_FuncDecl *func =
+        midsema_find_func(ident->name, args, n_args,
+                          ident->class_info.def_scope, true, &ambiguous);
+
+    if (ambiguous)
+        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
+                                  "constructor", start));
+
+    return func;
 }
 
 // returns whether or not the ctor is correct
@@ -421,13 +431,17 @@ static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
 // returns true if a ctor was found, false otherwise.
 // out_ctor       - can not be NULL. set to NULL if there isn't a ctor, tho
 //                  that doesn't necessarily mean the function failed.
-bool typecheck_ctor_call(const struct midpar_Type *type,
-                         const struct midpar_Expr *args, mid_isize n_args,
-                         struct midpar_FuncDecl **out_ctor,
-                         const struct midsema_Scope *scope)
+static bool typecheck_ctor_call(const struct midpar_Type *type,
+                                const struct midpar_Expr *args,
+                                mid_isize n_args,
+                                const struct midlex_Token *start,
+                                struct midpar_FuncDecl **out_ctor,
+                                const struct midsema_Scope *scope,
+                                struct mid_DiagVec *diags)
 {
     if (midsema_type_is_class(type)) {
-        *out_ctor = typecheck_class_type_ctor_call(type, args, n_args);
+        *out_ctor =
+            typecheck_class_type_ctor_call(type, args, n_args, start, diags);
         return *out_ctor != nullptr;
     } else {
         *out_ctor = nullptr;
@@ -491,14 +505,20 @@ static void set_func_call_node(struct midpar_Expr *expr,
         // bum ass code
         bool is_method = midsema_is_memb_sel(lhs->type);
 
+        bool ambiguous;
         if (is_method)
-            expr->node = MIDPAR_GET_NODE(midsema_find_method(
-                lhs->ret.func.name, &expr->info.args.arr[1],
-                expr->info.args.len - 1, res, method_call_this_quals(expr)));
-        else
             expr->node = MIDPAR_GET_NODE(
-                midsema_find_func(lhs->ret.func.name, &expr->info.args.arr[1],
-                                  expr->info.args.len - 1, res, qualified));
+                midsema_find_method(lhs->ret.func.name, &expr->info.args.arr[1],
+                                    expr->info.args.len - 1, res,
+                                    method_call_this_quals(expr), &ambiguous));
+        else
+            expr->node = MIDPAR_GET_NODE(midsema_find_func(
+                lhs->ret.func.name, &expr->info.args.arr[1],
+                expr->info.args.len - 1, res, qualified, &ambiguous));
+
+        if (ambiguous)
+            midgen_dynpush(diags, middiag_ambiguous_func_call_err(
+                                      lhs->ret.func.name, expr->tok));
 
         if (!expr->node) {
             midgen_dynpush(diags, bad_overload_call_err(qual_name, lhs->tok));
@@ -536,7 +556,8 @@ static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
     mid_isize n_args = expr->info.args.len;
 
     struct midpar_FuncDecl *ctor;
-    if (!typecheck_ctor_call(type, args, n_args, &ctor, scope)) {
+    if (!typecheck_ctor_call(type, args, n_args, expr->tok, &ctor, scope,
+                             diags)) {
         midgen_dynpush(diags, no_matching_ctor_err(type, expr->tok));
         return;
     }
@@ -546,7 +567,8 @@ static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
 
 static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
                                     struct midpar_Expr *args, mid_isize n_args,
-                                    const struct midsema_Scope *scope)
+                                    const struct midsema_Scope *scope,
+                                    struct mid_DiagVec *diags)
 {
     for (mid_isize i = 0; i < n_args; ++i) {
         const struct midpar_Type *param =
@@ -555,13 +577,13 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank;
         if (midsema_type_is_ref(param))
-            rank = midsema_get_ref_bind_rank(param, &args[i].ret,
-                                             args[i].valtype, args[i].tok,
-                                             param->lv_ref, &conv, scope);
+            rank = midsema_get_ref_bind_rank(
+                param, &args[i].ret, args[i].valtype, args[i].tok,
+                param->lv_ref, &conv, scope, diags);
         else
             rank = midsema_get_implicit_conv_rank(param, &args[i].ret,
                                                   args[i].valtype, args[i].tok,
-                                                  true, &conv, scope);
+                                                  true, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_EXACT_MATCH ||
             rank == MIDSEMA_TYPE_CONV_FAILURE)
@@ -581,7 +603,7 @@ static void typecheck_call_expr(struct midpar_Expr *expr,
         return;
 
     add_call_implicit_casts(&expr->node->func_decl, &expr->info.args.arr[1],
-                            expr->info.args.len - 1, scope);
+                            expr->info.args.len - 1, scope, diags);
 
     expr->ret = midpar_copy_type(&expr->node->func_decl.ret);
 
@@ -1358,8 +1380,14 @@ static void typecheck_expr(struct midpar_Expr *expr,
             }
         }
 
-        struct midpar_FuncDecl *overload = midsema_find_op_overload(
-            expr->type, expr->info.args.arr, expr->info.args.len, scope);
+        bool ambiguous;
+        struct midpar_FuncDecl *overload =
+            midsema_find_op_overload(expr->type, expr->info.args.arr,
+                                     expr->info.args.len, scope, &ambiguous);
+        if (ambiguous)
+            midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
+                                      "operator overload", expr->tok));
+
         if (!overload)
             typecheck_op_expr(expr, scope, diags);
         else
@@ -1467,12 +1495,12 @@ cant_non_narrowing_implicit_conv_err(const struct midpar_Type *dest,
 static enum midsema_TypeConvRank non_narrowing_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope)
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     if (!src->constant)
         return midsema_get_non_narrowing_implicit_conv_rank(
             dest, &src->ret, src->valtype, src->tok, nullptr, expects_prvalue,
-            out_conv_func, scope);
+            out_conv_func, scope, diags);
 
     bool failed;
     struct midlit_Value val = midsema_eval_expr(src, scope, &failed, false);
@@ -1481,7 +1509,7 @@ static enum midsema_TypeConvRank non_narrowing_implicit_conv_rank(
     enum midsema_TypeConvRank rank =
         midsema_get_non_narrowing_implicit_conv_rank(
             dest, &src->ret, src->valtype, src->tok, &val, expects_prvalue,
-            out_conv_func, scope);
+            out_conv_func, scope, diags);
 
     midlit_value_deinit(&val);
     return rank;
@@ -1528,7 +1556,7 @@ static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
     for (mid_isize i = 0; i < n_exprs; ++i) {
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = non_narrowing_implicit_conv_rank(
-            &type->array->elem, &exprs[i], true, &conv, scope);
+            &type->array->elem, &exprs[i], true, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
             midgen_dynpush(
@@ -1567,7 +1595,7 @@ static bool typecheck_class_aggr_init(const struct midpar_Type *type,
 
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = non_narrowing_implicit_conv_rank(
-            field, &exprs[i], true, &conv, scope);
+            field, &exprs[i], true, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
             midgen_dynpush(
@@ -1659,7 +1687,7 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
         struct midpar_FuncDecl *ctor;
         if (!midsema_class_can_copy_construct_from(
                 class_, &inst->init.expr->ret, inst->init.expr->valtype,
-                inst->init.expr->tok, &ctor, scope)) {
+                inst->init.expr->tok, &ctor, scope, diags)) {
             midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
             return true;
         }
@@ -1667,7 +1695,7 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
             &inst->type, &inst->init.expr->ret, inst->init.expr->valtype,
-            inst->init.expr->tok, false, &conv, scope);
+            inst->init.expr->tok, false, &conv, scope, diags);
         assert(rank != MIDSEMA_TYPE_CONV_FAILURE);
         if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
             midsema_add_implicit_cast(&inst->type, inst->init.expr, conv);
@@ -1677,7 +1705,7 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
             &inst->type, &inst->init.expr->ret, inst->init.expr->valtype,
-            inst->init.expr->tok, false, &conv, scope);
+            inst->init.expr->tok, false, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
             midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
@@ -1893,7 +1921,8 @@ static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
         midsema_deref_identptr(&class->ident)->class_info.def_scope;
 
     if (!typecheck_ctor_call(&init->field->type, init->args, init->n_args,
-                             &init->ctor, class_scope))
+                             MIDPAR_GET_START(init), &init->ctor, class_scope,
+                             diags))
         midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
                                                    MIDPAR_GET_START(init)));
 }

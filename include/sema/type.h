@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diag.h"
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
@@ -120,7 +121,7 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope);
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags);
 // src_val                  - can be NULL if the value of src isnt known
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?
@@ -131,7 +132,8 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     const struct midlit_Value *src_val, bool expects_prvalue,
-    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope);
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags);
 
 // is_lv_ref                - true if we're binding to an lvalue reference,
 //                            false if we're binding to an rvalue reference.
@@ -143,7 +145,7 @@ enum midsema_TypeConvRank midsema_get_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope);
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags);
 
 // returns true on success, returns false if the type isn't constexpr default
 // constructible.

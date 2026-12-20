@@ -1,4 +1,5 @@
 #include "sema/lookup.h"
+#include "diag.h"
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "macros.h"
@@ -168,18 +169,16 @@ midsema_find_candidate_funcs(const char *name, const struct midpar_Expr *args,
     return funcs;
 }
 
-struct midpar_FuncDecl *midsema_find_func(const char *name,
-                                          const struct midpar_Expr *args,
-                                          mid_isize n_args,
-                                          struct midsema_Scope *scope,
-                                          bool is_qualified)
+struct midpar_FuncDecl *
+midsema_find_func(const char *name, const struct midpar_Expr *args,
+                  mid_isize n_args, struct midsema_Scope *scope,
+                  bool is_qualified, bool *out_ambiguous)
 {
     auto funcs =
         midsema_find_candidate_funcs(name, args, n_args, scope, is_qualified);
 
-    struct midpar_FuncDecl *ret = NULL;
-    if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, scope, &funcs, NULL);
+    struct midpar_FuncDecl *ret = midsema_best_viable_func(
+        args, n_args, scope, &funcs, nullptr, out_ambiguous);
 
     midgen_dyndeinit(&funcs);
     return ret;
@@ -199,7 +198,8 @@ midsema_find_candidate_methods(const char *name, struct midsema_Scope *scope)
 struct midpar_FuncDecl *
 midsema_find_method(const char *name, const struct midpar_Expr *args,
                     mid_isize n_args, struct midsema_Scope *scope,
-                    const struct midpar_TypeDataQual *this_quals)
+                    const struct midpar_TypeDataQual *this_quals,
+                    bool *out_ambiguous)
 {
     assert(this_quals);
     assert(scope->type == MIDSEMA_SCOPETYPE_CLASS);
@@ -208,7 +208,8 @@ midsema_find_method(const char *name, const struct midpar_Expr *args,
 
     struct midpar_FuncDecl *ret = NULL;
     if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, scope, &funcs, this_quals);
+        ret = midsema_best_viable_func(args, n_args, scope, &funcs, this_quals,
+                                       out_ambiguous);
 
     midgen_dyndeinit(&funcs);
     return ret;
@@ -217,7 +218,8 @@ midsema_find_method(const char *name, const struct midpar_Expr *args,
 struct midpar_FuncDecl *midsema_find_op_overload(enum midpar_ExprType op,
                                                  const struct midpar_Expr *args,
                                                  mid_isize n_args,
-                                                 struct midsema_Scope *scope)
+                                                 struct midsema_Scope *scope,
+                                                 bool *out_ambiguous)
 {
     struct midsema_ScopePVec scopes = {};
     add_nmspace_scope(scope, &scopes);
@@ -230,7 +232,8 @@ struct midpar_FuncDecl *midsema_find_op_overload(enum midpar_ExprType op,
 
     struct midpar_FuncDecl *ret = NULL;
     if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, scope, &funcs, NULL);
+        ret = midsema_best_viable_func(args, n_args, scope, &funcs, nullptr,
+                                       out_ambiguous);
 
     midgen_dyndeinit(&funcs);
     midgen_dyndeinit(&scopes);
@@ -287,13 +290,23 @@ param_implicit_conv_rank(const struct midpar_Type *dest,
                          const struct midpar_Expr *src,
                          const struct midsema_Scope *scope)
 {
+    // mask the diagnostics to prevent clogging the output with a bunch of the
+    // same diagnostics due to getting the conversion rank of the same
+    // parameters multiple times
+    struct mid_DiagVec tmp = {};
+
+    enum midsema_TypeConvRank rank;
     if (midsema_type_is_ref(dest))
-        return midsema_get_ref_bind_rank(dest, &src->ret, src->valtype,
-                                         src->tok, dest->lv_ref, nullptr,
-                                         scope);
+        rank =
+            midsema_get_ref_bind_rank(dest, &src->ret, src->valtype, src->tok,
+                                      dest->lv_ref, nullptr, scope, &tmp);
     else
-        return midsema_get_implicit_conv_rank(dest, &src->ret, src->valtype,
-                                              src->tok, true, nullptr, scope);
+        rank = midsema_get_implicit_conv_rank(dest, &src->ret, src->valtype,
+                                              src->tok, true, nullptr, scope,
+                                              &tmp);
+
+    midgen_dyndeinit(&tmp, middiag_deinit);
+    return rank;
 }
 
 bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
@@ -361,6 +374,8 @@ struct CmpViableFuncsInfo {
 };
 
 // returns 1 if a is better, -1 if b is better, and 0 if they're equal
+// a_raw                - supposed to be a const midpar_FuncDecl **.
+// b_raw                - supposed to be a const midpar_FuncDecl **.
 static int compare_viable_funcs(const void *a_raw, const void *b_raw,
                                 const void *info_raw)
 {
@@ -404,16 +419,31 @@ struct midpar_FuncDecl *
 midsema_best_viable_func(const struct midpar_Expr *args, mid_isize n_args,
                          const struct midsema_Scope *call_scope,
                          const struct midpar_FuncDeclPVec *funcs,
-                         const struct midpar_TypeDataQual *this_quals)
+                         const struct midpar_TypeDataQual *this_quals,
+                         bool *out_ambiguous)
 {
-    auto viable =
+    if (out_ambiguous)
+        *out_ambiguous = false;
+
+    if (funcs->len == 0)
+        return nullptr;
+
+    struct midpar_FuncDeclPVec viable =
         midsema_viable_funcs(args, n_args, call_scope, funcs, this_quals);
     if (viable.len == 0)
-        return NULL;
+        return nullptr;
+
+    struct CmpViableFuncsInfo info = {
+        .call_scope = call_scope, .args = args, .n_args = n_args};
 
     mid_qsort(viable.arr, viable.len, sizeof(*viable.arr), compare_viable_funcs,
-              &(struct CmpViableFuncsInfo){
-                  .call_scope = call_scope, .args = args, .n_args = n_args});
+              &info);
+
+    if (viable.len > 1 && out_ambiguous) {
+        *out_ambiguous =
+            compare_viable_funcs(&viable.arr[viable.len - 1],
+                                 &viable.arr[viable.len - 2], &info) == 0;
+    }
 
     auto ret = viable.arr[viable.len - 1];
     midgen_dyndeinit(&viable);

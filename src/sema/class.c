@@ -1166,7 +1166,7 @@ bool midsema_class_can_implicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     struct midpar_FuncDecl **out_conversion_func,
-    const struct midsema_Scope *scope)
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     if (out_conversion_func)
         *out_conversion_func = nullptr;
@@ -1178,30 +1178,25 @@ bool midsema_class_can_implicit_convert_from(
     // whether src can be implicitly converted to the ctor parameter
     struct midpar_FuncDeclPVec ctors =
         get_class_ctors(self, true, is_not_move_or_copy_ctor);
-    printf("n ctors = %" MID_PRIdsz "\n", ctors.len);
 
     // we simulate a function call to reuse the function lookup code
     const struct midpar_Expr call_arg = {
         .ret = *src, .valtype = src_val_cat, .tok = src_tok};
-    struct midpar_FuncDeclPVec viables =
-        midsema_viable_funcs(&call_arg, 1, scope, &ctors, nullptr);
-    printf("n viables = %" MID_PRIdsz "\n", viables.len);
-    struct midpar_FuncDecl *best =
-        midsema_best_viable_func(&call_arg, 1, scope, &viables, nullptr);
+    bool ambiguous;
+    struct midpar_FuncDecl *best = midsema_best_viable_func(
+        &call_arg, 1, scope, &ctors, nullptr, &ambiguous);
 
-    midgen_dyndeinit(&viables);
     midgen_dyndeinit(&ctors);
+
+    if (ambiguous)
+        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
+                                  "constructor", src_tok));
 
     if (!best)
         return false;
 
     if (out_conversion_func)
         *out_conversion_func = best;
-
-    printf("best implicit conversion ctor at %" PRId32 ":%" PRId32 "\n",
-           MIDPAR_GET_START(best)->pos.line,
-           MIDPAR_GET_START(best)->pos.column);
-
     return !best->quals.is_delete &&
            can_access_field(self, MIDPAR_GET_NODE(best),
                             midsema_class_get_priviledge(self, scope));
@@ -1210,7 +1205,8 @@ bool midsema_class_can_implicit_convert_from(
 bool midsema_class_can_copy_construct_from(
     const struct midpar_Class *self, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
-    struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope)
+    struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
     if (out_ctor)
         *out_ctor = nullptr;
@@ -1223,13 +1219,15 @@ bool midsema_class_can_copy_construct_from(
     // we simulate a function call to reuse the function lookup code
     const struct midpar_Expr call_arg = {
         .ret = *src, .valtype = src_val_cat, .tok = src_tok};
-    struct midpar_FuncDeclPVec viables =
-        midsema_viable_funcs(&call_arg, 1, scope, &ctors, nullptr);
-    struct midpar_FuncDecl *best =
-        midsema_best_viable_func(&call_arg, 1, scope, &viables, nullptr);
+    bool ambiguous;
+    struct midpar_FuncDecl *best = midsema_best_viable_func(
+        &call_arg, 1, scope, &ctors, nullptr, &ambiguous);
 
-    midgen_dyndeinit(&viables);
     midgen_dyndeinit(&ctors);
+
+    if (ambiguous)
+        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
+                                  "copy constructor", src_tok));
 
     if (!best)
         return false;
