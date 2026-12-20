@@ -1064,9 +1064,10 @@ static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
                                           const struct FuncArgValVec *f_args,
                                           bool *failed, int recursion_depth)
 {
-    if (!call->node)
-        MID_CRASH(
-            "evaluating calls to function ptrs hasn't been implemented yet");
+    if (!call->node) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
 
     const struct midpar_FuncDecl *func = &call->node->func_decl;
 
