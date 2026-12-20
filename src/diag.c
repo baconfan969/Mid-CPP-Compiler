@@ -200,6 +200,32 @@ struct mid_Diag middiag_type_id_w_name_warn(const struct midlex_Token *tok,
     };
 }
 
+struct mid_Diag middiag_ambiguous_call_err(const char *name,
+                                           const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg =
+            midcmd_fmt_to_str("can not resolve ambiguous call to '%s'", name),
+        .err = MIDDIAG_ERR_AMBIGIUOUS_CALL,
+        .type = MIDDIAG_TYPE_WARNING,
+    };
+}
+
+struct mid_Diag
+middiag_ambiguous_special_func_call_err(const char *kind,
+                                        const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("can not resolve ambiguous %s call", kind),
+        .err = MIDDIAG_ERR_AMBIGIUOUS_CALL,
+        .type = MIDDIAG_TYPE_WARNING,
+    };
+}
+
 struct mid_Diag middiag_ident_declared_here_note(const char *name,
                                                  const struct midlex_Token *tok)
 {

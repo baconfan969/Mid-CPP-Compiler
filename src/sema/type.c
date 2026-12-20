@@ -1823,8 +1823,9 @@ struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self)
 
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, bool expects_prvalue,
-    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope)
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope)
 {
     if (out_conv_func)
         *out_conv_func = nullptr;
@@ -1840,8 +1841,8 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
         if (!class_)
             return MIDSEMA_TYPE_CONV_FAILURE;
 
-        if (midsema_class_can_implicit_convert_from(class_, src, src_val_cat,
-                                                    out_conv_func, scope))
+        if (midsema_class_can_implicit_convert_from(
+                class_, src, src_val_cat, src_tok, out_conv_func, scope))
             return MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION;
     }
 
@@ -1861,10 +1862,60 @@ static bool can_ref_bind_val_cat(bool is_lv_ref, bool dest_top_const,
     return dest_top_const;
 }
 
+/*
+// returns 1 if lhs is better, -1 if rhs is better, 0 if they're equal
+// assumes both parameters are valid
+static int cmp_param_quals(const struct midpar_TypeDataQual *lhs,
+                           const struct midpar_TypeDataQual *rhs,
+                           const struct midpar_TypeDataQual *target)
+{
+    int const_cmp = 0;
+    if (!target->is_const) {
+        if (!lhs->is_const && rhs->is_const)
+            const_cmp = 1;
+        else if (lhs->is_const && !rhs->is_const)
+            const_cmp = -1;
+    }
+
+    int volatile_cmp = 0;
+    if (!target->is_volatile) {
+        if (!lhs->is_volatile && rhs->is_volatile)
+            volatile_cmp = 1;
+        else if (lhs->is_volatile && !rhs->is_volatile)
+            volatile_cmp = -1;
+    }
+
+    // are both ambiguous?
+    if (const_cmp == 0 && volatile_cmp == 0)
+        return 0;
+    // do they disagree?
+    else if (const_cmp == -volatile_cmp)
+        return 0;
+    else
+        return const_cmp;
+}
+ */
+
+static enum midsema_TypeConvRank
+ref_bind_dqual_rank(const struct midpar_TypeDataQual *dest,
+                    const struct midpar_TypeDataQual *src)
+{
+    if (memcmp(dest, src, sizeof(*dest)) == 0)
+        return MIDSEMA_TYPE_CONV_EXACT_MATCH;
+
+    if (src->is_const && !dest->is_const)
+        return MIDSEMA_TYPE_CONV_FAILURE;
+    else if (src->is_volatile && !dest->is_volatile)
+        return MIDSEMA_TYPE_CONV_FAILURE;
+
+    return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
+}
+
 enum midsema_TypeConvRank midsema_get_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, bool is_lv_ref,
-    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope)
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope)
 {
     if (out_conv_func)
         *out_conv_func = nullptr;
@@ -1877,12 +1928,12 @@ enum midsema_TypeConvRank midsema_get_ref_bind_rank(
             return MIDSEMA_TYPE_CONV_FAILURE;
         if (src_top->is_volatile && !dest_top->is_volatile)
             return MIDSEMA_TYPE_CONV_FAILURE;
-        return can_ref_bind_val_cat(is_lv_ref, dest_top->is_const, src_val_cat)
-                   ? MIDSEMA_TYPE_CONV_EXACT_MATCH
-                   : MIDSEMA_TYPE_CONV_FAILURE;
-    } else if (!is_lv_ref) {
+        if (!can_ref_bind_val_cat(is_lv_ref, dest_top->is_const, src_val_cat))
+            return MIDSEMA_TYPE_CONV_FAILURE;
+        return ref_bind_dqual_rank(dest_top, src_top);
+    } else if (!is_lv_ref || dest_top->is_const) {
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, src, src_val_cat, true, out_conv_func, scope);
+            dest, src, src_val_cat, src_tok, true, out_conv_func, scope);
         assert(rank != MIDSEMA_TYPE_CONV_EXACT_MATCH);
         return rank;
     } else {

@@ -555,27 +555,20 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank;
         if (midsema_type_is_ref(param))
-            rank =
-                midsema_get_ref_bind_rank(param, &args[i].ret, args[i].valtype,
-                                          param->lv_ref, &conv, scope);
+            rank = midsema_get_ref_bind_rank(param, &args[i].ret,
+                                             args[i].valtype, args[i].tok,
+                                             param->lv_ref, &conv, scope);
         else
-            rank = midsema_get_implicit_conv_rank(
-                param, &args[i].ret, args[i].valtype, true, &conv, scope);
+            rank = midsema_get_implicit_conv_rank(param, &args[i].ret,
+                                                  args[i].valtype, args[i].tok,
+                                                  true, &conv, scope);
 
         if (rank == MIDSEMA_TYPE_CONV_EXACT_MATCH ||
             rank == MIDSEMA_TYPE_CONV_FAILURE)
             continue;
 
         // FIXME: check if the implicit cast is constant
-        struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
-                                   .tok = args[i].tok,
-                                   .ret = midpar_copy_type(param),
-                                   .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
-                                   .valtype = MIDPAR_EXPRVALUE_PRVALUE,
-                                   .overloaded = false,
-                                   .typechecked = true};
-        midgen_dynpush(&cast.info.args, args[i]);
-        args[i] = cast;
+        midsema_add_implicit_cast(param, &args[i], conv);
     }
 }
 
@@ -1607,6 +1600,57 @@ static bool check_value_init(struct midpar_VarDeclInst *inst,
     return true;
 }
 
+static bool check_copy_init(struct midpar_VarDeclInst *inst,
+                            const struct midsema_Scope *scope,
+                            struct mid_DiagVec *diags)
+{
+    if (inst->uses_init_list || !inst->init.expr)
+        return false;
+    if (midsema_type_is_ref(&inst->type))
+        return false;
+
+    if (midsema_type_is_class(&inst->type)) {
+        const struct midpar_Class *class_ =
+            &midsema_deref_identptr(&inst->type.named)->def->class_;
+        if (!class_)
+            return true;
+
+        struct midpar_FuncDecl *ctor;
+        if (!midsema_class_can_copy_construct_from(
+                class_, &inst->init.expr->ret, inst->init.expr->valtype,
+                inst->init.expr->tok, &ctor, scope)) {
+            midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+            return true;
+        }
+
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            &inst->type, &inst->init.expr->ret, inst->init.expr->valtype,
+            inst->init.expr->tok, false, &conv, scope);
+        assert(rank != MIDSEMA_TYPE_CONV_FAILURE);
+        if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
+            midsema_add_implicit_cast(&inst->type, inst->init.expr, conv);
+
+        inst->ctor = ctor;
+    } else {
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            &inst->type, &inst->init.expr->ret, inst->init.expr->valtype,
+            inst->init.expr->tok, false, &conv, scope);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+            midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+            return true;
+        } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+            midsema_add_implicit_cast(&inst->type, inst->init.expr, conv);
+        }
+    }
+
+    inst->init_kind = MIDSEMA_INIT_COPY_INIT;
+    printf("copy init\n");
+    return true;
+}
+
 static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
                                 const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
@@ -1616,6 +1660,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
     if (check_aggregate_init(inst, scope, diags))
         return;
     if (check_value_init(inst, scope, diags))
+        return;
+    if (check_copy_init(inst, scope, diags))
         return;
 }
 

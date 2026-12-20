@@ -2,6 +2,7 @@
 
 #include "parser/expr.h"
 #include "parser/expr_type.h"
+#include "parser/func_decl.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,6 +40,13 @@ int32_t midsema_op_precedence(enum midpar_ExprType op);
 bool midsema_op_ltr_assoc(enum midpar_ExprType op);
 
 bool midsema_expr_uses_args(enum midpar_ExprType type);
+
+// replaces src with an implicit cast from src to dest
+// conv                 - if the cast uses a user-declared function, conv is the
+//                        function.
+void midsema_add_implicit_cast(const struct midpar_Type *dest,
+                               struct midpar_Expr *src,
+                               struct midpar_FuncDecl *conv);
 
 #ifdef __cplusplus
 }

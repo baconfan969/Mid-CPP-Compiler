@@ -1,6 +1,10 @@
 #include "sema/expr.h"
+#include "generics/dynarray.h"
 #include "macros.h"
+#include "parser/ast.h"
+#include "parser/expr.h"
 #include "parser/expr_type.h"
+#include "parser/type.h"
 
 bool midsema_is_glvalue(enum midpar_ExprValueType type)
 {
@@ -311,4 +315,18 @@ bool midsema_is_cast(enum midpar_ExprType type)
            type == MIDPAR_EXPRTYPE_REINTERPRETCAST ||
            type == MIDPAR_EXPRTYPE_STATICCAST ||
            type == MIDPAR_EXPRTYPE_C_STYLE_CAST;
+}
+
+void midsema_add_implicit_cast(const struct midpar_Type *dest,
+                               struct midpar_Expr *src,
+                               struct midpar_FuncDecl *conv)
+{
+    struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
+                               .tok = src->tok,
+                               .ret = midpar_copy_type(dest),
+                               .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
+                               .valtype = MIDPAR_EXPRVALUE_PRVALUE,
+                               .typechecked = true};
+    midgen_dynpush(&cast.info.args, *src);
+    *src = cast;
 }

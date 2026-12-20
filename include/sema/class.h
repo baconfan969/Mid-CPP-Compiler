@@ -4,6 +4,7 @@
 #include "literal.h"
 #include "parser/class.h"
 #include "parser/func_decl.h"
+#include "parser/type.h"
 #include "parser/var_decl.h"
 
 #ifdef __cplusplus
@@ -54,6 +55,10 @@ midsema_class_noninherited_default_ctor(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec
 midsema_class_implicit_ctors(const struct midpar_Class *self);
+struct midpar_FuncDeclPVec
+midsema_class_copy_ctors(const struct midpar_Class *self);
+struct midpar_FuncDeclPVec
+midsema_class_move_ctors(const struct midpar_Class *self);
 struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self);
 bool midsema_class_has_explicit_ctors(const struct midpar_Class *self);
 bool midsema_class_has_user_provided_ctors(const struct midpar_Class *self);
@@ -92,9 +97,15 @@ bool midsema_class_is_value_constructible(const struct midpar_Class *self,
 // conversion_scope         - the scope the conversion occurs in.
 bool midsema_class_can_implicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Type *src,
-    enum midpar_ExprValueType val_cat,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *conversion_scope);
+// out_ctor                 - optional, set to the copy constructor if its
+//                            user declared.
+bool midsema_class_can_copy_construct_from(
+    const struct midpar_Class *self, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope);
 // returns true on success, returns false on failure. fails if the field doesn't
 // have a default value or if the default value isn't constexpr
 // out_val        - can't be NULL.

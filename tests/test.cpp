@@ -4,6 +4,8 @@ void func(int *p);
 class Class {
 public:
     Class(int x);
+
+    Class(const Class &);
 };
 
 void func_2(Class arg);
@@ -18,6 +20,10 @@ int main()
     func_2(10);
 
     func_3(arr[0]);
+
+    Class x = 10;
+    int y = 20;
+    int z = 30.f;
 
     return 0;
 }

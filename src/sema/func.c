@@ -6,6 +6,7 @@
 #include "parser/type.h"
 #include "parser/var_decl.h"
 #include "sema/class.h"
+#include "sema/ident.h"
 #include "sema/type.h"
 #include "sema/typecheck.h"
 
@@ -86,11 +87,26 @@ bool midsema_func_is_default_ctor(const struct midpar_FuncDecl *self)
     return self->params.len == 0;
 }
 
+static bool requires_one_arg(const struct midpar_FuncDecl *self)
+{
+    if (self->params.len < 1)
+        return false;
+
+    struct midpar_Expr **defaults =
+        midpar_func_ident(self)->func_info.default_args;
+
+    if (defaults[0])
+        return false;
+    // if there are multiple parameters we gotta check if all the rest of them
+    // have default arguments
+    return self->params.len == 1 || defaults[1];
+}
+
 bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self)
 {
     if (!midsema_func_is_ctor(self))
         return false;
-    if (self->params.len != 1)
+    if (!requires_one_arg(self))
         return false;
 
     const struct midpar_ASTNode *class_node = MIDPAR_GET_PARENT(self);
@@ -98,25 +114,23 @@ bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self)
     const struct midpar_Class *class = &class_node->class_;
 
     // copy constructors have the signature
-    // ClassName(const ClassName &)
+    // ClassName(ClassName &)
+    // with optional cv qualifiers
 
     const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
     if (!midsema_type_is_class(param))
         return false;
-    if (!param->lv_ref || !param->dquals.arr[0].is_const)
+    if (!param->lv_ref)
         return false;
 
-    const struct midsema_Ident *ident = midsema_deref_identptr(&param->named);
-    // class is guaranteed to be the definition of the class cuz there's a
-    // function inside it
-    return ident->def == MIDPAR_GET_NODE(class);
+    return midsema_are_identptrs_eq(&param->named, &class->ident);
 }
 
 bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self)
 {
     if (!midsema_func_is_ctor(self))
         return false;
-    if (self->params.len != 1)
+    if (!requires_one_arg(self))
         return false;
 
     const struct midpar_ASTNode *class_node = MIDPAR_GET_PARENT(self);
@@ -132,10 +146,7 @@ bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self)
     if (!param->rv_ref)
         return false;
 
-    const struct midsema_Ident *ident = midsema_deref_identptr(&param->named);
-    // class is guaranteed to be the definition of the class cuz there's a
-    // function inside it
-    return ident->def == MIDPAR_GET_NODE(class);
+    return midsema_are_identptrs_eq(&param->named, &class->ident);
 }
 
 bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self)

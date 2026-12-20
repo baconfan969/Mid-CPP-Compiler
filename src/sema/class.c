@@ -1,4 +1,5 @@
 #include "sema/class.h"
+#include "diag.h"
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "literal.h"
@@ -320,8 +321,11 @@ struct midpar_FuncDecl *midsema_class_copy_ctor(const struct midpar_Class *self)
 
 // only_implicit            - if true, explicit ctors are skipped and only
 //                            implicit ones are returned.
+// condition                - optional, a function that a ctor needs to pass to
+//                            be added.
 static struct midpar_FuncDeclPVec
-get_class_ctors(const struct midpar_Class *self, bool only_implicit)
+get_class_ctors(const struct midpar_Class *self, bool only_implicit,
+                bool condition(const struct midpar_FuncDecl *func))
 {
     struct midpar_FuncDeclPVec ctors = {};
 
@@ -335,6 +339,9 @@ get_class_ctors(const struct midpar_Class *self, bool only_implicit)
         if (only_implicit && child->func_decl.quals.is_explicit)
             continue;
 
+        if (condition && !condition(&child->func_decl))
+            continue;
+
         midgen_dynpush(&ctors, &child->func_decl);
     }
 
@@ -343,13 +350,25 @@ get_class_ctors(const struct midpar_Class *self, bool only_implicit)
 
 struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
 {
-    return get_class_ctors(self, false);
+    return get_class_ctors(self, false, nullptr);
 }
 
 struct midpar_FuncDeclPVec
 midsema_class_implicit_ctors(const struct midpar_Class *self)
 {
-    return get_class_ctors(self, true);
+    return get_class_ctors(self, true, nullptr);
+}
+
+struct midpar_FuncDeclPVec
+midsema_class_copy_ctors(const struct midpar_Class *self)
+{
+    return get_class_ctors(self, false, midsema_func_is_copy_ctor);
+}
+
+struct midpar_FuncDeclPVec
+midsema_class_move_ctors(const struct midpar_Class *self)
+{
+    return get_class_ctors(self, false, midsema_func_is_move_ctor);
 }
 
 struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self)
@@ -1132,17 +1151,20 @@ static bool type_is_of_class(const struct midpar_Type *type,
 
 static bool can_access_field(const struct midpar_Class *self,
                              const struct midpar_ASTNode *field,
-                             const struct midsema_Scope *scope)
+                             enum midpar_ClassAccess priviledge)
 {
     enum midpar_ClassAccess access = midsema_class_field_access(self, field);
-    enum midpar_ClassAccess priviledge =
-        midsema_class_get_priviledge(self, scope);
     return midsema_class_can_access_field(access, priviledge);
+}
+
+static bool is_not_move_or_copy_ctor(const struct midpar_FuncDecl *func)
+{
+    return !midsema_func_is_copy_ctor(func) && !midsema_func_is_move_ctor(func);
 }
 
 bool midsema_class_can_implicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Type *src,
-    enum midpar_ExprValueType val_cat,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope)
 {
@@ -1152,11 +1174,15 @@ bool midsema_class_can_implicit_convert_from(
     if (type_is_of_class(src, self))
         return true;
 
-    struct midpar_FuncDeclPVec ctors = midsema_class_implicit_ctors(self);
+    // skip move or copy ctors to prevent infinite recursion from trying to tell
+    // whether src can be implicitly converted to the ctor parameter
+    struct midpar_FuncDeclPVec ctors =
+        get_class_ctors(self, true, is_not_move_or_copy_ctor);
     printf("n ctors = %" MID_PRIdsz "\n", ctors.len);
 
     // we simulate a function call to reuse the function lookup code
-    const struct midpar_Expr call_arg = {.ret = *src, .valtype = val_cat};
+    const struct midpar_Expr call_arg = {
+        .ret = *src, .valtype = src_val_cat, .tok = src_tok};
     struct midpar_FuncDeclPVec viables =
         midsema_viable_funcs(&call_arg, 1, scope, &ctors, nullptr);
     printf("n viables = %" MID_PRIdsz "\n", viables.len);
@@ -1177,5 +1203,75 @@ bool midsema_class_can_implicit_convert_from(
            MIDPAR_GET_START(best)->pos.column);
 
     return !best->quals.is_delete &&
-           can_access_field(self, MIDPAR_GET_NODE(best), scope);
+           can_access_field(self, MIDPAR_GET_NODE(best),
+                            midsema_class_get_priviledge(self, scope));
 }
+
+bool midsema_class_can_copy_construct_from(
+    const struct midpar_Class *self, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope)
+{
+    if (out_ctor)
+        *out_ctor = nullptr;
+
+    struct midpar_FuncDeclPVec ctors = midsema_class_copy_ctors(self);
+    printf("n copy ctors = %" MID_PRIdsz "\n", ctors.len);
+
+    // FIXME: check for implicitly defined copy ctors
+
+    // we simulate a function call to reuse the function lookup code
+    const struct midpar_Expr call_arg = {
+        .ret = *src, .valtype = src_val_cat, .tok = src_tok};
+    struct midpar_FuncDeclPVec viables =
+        midsema_viable_funcs(&call_arg, 1, scope, &ctors, nullptr);
+    struct midpar_FuncDecl *best =
+        midsema_best_viable_func(&call_arg, 1, scope, &viables, nullptr);
+
+    midgen_dyndeinit(&viables);
+    midgen_dyndeinit(&ctors);
+
+    if (!best)
+        return false;
+
+    if (out_ctor)
+        *out_ctor = best;
+
+    return !best->quals.is_delete &&
+           can_access_field(self, MIDPAR_GET_NODE(best),
+                            midsema_class_get_priviledge(self, scope));
+}
+
+/*
+// returns 1 if lhs is better, -1 if rhs is better, 0 if they're equal
+// assumes both parameters are valid
+static int cmp_param_quals(const struct midpar_TypeDataQual *lhs,
+                           const struct midpar_TypeDataQual *rhs,
+                           const struct midpar_TypeDataQual *target)
+{
+    int const_cmp = 0;
+    if (!target->is_const) {
+        if (!lhs->is_const && rhs->is_const)
+            const_cmp = 1;
+        else if (lhs->is_const && !rhs->is_const)
+            const_cmp = -1;
+    }
+
+    int volatile_cmp = 0;
+    if (!target->is_volatile) {
+        if (!lhs->is_volatile && rhs->is_volatile)
+            volatile_cmp = 1;
+        else if (lhs->is_volatile && !rhs->is_volatile)
+            volatile_cmp = -1;
+    }
+
+    // are both ambiguous?
+    if (const_cmp == 0 && volatile_cmp == 0)
+        return 0;
+    // do they disagree?
+    else if (const_cmp == -volatile_cmp)
+        return 0;
+    else
+        return const_cmp;
+}
+*/

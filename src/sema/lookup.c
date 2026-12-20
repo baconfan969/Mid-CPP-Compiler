@@ -289,10 +289,11 @@ param_implicit_conv_rank(const struct midpar_Type *dest,
 {
     if (midsema_type_is_ref(dest))
         return midsema_get_ref_bind_rank(dest, &src->ret, src->valtype,
-                                         dest->lv_ref, nullptr, scope);
+                                         src->tok, dest->lv_ref, nullptr,
+                                         scope);
     else
         return midsema_get_implicit_conv_rank(dest, &src->ret, src->valtype,
-                                              true, nullptr, scope);
+                                              src->tok, true, nullptr, scope);
 }
 
 bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
