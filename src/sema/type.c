@@ -1515,30 +1515,60 @@ bool can_non_narrowing_implicit_conv_int_to_float(
         return false;
 }
 
-bool midsema_can_non_narrowing_implicit_conv_type(
-    const struct midpar_Type *dest, const struct midpar_Type *src,
-    const struct midlit_Value *src_val)
+// assumes dest and src are either an int or a float each
+static enum midsema_TypeConvRank
+non_narrowing_basic_conv_rank(const struct midpar_Type *dest,
+                              const struct midpar_Type *src)
 {
+    if (dest->spec == src->spec)
+        return MIDSEMA_TYPE_CONV_EXACT_MATCH;
+    else if (midsema_type_is_integral(dest) != midsema_type_is_integral(src))
+        return MIDSEMA_TYPE_CONV_CONVERSION;
+
+    int dest_rank = midsema_typespec_conv_rank(dest->spec);
+    int src_rank = midsema_typespec_conv_rank(src->spec);
+
+    if (dest_rank > src_rank)
+        return MIDSEMA_TYPE_CONV_PROMOTION;
+    else
+        return MIDSEMA_TYPE_CONV_CONVERSION;
+}
+
+enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midlit_Value *src_val, bool expects_prvalue,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope)
+{
+    if (out_conv_func)
+        *out_conv_func = nullptr;
+
     bool src_flt = midsema_type_is_floating(src);
     bool dest_flt = midsema_type_is_floating(dest);
     bool src_int = midsema_type_is_integral(src);
     bool dest_int = midsema_type_is_integral(dest);
 
     if (src_flt && dest_int) {
-        return false;
-    }
-    if (src_flt && dest_flt) {
+        return MIDSEMA_TYPE_CONV_FAILURE;
+    } else if (src_flt && dest_flt) {
         return can_non_narrowing_implicit_conv_floats(dest->spec, src->spec,
-                                                      src_val);
+                                                      src_val)
+                   ? non_narrowing_basic_conv_rank(dest, src)
+                   : MIDSEMA_TYPE_CONV_FAILURE;
     } else if (src_int && dest_int) {
         return can_non_narrowing_implicit_conv_ints(dest->spec, src->spec,
-                                                    src_val);
+                                                    src_val)
+                   ? non_narrowing_basic_conv_rank(dest, src)
+                   : MIDSEMA_TYPE_CONV_FAILURE;
     } else if (src_int && dest_flt) {
         return can_non_narrowing_implicit_conv_int_to_float(dest->spec,
-                                                            src->spec, src_val);
+                                                            src->spec, src_val)
+                   ? non_narrowing_basic_conv_rank(dest, src)
+                   : MIDSEMA_TYPE_CONV_FAILURE;
     }
 
-    return false;
+    return midsema_get_implicit_conv_rank(
+        dest, src, src_val_cat, src_tok, expects_prvalue, out_conv_func, scope);
 }
 
 #if 0

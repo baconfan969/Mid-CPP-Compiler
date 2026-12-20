@@ -1464,27 +1464,50 @@ cant_non_narrowing_implicit_conv_err(const struct midpar_Type *dest,
     return ret;
 }
 
-static bool can_non_narrowing_implicit_conv(const struct midpar_Type *dest,
-                                            const struct midpar_Expr *src,
-                                            const struct midsema_Scope *scope)
+static enum midsema_TypeConvRank non_narrowing_implicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope)
 {
     if (!src->constant)
-        return midsema_can_non_narrowing_implicit_conv_type(dest, &src->ret,
-                                                            nullptr);
+        return midsema_get_non_narrowing_implicit_conv_rank(
+            dest, &src->ret, src->valtype, src->tok, nullptr, expects_prvalue,
+            out_conv_func, scope);
 
     bool failed;
     struct midlit_Value val = midsema_eval_expr(src, scope, &failed, false);
     assert(!failed);
 
-    bool ret =
-        midsema_can_non_narrowing_implicit_conv_type(dest, &src->ret, &val);
+    enum midsema_TypeConvRank rank =
+        midsema_get_non_narrowing_implicit_conv_rank(
+            dest, &src->ret, src->valtype, src->tok, &val, expects_prvalue,
+            out_conv_func, scope);
 
     midlit_value_deinit(&val);
+    return rank;
+}
+
+static struct mid_Diag
+can_not_default_init_remaining_fields_err(const struct midpar_Type *type,
+                                          const struct midlex_Token *tok)
+{
+    char *type_str = midsema_type_to_str(type, nullptr);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "can't default initialize the remaining fields of '%s'", type_str),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(type_str);
     return ret;
 }
 
 static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
-                                    const struct midpar_Expr *exprs,
+                                    struct midpar_Expr *exprs,
                                     mid_isize n_exprs,
                                     const struct midlex_Token *start,
                                     const struct midsema_Scope *scope,
@@ -1494,15 +1517,26 @@ static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
         midgen_dynpush(diags, excess_elements_in_aggr_init(
                                   n_exprs, type->array->len, start));
         return false;
+    } else if (type->array->len_expr && (size_t)n_exprs < type->array->len) {
+        if (!midsema_type_is_default_constructible(&type->array->elem, scope)) {
+            midgen_dynpush(
+                diags, can_not_default_init_remaining_fields_err(type, start));
+            return false;
+        }
     }
 
     for (mid_isize i = 0; i < n_exprs; ++i) {
-        if (!can_non_narrowing_implicit_conv(&type->array->elem, &exprs[i],
-                                             scope)) {
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = non_narrowing_implicit_conv_rank(
+            &type->array->elem, &exprs[i], true, &conv, scope);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
             midgen_dynpush(
                 diags, cant_non_narrowing_implicit_conv_err(
                            &type->array->elem, &exprs[i].ret, exprs[i].tok));
             return false;
+        } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+            midsema_add_implicit_cast(&type->array->elem, &exprs[i], conv);
         }
     }
 
@@ -1510,7 +1544,7 @@ static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
 }
 
 static bool typecheck_class_aggr_init(const struct midpar_Type *type,
-                                      const struct midpar_Expr *exprs,
+                                      struct midpar_Expr *exprs,
                                       mid_isize n_exprs,
                                       const struct midlex_Token *start,
                                       const struct midsema_Scope *scope,
@@ -1529,12 +1563,19 @@ static bool typecheck_class_aggr_init(const struct midpar_Type *type,
     }
 
     for (mid_isize i = 0; i < n_exprs; ++i) {
-        if (!can_non_narrowing_implicit_conv(&dfields.arr[i]->type, &exprs[i],
-                                             scope)) {
+        const struct midpar_Type *field = &dfields.arr[i]->type;
+
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = non_narrowing_implicit_conv_rank(
+            field, &exprs[i], true, &conv, scope);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
             midgen_dynpush(
                 diags, cant_non_narrowing_implicit_conv_err(
                            &dfields.arr[i]->type, &exprs[i].ret, exprs[i].tok));
             goto failure;
+        } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+            midsema_add_implicit_cast(field, &exprs[i], conv);
         }
     }
 
@@ -1548,7 +1589,7 @@ failure:
 
 // returns true on success, false if there were any errors
 static bool typecheck_aggregate_init(const struct midpar_Type *type,
-                                     const struct midpar_Expr *exprs,
+                                     struct midpar_Expr *exprs,
                                      mid_isize n_exprs,
                                      const struct midlex_Token *start,
                                      const struct midsema_Scope *scope,
@@ -1665,6 +1706,7 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
         return;
 }
 
+/*
 static void typecheck_vdecl_init_list(struct midpar_VarDeclInst *inst,
                                       const struct midsema_Scope *scope,
                                       struct mid_DiagVec *diags)
@@ -1677,6 +1719,7 @@ static void typecheck_vdecl_init_list(struct midpar_VarDeclInst *inst,
         midgen_dynpush(
             diags, no_matching_ctor_err(&inst->type, MIDPAR_GET_START(inst)));
 }
+*/
 
 static struct mid_Diag
 uninited_constexpr_var_err(const char *name, const struct midlex_Token *tok)
@@ -1787,9 +1830,7 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
 {
     inst->typechecked = true;
 
-    if (inst->uses_init_list)
-        typecheck_vdecl_init_list(inst, scope, diags);
-    else if (inst->init.expr)
+    if (inst->init.expr)
         midsema_typecheck_expr(inst->init.expr, scope, diags);
 
     // parameters only get initialized if they actually have any kind of

@@ -14,7 +14,7 @@ void func_3(Class &&arg);
 
 int main()
 {
-    int arr[10];
+    int arr[10]{10, 'a'};
     func(arr);
 
     func_2(10);
@@ -24,6 +24,8 @@ int main()
     Class x = 10;
     int y = 20;
     int z = 30.f;
+
+    Class class_arr[2]{10, 20.f};
 
     return 0;
 }
