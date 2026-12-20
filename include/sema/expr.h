@@ -41,7 +41,7 @@ bool midsema_op_ltr_assoc(enum midpar_ExprType op);
 
 bool midsema_expr_uses_args(enum midpar_ExprType type);
 
-// replaces src with an implicit cast from src to dest
+// replaces src with an implicit cast from src to cvref unqualified dest
 // conv                 - if the cast uses a user-declared function, conv is the
 //                        function.
 void midsema_add_implicit_cast(const struct midpar_Type *dest,

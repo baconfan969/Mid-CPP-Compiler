@@ -1761,6 +1761,14 @@ struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self)
     return ret;
 }
 
+struct midpar_Type midsema_cvref_unqualify_type(const struct midpar_Type *self)
+{
+    struct midpar_Type ret = midsema_cv_unqualify_type(self);
+    ret.lv_ref = false;
+    ret.rv_ref = false;
+    return ret;
+}
+
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
@@ -1879,4 +1887,77 @@ enum midsema_TypeConvRank midsema_get_ref_bind_rank(
     } else {
         return MIDSEMA_TYPE_CONV_FAILURE;
     }
+}
+
+bool midsema_type_derives_from_base(const struct midpar_Type *type,
+                                    const struct midpar_Type *base)
+{
+    if (!midsema_type_is_class(type) || !midsema_type_is_class(base))
+        return false;
+
+    const struct midpar_Class *type_class =
+        &midsema_deref_identptr(&type->named)->def->class_;
+    const struct midpar_Class *base_class =
+        &midsema_deref_identptr(&base->named)->def->class_;
+    if (!type_class || !base_class)
+        return false;
+
+    return midsema_class_inherits_from_base(type_class, base_class);
+}
+
+bool midsema_apply_copy_init(const struct midpar_Type *dest,
+                             struct midpar_Expr *src,
+                             struct midpar_FuncDecl **out_ctor,
+                             const struct midsema_Scope *scope,
+                             struct mid_DiagVec *diags)
+{
+    if (out_ctor)
+        *out_ctor = nullptr;
+
+    if (midsema_type_derives_from_base(&src->ret, dest)) {
+        const struct midpar_Class *class_ =
+            &midsema_deref_identptr(&dest->named)->def->class_;
+        if (!class_)
+            return false;
+
+        if (!midsema_class_can_copy_or_move_construct_from(
+                class_, &src->ret, src->valtype, src->tok, out_ctor, scope,
+                diags)) {
+            return false;
+        }
+    } else if (midsema_type_is_class(dest) ||
+               midsema_type_is_class(&src->ret)) {
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            dest, &src->ret, src->valtype, src->tok, false, &conv, scope,
+            diags);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE)
+            return false;
+        assert(rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION);
+
+        midsema_add_implicit_cast(dest, src, conv);
+
+        if (midsema_type_is_class(dest)) {
+            const struct midpar_Class *class_ =
+                &midsema_deref_identptr(&dest->named)->def->class_;
+            if (!class_ || !midsema_class_can_copy_or_move_construct_from(
+                               class_, &src->ret, src->valtype, src->tok,
+                               out_ctor, scope, diags)) {
+                return false;
+            }
+        }
+    } else {
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            dest, &src->ret, src->valtype, src->tok, false, &conv, scope,
+            diags);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE)
+            return false;
+        else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
+            midsema_add_implicit_cast(dest, src, conv);
+    }
+
+    return true;
 }

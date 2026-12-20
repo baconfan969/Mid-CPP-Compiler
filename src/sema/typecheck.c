@@ -574,23 +574,20 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
         const struct midpar_Type *param =
             &callee->params.arr[i]->insts.arr[0]->type;
 
-        struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank;
-        if (midsema_type_is_ref(param))
-            rank = midsema_get_ref_bind_rank(
+        if (midsema_type_is_ref(param)) {
+            struct midpar_FuncDecl *conv;
+            enum midsema_TypeConvRank rank = midsema_get_ref_bind_rank(
                 param, &args[i].ret, args[i].valtype, args[i].tok,
                 param->lv_ref, &conv, scope, diags);
-        else
-            rank = midsema_get_implicit_conv_rank(param, &args[i].ret,
-                                                  args[i].valtype, args[i].tok,
-                                                  true, &conv, scope, diags);
 
-        if (rank == MIDSEMA_TYPE_CONV_EXACT_MATCH ||
-            rank == MIDSEMA_TYPE_CONV_FAILURE)
-            continue;
-
-        // FIXME: check if the implicit cast is constant
-        midsema_add_implicit_cast(param, &args[i], conv);
+            if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH &&
+                rank != MIDSEMA_TYPE_CONV_FAILURE)
+                // FIXME: check if the implicit cast is constant
+                midsema_add_implicit_cast(param, &args[i], conv);
+        } else {
+            // FIXME: record the ctor used in the expr tree
+            midsema_apply_copy_init(param, &args[i], nullptr, scope, diags);
+        }
     }
 }
 
@@ -1678,47 +1675,12 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
     if (midsema_type_is_ref(&inst->type))
         return false;
 
-    if (midsema_type_is_class(&inst->type)) {
-        const struct midpar_Class *class_ =
-            &midsema_deref_identptr(&inst->type.named)->def->class_;
-        if (!class_)
-            return true;
+    struct midpar_Expr *other = inst->init.expr;
 
-        struct midpar_FuncDecl *ctor;
-        bool move_init = true; // are we move or copy initalizing?
-        if (!midsema_class_can_move_construct_from(
-                class_, &inst->init.expr->ret, inst->init.expr->valtype,
-                inst->init.expr->tok, &ctor, scope, diags)) {
-            move_init = false;
-            if (!midsema_class_can_copy_construct_from(
-                    class_, &inst->init.expr->ret, inst->init.expr->valtype,
-                    inst->init.expr->tok, &ctor, scope, diags)) {
-                midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
-                return true;
-            }
-        }
-
-        struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            &inst->type, &inst->init.expr->ret, inst->init.expr->valtype,
-            inst->init.expr->tok, move_init, &conv, scope, diags);
-        assert(rank != MIDSEMA_TYPE_CONV_FAILURE);
-        if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
-            midsema_add_implicit_cast(&inst->type, inst->init.expr, conv);
-
-        inst->ctor = ctor;
-    } else {
-        struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            &inst->type, &inst->init.expr->ret, inst->init.expr->valtype,
-            inst->init.expr->tok, false, &conv, scope, diags);
-
-        if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
-            midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
-            return true;
-        } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-            midsema_add_implicit_cast(&inst->type, inst->init.expr, conv);
-        }
+    if (!midsema_apply_copy_init(&inst->type, other, &inst->ctor, scope,
+                                 diags)) {
+        midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+        return true;
     }
 
     inst->init_kind = MIDSEMA_INIT_COPY_INIT;

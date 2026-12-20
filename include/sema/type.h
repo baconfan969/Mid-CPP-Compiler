@@ -47,6 +47,8 @@ bool midsema_type_is_array(const struct midpar_Type *type);
 bool midsema_type_is_array_of_class(const struct midpar_Type *type);
 bool midsema_type_is_func(const struct midpar_Type *type);
 bool midsema_type_is_aggregate(const struct midpar_Type *type);
+bool midsema_type_derives_from_base(const struct midpar_Type *type,
+                                    const struct midpar_Type *base);
 // lvls of indir doesn't matter here
 bool midsema_type_is_typecheckable(const struct midpar_Type *type);
 bool midsema_type_is_trivially_constructible(const struct midpar_Type *type);
@@ -147,6 +149,16 @@ enum midsema_TypeConvRank midsema_get_ref_bind_rank(
     bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags);
 
+// returns true on success, false on failure.
+// may insert implicit type conversions in src.
+// out_ctor                 - optional, points to a user declared ctor if one
+//                            was used.
+bool midsema_apply_copy_init(const struct midpar_Type *dest,
+                             struct midpar_Expr *src,
+                             struct midpar_FuncDecl **out_ctor,
+                             const struct midsema_Scope *scope,
+                             struct mid_DiagVec *diags);
+
 // returns true on success, returns false if the type isn't constexpr default
 // constructible.
 // out_val        - must not be NULL.
@@ -154,6 +166,7 @@ bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_Value *out_val);
 
 struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self);
+struct midpar_Type midsema_cvref_unqualify_type(const struct midpar_Type *self);
 
 #ifdef __cplusplus
 }

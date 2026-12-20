@@ -293,19 +293,39 @@ param_implicit_conv_rank(const struct midpar_Type *dest,
     // mask the diagnostics to prevent clogging the output with a bunch of the
     // same diagnostics due to getting the conversion rank of the same
     // parameters multiple times
-    struct mid_DiagVec tmp = {};
+    struct mid_DiagVec diags_mask = {};
 
     enum midsema_TypeConvRank rank;
-    if (midsema_type_is_ref(dest))
-        rank =
-            midsema_get_ref_bind_rank(dest, &src->ret, src->valtype, src->tok,
-                                      dest->lv_ref, nullptr, scope, &tmp);
-    else
+    if (midsema_type_is_ref(dest)) {
+        rank = midsema_get_ref_bind_rank(dest, &src->ret, src->valtype,
+                                         src->tok, dest->lv_ref, nullptr, scope,
+                                         &diags_mask);
+    } else {
+        struct midpar_FuncDecl *conv;
         rank = midsema_get_implicit_conv_rank(dest, &src->ret, src->valtype,
-                                              src->tok, true, nullptr, scope,
-                                              &tmp);
+                                              src->tok, true, &conv, scope,
+                                              &diags_mask);
 
-    midgen_dyndeinit(&tmp, middiag_deinit);
+        if (midsema_type_is_class(dest) && conv && midsema_func_is_ctor(conv)) {
+            assert(rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION);
+            // can we construct from the temporary produced by the user provided
+            // converting ctor?
+            struct midpar_Type tmp = midsema_cvref_unqualify_type(dest);
+
+            struct midpar_Class *class_ =
+                &midsema_deref_identptr(&dest->named)->def->class_;
+            if (!class_ || !midsema_class_can_copy_or_move_construct_from(
+                               class_, &tmp, MIDPAR_EXPRVALUE_PRVALUE, src->tok,
+                               nullptr, scope, &diags_mask))
+                rank = MIDSEMA_TYPE_CONV_FAILURE;
+
+            midpar_type_deinit(&tmp);
+        } else if (midsema_type_is_class(dest) && conv) {
+            MID_CRASH("handling type cast overloads not implemented yet");
+        }
+    }
+
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
     return rank;
 }
 

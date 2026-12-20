@@ -6,7 +6,7 @@ public:
     Class(int x);
 
     Class(Class &);
-    Class(Class &&);
+    Class(Class &&) = delete;
 };
 
 void func_2(Class arg);

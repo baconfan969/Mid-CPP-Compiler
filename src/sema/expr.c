@@ -5,6 +5,7 @@
 #include "parser/expr.h"
 #include "parser/expr_type.h"
 #include "parser/type.h"
+#include "sema/type.h"
 
 bool midsema_is_glvalue(enum midpar_ExprValueType type)
 {
@@ -323,7 +324,7 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
 {
     struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
                                .tok = src->tok,
-                               .ret = midpar_copy_type(dest),
+                               .ret = midsema_cvref_unqualify_type(dest),
                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
                                .valtype = MIDPAR_EXPRVALUE_PRVALUE,
                                .typechecked = true};
