@@ -97,7 +97,7 @@ struct midpar_TypeFunc {
 
 struct midpar_Type {
     union {
-        struct midsema_IdentPtr named; // used by classes, structs, enums, etc.
+        struct midsema_IdentPtr named; // used by structs, unions and enums.
         struct midpar_TypeFunc func;
         struct midpar_TypeFPtr *fptr;
         struct midpar_TypeArray *array;
@@ -141,11 +141,11 @@ struct midpar_Type midpar_parse_type_in_expr(midlex_TokenIter start,
                                              struct midsema_Scope *scope,
                                              struct midpar_Allocators *allocs,
                                              struct mid_DiagVec *diags);
-struct midpar_Type midpar_parse_base(midlex_TokenIter start,
-                                     midlex_TokenIter *out_end,
-                                     struct midsema_Scope *scope,
-                                     struct midpar_Allocators *allocs,
-                                     struct mid_DiagVec *diags);
+struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags);
 struct midpar_Type midpar_parse_type_no_base(
     midlex_TokenIter start, midlex_TokenIter *out_end,
     const struct midpar_Type *base, struct midsema_Scope *scope,

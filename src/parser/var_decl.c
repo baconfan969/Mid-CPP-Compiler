@@ -417,7 +417,7 @@ midlex_TokenIter midpar_parse_var_decl(
 {
     midlex_TokenIter base_end;
     auto base =
-        midpar_parse_base(start, &base_end, parent_scope, allocs, diags);
+        midpar_parse_type_base(start, &base_end, parent_scope, allocs, diags);
 
     midlex_TokenIter end = midpar_parse_var_decl_inst_list(
         base_end, end_types, n_end_types, &base, &self->insts, self,

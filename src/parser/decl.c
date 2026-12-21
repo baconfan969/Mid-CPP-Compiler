@@ -88,7 +88,7 @@ static bool is_definitely_functional_cast(midlex_TokenIter start,
 
     midlex_TokenIter lparen;
     struct midpar_Type base =
-        midpar_parse_base(start, &lparen, scope, allocs, diags);
+        midpar_parse_type_base(start, &lparen, scope, allocs, diags);
 
     midlex_TokenIter rparen = midpar_find_twin_paren(lparen, nullptr);
     if (!rparen)

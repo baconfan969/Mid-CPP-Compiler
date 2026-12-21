@@ -330,11 +330,11 @@ static struct midpar_Type type_name_type(midlex_TokenIter ident_end,
 // parses the type specifier and its preceding qualifiers
 // static const int *const &x
 // ^^^^^^^^^^^^^^^^
-struct midpar_Type midpar_parse_base(midlex_TokenIter start,
-                                     midlex_TokenIter *out_end,
-                                     struct midsema_Scope *scope,
-                                     struct midpar_Allocators *allocs,
-                                     struct mid_DiagVec *diags)
+struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
+                                          midlex_TokenIter *out_end,
+                                          struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags)
 {
     struct midpar_Type ret = {};
 
@@ -925,7 +925,7 @@ midpar_parse_type(midlex_TokenIter start, midlex_TokenIter *out_end,
 {
     midlex_TokenIter i;
     struct midpar_Type base =
-        midpar_parse_base(start, &i, scope, allocs, diags);
+        midpar_parse_type_base(start, &i, scope, allocs, diags);
 
     struct midpar_Type ret = midpar_parse_type_no_base(
         i, out_end, &base, scope, out_declname, is_type_id, allocs, diags);
@@ -942,7 +942,7 @@ struct midpar_Type midpar_parse_type_in_expr(midlex_TokenIter start,
 {
     midlex_TokenIter i;
     struct midpar_Type base =
-        midpar_parse_base(start, &i, scope, allocs, diags);
+        midpar_parse_type_base(start, &i, scope, allocs, diags);
 
     struct midpar_Type ret = parse_type_no_base_impl(
         i, out_end, &base, scope, nullptr, true, true, allocs, diags);
