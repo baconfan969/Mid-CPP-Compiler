@@ -13,6 +13,7 @@ enum midsema_InitKind {
     MIDSEMA_INIT_DIRECT_INIT,
     MIDSEMA_INIT_LIST_INIT,
     MIDSEMA_INIT_AGGREGATE_INIT,
+    MIDSEMA_INIT_REFERENCE_INIT,
 };
 
 #ifdef __cplusplus

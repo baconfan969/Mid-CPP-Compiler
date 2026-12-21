@@ -1666,6 +1666,39 @@ static bool check_value_init(struct midpar_VarDeclInst *inst,
     return true;
 }
 
+static bool check_ref_init(struct midpar_VarDeclInst *inst,
+                           const struct midsema_Scope *scope,
+                           struct mid_DiagVec *diags)
+{
+    if (!midsema_type_is_ref(&inst->type))
+        return false;
+
+    if (inst->uses_init_list)
+        MID_CRASH("ref initialization using an init list not implemented yet");
+
+    if (!inst->init.expr) {
+        midgen_dynpush(diags, var_not_constructible_err(inst, "reference"));
+        return true;
+    }
+
+    struct midpar_Expr *init = inst->init.expr;
+
+    struct midpar_FuncDecl *conv;
+    enum midsema_TypeConvRank rank = midsema_get_ref_bind_rank(
+        &inst->type, &init->ret, init->valtype, init->tok, inst->type.lv_ref,
+        &conv, scope, diags);
+    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        midgen_dynpush(diags, var_not_constructible_err(inst, "reference"));
+        return true;
+    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+        midsema_add_implicit_cast(&inst->type, init, conv);
+    }
+
+    inst->init_kind = MIDSEMA_INIT_REFERENCE_INIT;
+    printf("ref init\n");
+    return true;
+}
+
 static bool check_copy_init(struct midpar_VarDeclInst *inst,
                             const struct midsema_Scope *scope,
                             struct mid_DiagVec *diags)
@@ -1692,6 +1725,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
                                 const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
 {
+    if (check_ref_init(inst, scope, diags))
+        return;
     if (check_default_init(inst, scope, diags))
         return;
     if (check_aggregate_init(inst, scope, diags))
