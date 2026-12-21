@@ -577,8 +577,7 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
         if (midsema_type_is_ref(param)) {
             struct midpar_FuncDecl *conv;
             enum midsema_TypeConvRank rank = midsema_get_ref_bind_rank(
-                param, &args[i].ret, args[i].valtype, args[i].tok,
-                param->lv_ref, &conv, scope, diags);
+                param, &args[i], param->lv_ref, &conv, scope, diags);
 
             if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH &&
                 rank != MIDSEMA_TYPE_CONV_FAILURE)
@@ -1496,8 +1495,7 @@ static enum midsema_TypeConvRank non_narrowing_implicit_conv_rank(
 {
     if (!src->constant)
         return midsema_get_non_narrowing_implicit_conv_rank(
-            dest, &src->ret, src->valtype, src->tok, nullptr, expects_prvalue,
-            out_conv_func, scope, diags);
+            dest, src, nullptr, expects_prvalue, out_conv_func, scope, diags);
 
     bool failed;
     struct midlit_Value val = midsema_eval_expr(src, scope, &failed, false);
@@ -1505,8 +1503,7 @@ static enum midsema_TypeConvRank non_narrowing_implicit_conv_rank(
 
     enum midsema_TypeConvRank rank =
         midsema_get_non_narrowing_implicit_conv_rank(
-            dest, &src->ret, src->valtype, src->tok, &val, expects_prvalue,
-            out_conv_func, scope, diags);
+            dest, src, &val, expects_prvalue, out_conv_func, scope, diags);
 
     midlit_value_deinit(&val);
     return rank;
@@ -1654,7 +1651,7 @@ static bool check_value_init(struct midpar_VarDeclInst *inst,
                              const struct midsema_Scope *scope,
                              struct mid_DiagVec *diags)
 {
-    if (!inst->uses_init_list)
+    if (!inst->uses_init_list || inst->init_list.args.len != 0)
         return false;
 
     if (!midsema_type_is_value_constructible(&inst->type, scope))
@@ -1685,8 +1682,7 @@ static bool check_ref_init(struct midpar_VarDeclInst *inst,
 
     struct midpar_FuncDecl *conv;
     enum midsema_TypeConvRank rank = midsema_get_ref_bind_rank(
-        &inst->type, &init->ret, init->valtype, init->tok, inst->type.lv_ref,
-        &conv, scope, diags);
+        &inst->type, init, inst->type.lv_ref, &conv, scope, diags);
     if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
         midgen_dynpush(diags, var_not_constructible_err(inst, "reference"));
         return true;
@@ -1721,6 +1717,77 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
     return true;
 }
 
+static struct mid_Diag
+excess_elements_in_scalar_init_err(const struct midpar_Type *scalar,
+                                   const struct midlex_Token *tok)
+{
+    char *type_str = midsema_type_to_str(scalar, nullptr);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "excess elements in the scalar initializer of '%s'", type_str),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(type_str);
+    return ret;
+}
+
+static bool check_direct_init(struct midpar_VarDeclInst *inst,
+                              const struct midsema_Scope *scope,
+                              struct mid_DiagVec *diags)
+{
+    if (!inst->uses_init_list || inst->init_list.braced)
+        return false;
+    if (midsema_type_is_ref(&inst->type))
+        return false;
+
+    if (midsema_type_is_class(&inst->type)) {
+        const struct midpar_Class *class_ =
+            &midsema_deref_identptr(&inst->type.named)->def->class_;
+        if (!class_ ||
+            !midsema_class_can_direct_construct(
+                class_, inst->init_list.args.arr, inst->init_list.args.len,
+                MIDPAR_GET_START(inst), &inst->ctor, scope, diags)) {
+            midgen_dynpush(diags, var_not_constructible_err(inst, "direct"));
+            return true;
+        }
+
+        if (inst->ctor)
+            add_call_implicit_casts(inst->ctor, inst->init_list.args.arr,
+                                    inst->init_list.args.len, scope, diags);
+    } else if (midsema_type_is_array(&inst->type)) {
+        midgen_dynpush(diags, var_not_constructible_err(inst, "direct"));
+        return true;
+    } else if (inst->init_list.args.len == 1) {
+        struct midpar_Expr *src = &inst->init_list.args.arr[0];
+        if (!midsema_type_is_bool(&inst->type) ||
+            !midsema_type_is_nullptr_t(&src->ret)) {
+            struct midpar_FuncDecl *conv;
+            enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+                &inst->type, src, true, &conv, scope, diags);
+            if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+                midgen_dynpush(diags,
+                               var_not_constructible_err(inst, "direct"));
+                return true;
+            } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+                midsema_add_implicit_cast(&inst->type, src, conv);
+            }
+        }
+    } else {
+        midgen_dynpush(diags, excess_elements_in_scalar_init_err(
+                                  &inst->type, MIDPAR_GET_START(inst)));
+        return true;
+    }
+
+    inst->init_kind = MIDSEMA_INIT_DIRECT_INIT;
+    printf("direct init\n");
+    return true;
+}
+
 static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
                                 const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
@@ -1734,6 +1801,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
     if (check_value_init(inst, scope, diags))
         return;
     if (check_copy_init(inst, scope, diags))
+        return;
+    if (check_direct_init(inst, scope, diags))
         return;
 }
 

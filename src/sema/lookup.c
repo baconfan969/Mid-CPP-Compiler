@@ -297,13 +297,11 @@ param_implicit_conv_rank(const struct midpar_Type *dest,
 
     enum midsema_TypeConvRank rank;
     if (midsema_type_is_ref(dest)) {
-        rank = midsema_get_ref_bind_rank(dest, &src->ret, src->valtype,
-                                         src->tok, dest->lv_ref, nullptr, scope,
-                                         &diags_mask);
+        rank = midsema_get_ref_bind_rank(dest, src, dest->lv_ref, nullptr,
+                                         scope, &diags_mask);
     } else {
         struct midpar_FuncDecl *conv;
-        rank = midsema_get_implicit_conv_rank(dest, &src->ret, src->valtype,
-                                              src->tok, true, &conv, scope,
+        rank = midsema_get_implicit_conv_rank(dest, src, true, &conv, scope,
                                               &diags_mask);
 
         if (midsema_type_is_class(dest) && conv && midsema_func_is_ctor(conv)) {
@@ -314,9 +312,11 @@ param_implicit_conv_rank(const struct midpar_Type *dest,
 
             struct midpar_Class *class_ =
                 &midsema_deref_identptr(&dest->named)->def->class_;
-            if (!class_ || !midsema_class_can_copy_or_move_construct_from(
-                               class_, &tmp, MIDPAR_EXPRVALUE_PRVALUE, src->tok,
-                               nullptr, scope, &diags_mask))
+            struct midpar_Expr tmp_expr = {.tok = src->tok,
+                                           .ret = tmp,
+                                           .valtype = MIDPAR_EXPRVALUE_PRVALUE};
+            if (!class_ || !midsema_class_can_copy_or_move_construct(
+                               class_, &tmp_expr, nullptr, scope, &diags_mask))
                 rank = MIDSEMA_TYPE_CONV_FAILURE;
 
             midpar_type_deinit(&tmp);

@@ -35,6 +35,7 @@ bool midsema_type_is_incomplete(const struct midpar_Type *type);
 bool midsema_type_is_scalar(const struct midpar_Type *type);
 bool midsema_type_is_integral(const struct midpar_Type *type);
 bool midsema_type_is_floating(const struct midpar_Type *type);
+bool midsema_type_is_bool(const struct midpar_Type *type);
 bool midsema_type_is_literal(const struct midpar_Type *type);
 bool midsema_type_is_void(const struct midpar_Type *type);
 bool midsema_type_is_void_ptr(const struct midpar_Type *type);
@@ -122,8 +123,7 @@ enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
 //                            conversion if its user defined or user deleted,
 //                            otherwise its set to NULL.
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
-    const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags);
 // src_val                  - can be NULL if the value of src isnt known
@@ -133,8 +133,7 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
 //                            conversion if its user defined or user deleted,
 //                            otherwise its set to NULL.
 enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
-    const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
     const struct midlit_Value *src_val, bool expects_prvalue,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
@@ -146,8 +145,7 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
 //                            if its user defined or user deleted, otherwise its
 //                            set to NULL.
 enum midsema_TypeConvRank midsema_get_ref_bind_rank(
-    const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags);
 

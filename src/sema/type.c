@@ -1536,8 +1536,7 @@ non_narrowing_basic_conv_rank(const struct midpar_Type *dest,
 }
 
 enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
-    const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
     const struct midlit_Value *src_val, bool expects_prvalue,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags)
@@ -1545,33 +1544,32 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
     if (out_conv_func)
         *out_conv_func = nullptr;
 
-    bool src_flt = midsema_type_is_floating(src);
+    bool src_flt = midsema_type_is_floating(&src->ret);
     bool dest_flt = midsema_type_is_floating(dest);
-    bool src_int = midsema_type_is_integral(src);
+    bool src_int = midsema_type_is_integral(&src->ret);
     bool dest_int = midsema_type_is_integral(dest);
 
     if (src_flt && dest_int) {
         return MIDSEMA_TYPE_CONV_FAILURE;
     } else if (src_flt && dest_flt) {
-        return can_non_narrowing_implicit_conv_floats(dest->spec, src->spec,
+        return can_non_narrowing_implicit_conv_floats(dest->spec, src->ret.spec,
                                                       src_val)
-                   ? non_narrowing_basic_conv_rank(dest, src)
+                   ? non_narrowing_basic_conv_rank(dest, &src->ret)
                    : MIDSEMA_TYPE_CONV_FAILURE;
     } else if (src_int && dest_int) {
-        return can_non_narrowing_implicit_conv_ints(dest->spec, src->spec,
+        return can_non_narrowing_implicit_conv_ints(dest->spec, src->ret.spec,
                                                     src_val)
-                   ? non_narrowing_basic_conv_rank(dest, src)
+                   ? non_narrowing_basic_conv_rank(dest, &src->ret)
                    : MIDSEMA_TYPE_CONV_FAILURE;
     } else if (src_int && dest_flt) {
-        return can_non_narrowing_implicit_conv_int_to_float(dest->spec,
-                                                            src->spec, src_val)
-                   ? non_narrowing_basic_conv_rank(dest, src)
+        return can_non_narrowing_implicit_conv_int_to_float(
+                   dest->spec, src->ret.spec, src_val)
+                   ? non_narrowing_basic_conv_rank(dest, &src->ret)
                    : MIDSEMA_TYPE_CONV_FAILURE;
     }
 
-    return midsema_get_implicit_conv_rank(dest, src, src_val_cat, src_tok,
-                                          expects_prvalue, out_conv_func, scope,
-                                          diags);
+    return midsema_get_implicit_conv_rank(dest, src, expects_prvalue,
+                                          out_conv_func, scope, diags);
 }
 
 // out_conv_type            - the converted to type, can NOT be NULL.
@@ -1770,16 +1768,15 @@ struct midpar_Type midsema_cvref_unqualify_type(const struct midpar_Type *self)
 }
 
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
-    const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     if (out_conv_func)
         *out_conv_func = nullptr;
 
-    enum midsema_TypeConvRank rank =
-        midsema_get_std_type_conv_rank(dest, src, src_val_cat, expects_prvalue);
+    enum midsema_TypeConvRank rank = midsema_get_std_type_conv_rank(
+        dest, &src->ret, src->valtype, expects_prvalue);
     if (rank != MIDSEMA_TYPE_CONV_FAILURE)
         return rank;
 
@@ -1789,8 +1786,8 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
         if (!class_)
             return MIDSEMA_TYPE_CONV_FAILURE;
 
-        if (midsema_class_can_implicit_convert_from(
-                class_, src, src_val_cat, src_tok, out_conv_func, scope, diags))
+        if (midsema_class_can_implicit_convert_from(class_, src, out_conv_func,
+                                                    scope, diags))
             return MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION;
     }
 
@@ -1860,8 +1857,7 @@ ref_bind_dqual_rank(const struct midpar_TypeDataQual *dest,
 }
 
 enum midsema_TypeConvRank midsema_get_ref_bind_rank(
-    const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
@@ -1869,19 +1865,19 @@ enum midsema_TypeConvRank midsema_get_ref_bind_rank(
         *out_conv_func = nullptr;
 
     const struct midpar_TypeDataQual *dest_top = &dest->dquals.arr[0];
-    const struct midpar_TypeDataQual *src_top = &src->dquals.arr[0];
+    const struct midpar_TypeDataQual *src_top = &src->ret.dquals.arr[0];
 
-    if (midsema_types_have_same_base(dest, src, true)) {
+    if (midsema_types_have_same_base(dest, &src->ret, true)) {
         if (src_top->is_const && !dest_top->is_const)
             return MIDSEMA_TYPE_CONV_FAILURE;
         if (src_top->is_volatile && !dest_top->is_volatile)
             return MIDSEMA_TYPE_CONV_FAILURE;
-        if (!can_ref_bind_val_cat(is_lv_ref, dest_top->is_const, src_val_cat))
+        if (!can_ref_bind_val_cat(is_lv_ref, dest_top->is_const, src->valtype))
             return MIDSEMA_TYPE_CONV_FAILURE;
         return ref_bind_dqual_rank(dest_top, src_top);
     } else if (!is_lv_ref || dest_top->is_const) {
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, src, src_val_cat, src_tok, true, out_conv_func, scope, diags);
+            dest, src, true, out_conv_func, scope, diags);
         assert(rank != MIDSEMA_TYPE_CONV_EXACT_MATCH);
         return rank;
     } else {
@@ -1923,17 +1919,15 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
         if (!class_)
             return false;
 
-        if (!midsema_class_can_copy_or_move_construct_from(
-                class_, &src->ret, src->valtype, src->tok, out_ctor, scope,
-                diags)) {
+        if (!midsema_class_can_copy_or_move_construct(class_, src, out_ctor,
+                                                      scope, diags)) {
             return false;
         }
     } else if (midsema_type_is_class(dest) ||
                midsema_type_is_class(&src->ret)) {
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, &src->ret, src->valtype, src->tok, false, &conv, scope,
-            diags);
+            dest, src, false, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE)
             return false;
@@ -1944,17 +1938,15 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
         if (midsema_type_is_class(dest)) {
             const struct midpar_Class *class_ =
                 &midsema_deref_identptr(&dest->named)->def->class_;
-            if (!class_ || !midsema_class_can_copy_or_move_construct_from(
-                               class_, &src->ret, src->valtype, src->tok,
-                               out_ctor, scope, diags)) {
+            if (!class_ || !midsema_class_can_copy_or_move_construct(
+                               class_, src, out_ctor, scope, diags)) {
                 return false;
             }
         }
     } else {
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, &src->ret, src->valtype, src->tok, false, &conv, scope,
-            diags);
+            dest, src, false, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE)
             return false;
@@ -1963,4 +1955,9 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
     }
 
     return true;
+}
+
+bool midsema_type_is_bool(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_BOOL;
 }

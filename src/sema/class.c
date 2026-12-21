@@ -1129,15 +1129,14 @@ static bool is_not_move_or_copy_ctor(const struct midpar_FuncDecl *func)
 }
 
 bool midsema_class_can_implicit_convert_from(
-    const struct midpar_Class *self, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Class *self, const struct midpar_Expr *src,
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     if (out_conversion_func)
         *out_conversion_func = nullptr;
 
-    if (type_is_of_class(src, self))
+    if (type_is_of_class(&src->ret, self))
         return true;
 
     // skip move or copy ctors to prevent infinite recursion from trying to tell
@@ -1145,17 +1144,15 @@ bool midsema_class_can_implicit_convert_from(
     struct midpar_FuncDeclPVec ctors =
         get_class_ctors(self, true, is_not_move_or_copy_ctor);
 
-    const struct midpar_Expr call_arg = {
-        .ret = *src, .valtype = src_val_cat, .tok = src_tok};
     bool ambiguous;
-    struct midpar_FuncDecl *best = midsema_best_viable_func(
-        &call_arg, 1, scope, &ctors, nullptr, &ambiguous);
+    struct midpar_FuncDecl *best =
+        midsema_best_viable_func(src, 1, scope, &ctors, nullptr, &ambiguous);
 
     midgen_dyndeinit(&ctors);
 
     if (ambiguous)
         midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "constructor", src_tok));
+                                  "constructor", src->tok));
 
     if (!best)
         return false;
@@ -1173,15 +1170,14 @@ static bool is_move_or_copy_ctor(const struct midpar_FuncDecl *func)
 }
 
 static bool can_implicitly_decl_copy_or_move_from(
-    const struct midpar_Class *self, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midpar_Class *self, const struct midpar_Expr *src,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     // assumes both the implicit copy and move ctors exist for now
 
-    if (midsema_type_is_class(src)) {
+    if (midsema_type_is_class(&src->ret)) {
         const struct midpar_Class *src_class =
-            &midsema_deref_identptr(&src->named)->def->class_;
+            &midsema_deref_identptr(&src->ret.named)->def->class_;
         if (!src_class)
             return false;
 
@@ -1195,18 +1191,18 @@ static bool can_implicitly_decl_copy_or_move_from(
                          ? MIDPAR_TYPESPEC_UNION
                          : MIDPAR_TYPESPEC_STRUCT);
 
-    enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-        &dest, src, src_val_cat, src_tok, true, nullptr, scope, diags);
+    enum midsema_TypeConvRank rank =
+        midsema_get_implicit_conv_rank(&dest, src, true, nullptr, scope, diags);
 
     midpar_type_deinit(&dest);
     return rank != MIDSEMA_TYPE_CONV_FAILURE;
 }
 
-bool midsema_class_can_copy_or_move_construct_from(
-    const struct midpar_Class *self, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
-    struct midpar_FuncDecl **out_ctor, const struct midsema_Scope *scope,
-    struct mid_DiagVec *diags)
+bool midsema_class_can_copy_or_move_construct(const struct midpar_Class *self,
+                                              const struct midpar_Expr *src,
+                                              struct midpar_FuncDecl **out_ctor,
+                                              const struct midsema_Scope *scope,
+                                              struct mid_DiagVec *diags)
 {
     if (out_ctor)
         *out_ctor = nullptr;
@@ -1215,20 +1211,56 @@ bool midsema_class_can_copy_or_move_construct_from(
         get_class_ctors(self, false, is_move_or_copy_ctor);
 
     if (ctors.len == 0)
-        return can_implicitly_decl_copy_or_move_from(self, src, src_val_cat,
-                                                     src_tok, scope, diags);
+        return can_implicitly_decl_copy_or_move_from(self, src, scope, diags);
 
-    const struct midpar_Expr call_arg = {
-        .ret = *src, .valtype = src_val_cat, .tok = src_tok};
     bool ambiguous;
-    struct midpar_FuncDecl *best = midsema_best_viable_func(
-        &call_arg, 1, scope, &ctors, nullptr, &ambiguous);
+    struct midpar_FuncDecl *best =
+        midsema_best_viable_func(src, 1, scope, &ctors, nullptr, &ambiguous);
 
     midgen_dyndeinit(&ctors);
 
     if (ambiguous)
         midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "copy constructor", src_tok));
+                                  "copy constructor", src->tok));
+
+    if (!best)
+        return false;
+
+    if (out_ctor)
+        *out_ctor = best;
+    return !best->quals.is_delete &&
+           can_access_field(self, MIDPAR_GET_NODE(best),
+                            midsema_class_get_priviledge(self, scope));
+}
+
+bool midsema_class_can_direct_construct(const struct midpar_Class *self,
+                                        const struct midpar_Expr *args,
+                                        mid_isize n_args,
+                                        const struct midlex_Token *start,
+                                        struct midpar_FuncDecl **out_ctor,
+                                        const struct midsema_Scope *scope,
+                                        struct mid_DiagVec *diags)
+{
+    enum midpar_ClassAccess priviledge =
+        midsema_class_get_priviledge(self, scope);
+
+    if (n_args == 0) {
+        if (out_ctor)
+            *out_ctor = midsema_class_default_ctor(self);
+        return midsema_class_is_default_constructible(self, priviledge);
+    }
+
+    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+
+    bool ambiguous;
+    struct midpar_FuncDecl *best = midsema_best_viable_func(
+        args, n_args, scope, &ctors, nullptr, &ambiguous);
+
+    midgen_dyndeinit(&ctors);
+
+    if (ambiguous)
+        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
+                                  "constructor", start));
 
     if (!best)
         return false;

@@ -6,7 +6,7 @@ public:
     Class(int x);
 
     Class(Class &);
-    Class(Class &&) = delete;
+    Class(Class &&) /* = delete*/;
 };
 
 void func_2(Class arg);
@@ -27,6 +27,9 @@ int main()
     int z = 30.f;
 
     Class class_arr[2]{10, 20.f};
+
+    Class direct_1(10);
+    Class direct_2(direct_1);
 
     return 0;
 }
