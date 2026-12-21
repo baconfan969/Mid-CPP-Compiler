@@ -6,6 +6,8 @@ public:
     Class(int x);
 
     Class(Class &);
+
+private:
     Class(Class &&) /* = delete*/;
 };
 

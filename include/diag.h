@@ -58,6 +58,7 @@ enum middiag_ErrT {
     MIDDIAG_ERR_BAD_CONSTEXPR,
     MIDDIAG_ERR_BAD_CTOR_MEMB_INIT_LIST,
     MIDDIAG_ERR_AMBIGIUOUS_CALL,
+    MIDDIAG_ERR_FIELD_NOT_VISIBLE,
 };
 
 enum middiag_WarnT {
@@ -127,12 +128,17 @@ struct mid_Diag middiag_ambiguous_func_call_err(const char *name,
 struct mid_Diag
 middiag_ambiguous_special_func_call_err(const char *kind,
                                         const struct midlex_Token *tok);
+// access                           - corresponds to midpar_ClassAccess
+struct mid_Diag middiag_field_not_visible_err(int access,
+                                              const struct midlex_Token *tok);
 
 struct mid_Diag
 middiag_ident_declared_here_note(const char *name,
                                  const struct midlex_Token *tok);
 struct mid_Diag middiag_ident_defined_here_note(const char *name,
                                                 const struct midlex_Token *tok);
+struct mid_Diag
+middiag_field_declared_here_note(const struct midlex_Token *tok);
 struct mid_Diag
 middiag_using_this_func_note(const struct midpar_FuncDecl *func);
 

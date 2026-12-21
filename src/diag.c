@@ -4,6 +4,7 @@
 #include "lexer/token.h"
 #include "macros.h"
 #include "parser/ast.h"
+#include "parser/class.h"
 #include "sema/func.h"
 #include <math.h>
 #include <stddef.h>
@@ -228,6 +229,24 @@ middiag_ambiguous_special_func_call_err(const char *kind,
     };
 }
 
+struct mid_Diag middiag_field_not_visible_err(int raw_access,
+                                              const struct midlex_Token *tok)
+{
+    enum midpar_ClassAccess access = raw_access;
+
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "%s field not accessible from the current scope",
+            access == MIDPAR_CLASSACCESS_PRIVATE     ? "private"
+            : access == MIDPAR_CLASSACCESS_PROTECTED ? "protected"
+                                                     : "public"),
+        .err = MIDDIAG_ERR_AMBIGIUOUS_CALL,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
 struct mid_Diag middiag_ident_declared_here_note(const char *name,
                                                  const struct midlex_Token *tok)
 {
@@ -246,6 +265,16 @@ struct mid_Diag middiag_ident_defined_here_note(const char *name,
         .pos = tok->pos,
         .line = tok->line,
         .msg = midcmd_fmt_to_str("'%s' defined here", name),
+        .type = MIDDIAG_TYPE_NOTE,
+    };
+}
+
+struct mid_Diag middiag_field_declared_here_note(const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("field declared here"),
         .type = MIDDIAG_TYPE_NOTE,
     };
 }

@@ -1124,6 +1124,25 @@ static bool can_access_field(const struct midpar_Class *self,
     return midsema_class_can_access_field(access, priviledge);
 }
 
+// returns true if the field could be access, false otherwise. automatically
+// logs an error on failure.
+static bool check_field_access(const struct midpar_Class *self,
+                               const struct midpar_ASTNode *field,
+                               enum midpar_ClassAccess priviledge,
+                               const struct midlex_Token *tok,
+                               struct mid_DiagVec *diags)
+{
+    if (!can_access_field(self, field, priviledge)) {
+        midgen_dynpush(diags,
+                       middiag_field_not_visible_err(
+                           midsema_class_field_access(self, field), tok));
+        midgen_dynpush(diags, middiag_field_declared_here_note(field->start));
+        return false;
+    } else {
+        return true;
+    }
+}
+
 static bool is_not_move_or_copy_ctor(const struct midpar_FuncDecl *func)
 {
     return !midsema_func_is_copy_ctor(func) && !midsema_func_is_move_ctor(func);
@@ -1162,8 +1181,9 @@ static bool can_convert_from(const struct midpar_Class *self,
     if (out_conversion_func)
         *out_conversion_func = best;
     return !best->quals.is_delete &&
-           can_access_field(self, MIDPAR_GET_NODE(best),
-                            midsema_class_get_priviledge(self, scope));
+           check_field_access(self, MIDPAR_GET_NODE(best),
+                              midsema_class_get_priviledge(self, scope),
+                              src->tok, diags);
 }
 
 bool midsema_class_can_implicit_convert_from(
@@ -1248,8 +1268,9 @@ bool midsema_class_can_copy_or_move_construct(const struct midpar_Class *self,
     if (out_ctor)
         *out_ctor = best;
     return !best->quals.is_delete &&
-           can_access_field(self, MIDPAR_GET_NODE(best),
-                            midsema_class_get_priviledge(self, scope));
+           check_field_access(self, MIDPAR_GET_NODE(best),
+                              midsema_class_get_priviledge(self, scope),
+                              src->tok, diags);
 }
 
 static struct mid_Diag
@@ -1340,9 +1361,10 @@ static bool can_direct_construct(const struct midpar_Class *self,
 
     if (out_ctor)
         *out_ctor = best;
+
     return !best->quals.is_delete &&
-           can_access_field(self, MIDPAR_GET_NODE(best),
-                            midsema_class_get_priviledge(self, scope));
+           check_field_access(self, MIDPAR_GET_NODE(best), priviledge, start,
+                              diags);
 }
 
 bool midsema_class_can_direct_construct(const struct midpar_Class *self,
