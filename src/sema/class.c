@@ -1128,10 +1128,11 @@ static bool is_not_move_or_copy_ctor(const struct midpar_FuncDecl *func)
     return !midsema_func_is_copy_ctor(func) && !midsema_func_is_move_ctor(func);
 }
 
-bool midsema_class_can_implicit_convert_from(
-    const struct midpar_Class *self, const struct midpar_Expr *src,
-    struct midpar_FuncDecl **out_conversion_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+static bool can_convert_from(const struct midpar_Class *self,
+                             const struct midpar_Expr *src,
+                             struct midpar_FuncDecl **out_conversion_func,
+                             const struct midsema_Scope *scope,
+                             struct mid_DiagVec *diags, bool only_implicit)
 {
     if (out_conversion_func)
         *out_conversion_func = nullptr;
@@ -1142,7 +1143,7 @@ bool midsema_class_can_implicit_convert_from(
     // skip move or copy ctors to prevent infinite recursion from trying to tell
     // whether src can be implicitly converted to the ctor parameter
     struct midpar_FuncDeclPVec ctors =
-        get_class_ctors(self, true, is_not_move_or_copy_ctor);
+        get_class_ctors(self, only_implicit, is_not_move_or_copy_ctor);
 
     bool ambiguous;
     struct midpar_FuncDecl *best =
@@ -1152,7 +1153,7 @@ bool midsema_class_can_implicit_convert_from(
 
     if (ambiguous)
         midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "constructor", src->tok));
+                                  "converting constructor", src->tok));
 
     if (!best)
         return false;
@@ -1162,6 +1163,23 @@ bool midsema_class_can_implicit_convert_from(
     return !best->quals.is_delete &&
            can_access_field(self, MIDPAR_GET_NODE(best),
                             midsema_class_get_priviledge(self, scope));
+}
+
+bool midsema_class_can_implicit_convert_from(
+    const struct midpar_Class *self, const struct midpar_Expr *src,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return can_convert_from(self, src, out_conversion_func, scope, diags, true);
+}
+
+bool midsema_class_can_explicit_convert_from(
+    const struct midpar_Class *self, const struct midpar_Expr *src,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return can_convert_from(self, src, out_conversion_func, scope, diags,
+                            false);
 }
 
 static bool is_move_or_copy_ctor(const struct midpar_FuncDecl *func)
@@ -1260,7 +1278,7 @@ bool midsema_class_can_direct_construct(const struct midpar_Class *self,
 
     if (ambiguous)
         midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "constructor", start));
+                                  "direct constructor", start));
 
     if (!best)
         return false;

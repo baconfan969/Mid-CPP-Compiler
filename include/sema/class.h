@@ -96,6 +96,13 @@ bool midsema_class_can_implicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Expr *src,
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
+// out_conversion_func      - optional, set to the function holding the
+//                            conversion if there is one, otherwise set to NULL.
+// conversion_scope         - the scope the conversion occurs in.
+bool midsema_class_can_explicit_convert_from(
+    const struct midpar_Class *self, const struct midpar_Expr *src,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
 // out_ctor                 - optional, set to the copy constructor if its
 //                            user declared.
 bool midsema_class_can_copy_or_move_construct(const struct midpar_Class *self,

@@ -1754,7 +1754,8 @@ static bool check_direct_init(struct midpar_VarDeclInst *inst,
             !midsema_class_can_direct_construct(
                 class_, inst->init_list.args.arr, inst->init_list.args.len,
                 MIDPAR_GET_START(inst), &inst->ctor, scope, diags)) {
-            midgen_dynpush(diags, var_not_constructible_err(inst, "direct"));
+            midgen_dynpush(diags, no_matching_ctor_err(&inst->type,
+                                                       MIDPAR_GET_START(inst)));
             return true;
         }
 
@@ -1769,7 +1770,8 @@ static bool check_direct_init(struct midpar_VarDeclInst *inst,
         if (!midsema_type_is_bool(&inst->type) ||
             !midsema_type_is_nullptr_t(&src->ret)) {
             struct midpar_FuncDecl *conv;
-            enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            // direct initializations allow explicit conversions
+            enum midsema_TypeConvRank rank = midsema_get_explicit_conv_rank(
                 &inst->type, src, true, &conv, scope, diags);
             if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
                 midgen_dynpush(diags,

@@ -1767,10 +1767,12 @@ struct midpar_Type midsema_cvref_unqualify_type(const struct midpar_Type *self)
     return ret;
 }
 
-enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
-    const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+// implicit_conv                - is this an implicit or an explicit conversion
+static enum midsema_TypeConvRank
+get_conv_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
+              bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+              const struct midsema_Scope *scope, struct mid_DiagVec *diags,
+              bool implicit_conv)
 {
     if (out_conv_func)
         *out_conv_func = nullptr;
@@ -1786,12 +1788,34 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
         if (!class_)
             return MIDSEMA_TYPE_CONV_FAILURE;
 
-        if (midsema_class_can_implicit_convert_from(class_, src, out_conv_func,
-                                                    scope, diags))
+        bool can_convert = implicit_conv
+                               ? midsema_class_can_implicit_convert_from(
+                                     class_, src, out_conv_func, scope, diags)
+                               : midsema_class_can_explicit_convert_from(
+                                     class_, src, out_conv_func, scope, diags);
+        if (can_convert)
             return MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION;
     }
 
     return MIDSEMA_TYPE_CONV_FAILURE;
+}
+
+enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return get_conv_rank(dest, src, expects_prvalue, out_conv_func, scope,
+                         diags, true);
+}
+
+enum midsema_TypeConvRank midsema_get_explicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return get_conv_rank(dest, src, expects_prvalue, out_conv_func, scope,
+                         diags, false);
 }
 
 // dest_top_const               - the destination's top level constness

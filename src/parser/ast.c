@@ -155,10 +155,10 @@ static bool is_class_start(enum midlex_TokenType type)
 static midlex_TokenIter skip_typequals(midlex_TokenIter start)
 {
     midlex_TokenIter i = start;
-    while (midlex_is_typequal((i++)->type))
-        ;
+    while (midlex_is_typequal(i->type) || midlex_is_funcqual(i->type))
+        ++i;
 
-    return i - 1;
+    return i;
 }
 
 static bool is_ctor_start(midlex_TokenIter start,

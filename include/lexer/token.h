@@ -26,6 +26,7 @@ bool midlex_is_named_typespec(enum midlex_TokenType type);
 bool midlex_is_typestorqual(enum midlex_TokenType type);
 bool midlex_is_typedataqual(enum midlex_TokenType type);
 bool midlex_is_typequal(enum midlex_TokenType type);
+bool midlex_is_funcqual(enum midlex_TokenType type);
 // signed, unsigned, short and long
 bool midlex_is_typemod(enum midlex_TokenType type);
 bool midlex_is_accessspec(enum midlex_TokenType type);

@@ -251,6 +251,10 @@ void midpar_set_squal_flag(struct midpar_TypeStorQual *qual,
         qual->is_typedef = true;
         break;
 
+    case MIDLEX_TOKENTYPE_EXPLICIT:
+        qual->is_explicit = true;
+        break;
+
     default:
         MID_CRASH("token is not a storage qualifier");
     }
@@ -351,8 +355,9 @@ struct midpar_Type midpar_parse_base(midlex_TokenIter start,
     bool spec_is_typedef = false;
     bool missing_spec = true;
 
-    for (; midlex_is_typequal(i->type) || midlex_is_typemod(i->type) ||
-           tok_is_type_spec(scope, i) || tok_is_namespace_name(scope, i) ||
+    for (; midlex_is_typequal(i->type) || midlex_is_funcqual(i->type) ||
+           midlex_is_typemod(i->type) || tok_is_type_spec(scope, i) ||
+           tok_is_namespace_name(scope, i) ||
            i->type == MIDLEX_TOKENTYPE_SCOPE_RES;
          ++i) {
         if (midlex_is_typedataqual(i->type)) {
@@ -384,7 +389,7 @@ struct midpar_Type midpar_parse_base(midlex_TokenIter start,
             } else {
                 is_long = i;
             }
-        } else if (midlex_is_typequal(i->type)) {
+        } else if (midlex_is_typequal(i->type) || midlex_is_funcqual(i->type)) {
             midpar_set_squal_flag(&squals, i->type);
         } else if (missing_spec) {
             missing_spec = false;
@@ -1052,7 +1057,8 @@ struct midpar_Type midpar_toktype_to_type(enum midlex_TokenType type)
 bool midpar_valid_type_start(midlex_TokenIter tok,
                              const struct midsema_Scope *scope)
 {
-    if (midlex_is_typemod(tok->type) || midlex_is_typequal(tok->type))
+    if (midlex_is_typemod(tok->type) || midlex_is_typequal(tok->type) ||
+        midlex_is_funcqual(tok->type))
         return true;
 
     if (midpar_is_scope_res(tok)) {

@@ -937,6 +937,10 @@ create_identifier_tok(char *id, struct mid_Position pos, const char *line)
         return (struct midlex_Token){
             .pos = pos, .line = line, .type = MIDLEX_TOKENTYPE_OVERRIDE};
 
+    else if (!strcmp(id, "explicit"))
+        return (struct midlex_Token){
+            .pos = pos, .line = line, .type = MIDLEX_TOKENTYPE_EXPLICIT};
+
     else if (!strcmp(id, "default"))
         return (struct midlex_Token){
             .pos = pos, .line = line, .type = MIDLEX_TOKENTYPE_DEFAULT};

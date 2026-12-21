@@ -392,8 +392,8 @@ static midlex_TokenIter parse_class_body(struct midpar_Class *self,
 
 #ifdef MIDPAR_DEBUG_LOG_NODES
     printf("CLASS DEFS PASS\n");
-    printf("%" PRIisz " pub childs, %" PRIisz " priv childs, %" PRIisz
-           " prot childs\n",
+    printf("%" MID_PRIdsz " pub childs, %" MID_PRIdsz
+           " priv childs, %" MID_PRIdsz " prot childs\n",
            self->pub_childs.len, self->priv_childs.len, self->prot_childs.len);
 #endif
 

@@ -179,7 +179,7 @@ midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
     return params;
 }
 
-static bool is_func_quals_end(enum midlex_TokenType type)
+static bool is_func_body_quals_end(enum midlex_TokenType type)
 {
     return type == MIDLEX_TOKENTYPE_SEMICOLON ||
            type == MIDLEX_TOKENTYPE_COLON || type == MIDLEX_TOKENTYPE_L_CURLY ||
@@ -193,6 +193,10 @@ static void set_quals_flag(const struct midlex_Token *tok,
     switch (tok->type) {
     case MIDLEX_TOKENTYPE_CONST:
         quals->is_const = true;
+        break;
+
+    case MIDLEX_TOKENTYPE_CONSTEXPR:
+        quals->is_constexpr = true;
         break;
 
     case MIDLEX_TOKENTYPE_VOLATILE:
@@ -214,6 +218,9 @@ static void set_quals_flag(const struct midlex_Token *tok,
     case MIDLEX_TOKENTYPE_OVERRIDE:
         quals->is_override = true;
         break;
+
+    case MIDLEX_TOKENTYPE_EXPLICIT:
+        quals->is_explicit = true;
 
     default:
         midgen_dynpush(
@@ -346,14 +353,26 @@ static midlex_TokenIter parse_ctor_init_list(struct midpar_FuncDecl *self,
     return i;
 }
 
-midlex_TokenIter parse_func_quals(midlex_TokenIter start,
-                                  struct midpar_FuncQuals *quals,
-                                  bool is_constexpr, struct mid_DiagVec *diags)
+static midlex_TokenIter parse_func_quals(midlex_TokenIter start,
+                                         struct midpar_FuncQuals *quals,
+                                         struct mid_DiagVec *diags)
 {
-    *quals = (struct midpar_FuncQuals){.is_constexpr = is_constexpr};
-
     midlex_TokenIter i;
-    for (i = start; !is_func_quals_end(i->type); ++i) {
+    for (i = start;
+         midlex_is_funcqual(i->type) || i->type == MIDLEX_TOKENTYPE_CONSTEXPR;
+         ++i) {
+        set_quals_flag(i, quals, diags);
+    }
+
+    return i;
+}
+
+static midlex_TokenIter parse_func_body_quals(midlex_TokenIter start,
+                                              struct midpar_FuncQuals *quals,
+                                              struct mid_DiagVec *diags)
+{
+    midlex_TokenIter i;
+    for (i = start; !is_func_body_quals_end(i->type); ++i) {
         set_quals_flag(i, quals, diags);
     }
 
@@ -917,6 +936,13 @@ static bool valid_body_start(const struct midlex_Token *tok)
            tok->type == MIDLEX_TOKENTYPE_COLON;
 }
 
+static void get_func_quals_from_ret(struct midpar_FuncQuals *quals,
+                                    const struct midpar_Type *ret)
+{
+    quals->is_constexpr = ret->squals.is_constexpr;
+    quals->is_explicit = ret->squals.is_explicit;
+}
+
 midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
                                         midlex_TokenIter start,
                                         struct midsema_Scope *parent_scope,
@@ -930,6 +956,8 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
     midlex_TokenIter type_end =
         parse_func_type(self, start, parent_scope, &res, allocs, diags);
 
+    get_func_quals_from_ret(&self->quals, &self->ret);
+
     if (type_end->type != MIDLEX_TOKENTYPE_L_PAREN)
         MID_CRASH("function missing left paren");
 
@@ -942,8 +970,8 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
         lparen, &rparen, MIDPAR_GET_NODE(self), self->param_scope, true,
         &self->variadic, allocs, diags);
 
-    midlex_TokenIter body_start = parse_func_quals(
-        rparen + 1, &self->quals, self->ret.squals.is_constexpr, diags);
+    midlex_TokenIter body_start =
+        parse_func_body_quals(rparen + 1, &self->quals, diags);
 
     if (self->is_op_overload)
         disambig_operator_overload(self);
@@ -975,11 +1003,11 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
 {
     *self = (struct midpar_FuncDecl){.ident_idx = -1, .is_tor = true};
 
+    midlex_TokenIter type_start = parse_func_quals(start, &self->quals, diags);
+
     struct midpar_Class *class_;
     midlex_TokenIter lparen =
-        parse_tor_type(self, start, &class_, parent_scope, diags);
-
-    // self->name = self->is_dtor ? midpar_dtor_name : midpar_ctor_name;
+        parse_tor_type(self, type_start, &class_, parent_scope, diags);
 
     auto c_scope = midsema_deref_identptr(&class_->ident)->class_info.def_scope;
     self->param_scope = create_scope(c_scope, MIDPAR_GET_NODE(self), allocs,
@@ -990,8 +1018,8 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
         lparen, &rparen, MIDPAR_GET_NODE(self), self->param_scope, true,
         &self->variadic, allocs, diags);
 
-    midlex_TokenIter body_start = parse_func_quals(
-        rparen + 1, &self->quals, self->quals.is_constexpr, diags);
+    midlex_TokenIter body_start =
+        parse_func_body_quals(rparen + 1, &self->quals, diags);
     add_func_to_scope(c_scope, self, diags);
     register_default_args(self, diags);
 

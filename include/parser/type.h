@@ -57,6 +57,9 @@ struct midpar_TypeStorQual {
     bool is_static;
     bool is_constexpr;
     bool is_typedef;
+
+    // specifically used by functions
+    bool is_explicit;
 };
 
 // also called a CV-qualifier

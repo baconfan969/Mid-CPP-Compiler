@@ -92,6 +92,11 @@ bool midlex_is_typequal(enum midlex_TokenType type)
     return midlex_is_typedataqual(type) || midlex_is_typestorqual(type);
 }
 
+bool midlex_is_funcqual(enum midlex_TokenType type)
+{
+    return type == MIDLEX_TOKENTYPE_EXPLICIT;
+}
+
 bool midlex_is_typemod(enum midlex_TokenType type)
 {
     return type > MIDLEX_TOKENTYPE_TYPEMOD_START &&
