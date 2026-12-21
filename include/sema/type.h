@@ -5,6 +5,7 @@
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
+#include "sema/type_conv.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -101,17 +102,6 @@ struct mid_APInt midsema_integral_typespec_min(enum midpar_TypeSpec spec);
 
 int32_t midsema_typespec_conv_rank(enum midpar_TypeSpec spec);
 enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec);
-
-// ordered from worst to best
-enum midsema_TypeConvRank {
-    MIDSEMA_TYPE_CONV_FAILURE,
-    MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION,
-    MIDSEMA_TYPE_CONV_CONVERSION,
-    MIDSEMA_TYPE_CONV_PROMOTION,
-    MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH, // very minor adjustments like
-                                          // array decay
-    MIDSEMA_TYPE_CONV_EXACT_MATCH,
-};
 
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?

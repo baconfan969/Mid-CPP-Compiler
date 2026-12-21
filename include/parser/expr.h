@@ -7,6 +7,7 @@
 #include "lexer/token.h"
 #include "literal.h"
 #include "parser/type.h"
+#include "sema/type_conv.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,6 +55,7 @@ struct midpar_Expr {
     struct midpar_Type ret;
     enum midpar_ExprType type;
     enum midpar_ExprValueType valtype;
+    enum midsema_TypeConvRank conv_rank; // used by type conversions
     bool overloaded;  // did this expression get overloaded by an operator
                       // overload
     bool typechecked; // has this expr been typechecked yet

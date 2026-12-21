@@ -7,6 +7,7 @@
 #include "parser/type.h"
 #include "sema/expr_eval.h"
 #include "sema/type.h"
+#include "sema/type_conv.h"
 
 bool midsema_is_glvalue(enum midpar_ExprValueType type)
 {
@@ -322,13 +323,26 @@ bool midsema_is_cast(enum midpar_ExprType type)
 void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                struct midpar_Expr *src,
                                struct midpar_FuncDecl *conv,
+                               enum midsema_TypeConvRank rank,
                                const struct midsema_Scope *scope)
 {
+    // if a conv function is passed then this has to be a user defined
+    // conversion, and vice versa
+    assert((conv != nullptr) ==
+           (rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION));
+
+    enum midpar_ExprValueType val_cat =
+        rank == MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH ||
+                rank == MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH
+            ? MIDPAR_EXPRVALUE_LVALUE
+            : MIDPAR_EXPRVALUE_PRVALUE;
+
     struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
                                .tok = src->tok,
                                .ret = midsema_cvref_unqualify_type(dest),
                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
-                               .valtype = MIDPAR_EXPRVALUE_PRVALUE,
+                               .valtype = val_cat,
+                               .conv_rank = rank,
                                .typechecked = true};
     midgen_dynpush(&cast.info.args, *src);
     *src = cast;

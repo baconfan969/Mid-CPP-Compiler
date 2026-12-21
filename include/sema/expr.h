@@ -3,6 +3,7 @@
 #include "parser/expr.h"
 #include "parser/expr_type.h"
 #include "parser/func_decl.h"
+#include "sema/type_conv.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,6 +48,7 @@ bool midsema_expr_uses_args(enum midpar_ExprType type);
 void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                struct midpar_Expr *src,
                                struct midpar_FuncDecl *conv,
+                               enum midsema_TypeConvRank rank,
                                const struct midsema_Scope *scope);
 
 #ifdef __cplusplus

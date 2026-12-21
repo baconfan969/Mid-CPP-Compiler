@@ -18,6 +18,7 @@
 #include "sema/expr_eval.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
+#include "sema/type_conv.h"
 #include "types.h"
 #include <stdint.h>
 #include <string.h>
@@ -1170,8 +1171,58 @@ static bool constexpr_default_init_arr(const struct midpar_Type *type,
     return true;
 }
 
+static bool constexpr_value_init_arr(const struct midpar_Type *type,
+                                     struct midlit_Array *out_val)
+{
+    out_val->len = type->array->len;
+    out_val->elems = mid_malloc(out_val->len * sizeof(*out_val->elems));
+
+    if (out_val->len == 0)
+        return true;
+
+    if (!midsema_type_constexpr_value_init(&type->array->elem,
+                                           &out_val->elems[0])) {
+        free(out_val->elems);
+        return false;
+    }
+
+    for (uint_least64_t i = 1; i < out_val->len; ++i) {
+        out_val->elems[i] = midlit_copy_value(&out_val->elems[0]);
+    }
+
+    return true;
+}
+
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_Value *out_val)
+{
+    if (midsema_type_is_ref(type)) {
+        return false;
+    } else if (midsema_n_indir(type) > 0) {
+        return false;
+    }
+
+    out_val->raw_kind = midsema_type_lit_value_kind(type);
+
+    if (type->spec == MIDPAR_TYPESPEC_ARRAY) {
+        return constexpr_default_init_arr(type, &out_val->raw_v.arr);
+    } else if (type->spec == MIDPAR_TYPESPEC_STRUCT) {
+        struct midpar_Class *class =
+            &midsema_deref_identptr(&type->named)->def->class_;
+        return midsema_constexpr_default_init_struct(class,
+                                                     &out_val->raw_v.struct_);
+    } else if (type->spec == MIDPAR_TYPESPEC_UNION) {
+        struct midpar_Class *class =
+            &midsema_deref_identptr(&type->named)->def->class_;
+        return midsema_constexpr_default_init_union(class,
+                                                    &out_val->raw_v.union_);
+    }
+
+    return false;
+}
+
+bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
+                                       struct midlit_Value *out_val)
 {
     if (midsema_type_is_ref(type)) {
         return false;
@@ -1238,33 +1289,13 @@ bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
         break;
 
     case MIDPAR_TYPESPEC_ARRAY:
-        return constexpr_default_init_arr(type, &out_val->raw_v.arr);
-
-    case MIDPAR_TYPESPEC_STRUCT: {
-        struct midpar_Class *class =
-            &midsema_deref_identptr(&type->named)->def->class_;
-        return midsema_constexpr_default_init_struct(class,
-                                                     &out_val->raw_v.struct_);
-    }
-
-    case MIDPAR_TYPESPEC_UNION: {
-        struct midpar_Class *class =
-            &midsema_deref_identptr(&type->named)->def->class_;
-        return midsema_constexpr_default_init_union(class,
-                                                    &out_val->raw_v.union_);
-    }
+        return constexpr_value_init_arr(type, &out_val->raw_v.arr);
 
     default:
-        MID_CRASH("can't default initialize type");
+        return midsema_type_constexpr_default_init(type, out_val);
     }
 
     return true;
-}
-
-bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
-                                       struct midlit_Value *out_val)
-{
-    return midsema_type_constexpr_default_init(type, out_val);
 }
 
 bool midsema_type_constexpr_copy_init(const struct midpar_Type *type,
@@ -1780,10 +1811,11 @@ static bool can_do_ptr_conversion(const struct midpar_Type *dest,
         const struct midpar_Class *src_class =
             &midsema_deref_identptr(&src->named)->def->class_;
         const struct midpar_Class *dest_class =
-            &midsema_deref_identptr(&src->named)->def->class_;
+            &midsema_deref_identptr(&dest->named)->def->class_;
         if (!src_class || !dest_class)
-            return false;
-        return midsema_class_inherits_from_base(src_class, dest_class);
+            return midsema_are_identptrs_eq(&src->named, &dest->named);
+        return src_class == dest_class ||
+               midsema_class_inherits_from_base(src_class, dest_class);
     } else if (midsema_typespec_is_named(dest->spec) ||
                midsema_typespec_is_named(src->spec)) {
         if (dest->spec != src->spec)
@@ -1797,6 +1829,9 @@ static bool can_do_ptr_conversion(const struct midpar_Type *dest,
 static bool can_do_qual_conversion(const struct midpar_Type *dest,
                                    const struct midpar_Type *src)
 {
+    if (src->spec == MIDPAR_TYPESPEC_NULLPTR)
+        return true;
+
     if (midsema_n_indir(dest) != midsema_n_indir(src))
         return false;
 
@@ -1805,9 +1840,9 @@ static bool can_do_qual_conversion(const struct midpar_Type *dest,
         const struct midpar_TypeDataQual *dest_dq = &dest->dquals.arr[i];
         const struct midpar_TypeDataQual *src_dq = &dest->dquals.arr[i];
 
-        if (src_dq->is_const != dest_dq->is_const)
+        if (src_dq->is_const && !dest_dq->is_const)
             return false;
-        if (src_dq->is_volatile != dest_dq->is_volatile)
+        if (src_dq->is_volatile && !dest_dq->is_volatile)
             return false;
     }
 
@@ -1854,7 +1889,7 @@ enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
         goto end;
     }
 
-    if (midsema_n_indir(&cur) > 0) {
+    if (midsema_n_indir(&cur) > 0 || cur.spec == MIDPAR_TYPESPEC_NULLPTR) {
         if (can_do_ptr_conversion(dest, &cur) &&
             can_do_qual_conversion(dest, &cur))
             rank = MIDSEMA_TYPE_CONV_CONVERSION;
@@ -2000,7 +2035,7 @@ ref_bind_dqual_rank(const struct midpar_TypeDataQual *dest,
     else if (src->is_volatile && !dest->is_volatile)
         return MIDSEMA_TYPE_CONV_FAILURE;
 
-    return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
+    return MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH;
 }
 
 enum midsema_TypeConvRank midsema_get_ref_bind_rank(
@@ -2079,7 +2114,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
             return false;
         assert(rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION);
 
-        midsema_add_implicit_cast(dest, src, conv, scope);
+        midsema_add_implicit_cast(dest, src, conv, rank, scope);
 
         if (midsema_type_is_class(dest)) {
             const struct midpar_Class *class_ =
@@ -2097,7 +2132,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
         if (rank == MIDSEMA_TYPE_CONV_FAILURE)
             return false;
         else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
-            midsema_add_implicit_cast(dest, src, conv, scope);
+            midsema_add_implicit_cast(dest, src, conv, rank, scope);
     }
 
     return true;

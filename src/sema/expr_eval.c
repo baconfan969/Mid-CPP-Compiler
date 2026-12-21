@@ -331,13 +331,12 @@ static struct midlit_Value eval_ref_op(const struct midpar_Expr *expr,
     return midlit_ref_val(res);
 }
 
-static struct midlit_Value eval_cast(const struct midpar_Type *dest,
-                                     const struct midpar_Expr *src,
-                                     const struct midsema_Scope *scope,
-                                     struct midlit_ValueVec *deinit_queue,
-                                     const struct FuncArgValVec *f_args,
-                                     const struct midpar_FuncDecl *ctor,
-                                     bool *failed, int recursion_depth)
+static struct midlit_Value
+eval_cast(const struct midpar_Type *dest, const struct midpar_Expr *src,
+          enum midsema_TypeConvRank rank, const struct midsema_Scope *scope,
+          struct midlit_ValueVec *deinit_queue,
+          const struct FuncArgValVec *f_args,
+          const struct midpar_FuncDecl *ctor, bool *failed, int recursion_depth)
 {
     if (ctor)
         return eval_call_to_func(ctor, src, 1, scope, deinit_queue, f_args,
@@ -348,7 +347,8 @@ static struct midlit_Value eval_cast(const struct midpar_Type *dest,
     if (*failed)
         return (struct midlit_Value){};
 
-    midlit_convert_value(&val, dest);
+    if (rank != MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH)
+        midlit_convert_value(&val, dest);
     return val;
 }
 
@@ -454,11 +454,12 @@ static struct midlit_Value eval_unaryop(const struct midpar_Expr *expr,
         return eval_ref_op(expr, scope, deinit_queue, f_args, failed,
                            recursion_depth);
     else if (midsema_is_cast(expr->type))
-        return eval_cast(&expr->ret, child, scope, deinit_queue, f_args,
-                         &expr->node->func_decl, failed, recursion_depth);
-
-    return eval_unaryop_basic(expr, scope, deinit_queue, f_args, failed,
-                              recursion_depth);
+        return eval_cast(&expr->ret, child, expr->conv_rank, scope,
+                         deinit_queue, f_args, &expr->node->func_decl, failed,
+                         recursion_depth);
+    else
+        return eval_unaryop_basic(expr, scope, deinit_queue, f_args, failed,
+                                  recursion_depth);
 }
 
 static struct midlit_Value ptr_to_val(struct midlit_Ptr *self)
@@ -1084,6 +1085,8 @@ midsema_eval_call_to_func(const struct midpar_FuncDecl *func,
                           const struct midpar_Expr *args, mid_isize n_args,
                           const struct midsema_Scope *scope, bool *failed)
 {
+    *failed = false;
+
     struct midlit_ValueVec deinit_queue = {};
 
     struct midlit_Value val = eval_call_to_func(

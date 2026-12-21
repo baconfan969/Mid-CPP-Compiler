@@ -36,15 +36,16 @@ int main()
     Class direct_3(Class(10));
 
     Class direct_list_1{10};
-    Class direct_list_2(direct_list_1);
-    Class direct_list_3(Class(10));
+    Class direct_list_2{direct_list_1};
+    Class direct_list_3{Class(10)};
     // Class direct_list_4{10.f};
 
-    constexpr int constexpr_var_1 = 10;
+    static constexpr int constexpr_var_1 = 10;
     constexpr int constexpr_var_2(constexpr_var_1 + 10);
     constexpr Class constexpr_var_3(constexpr_var_1 + 5);
-    constexpr Class constexpr_var_4 = 67;
+    static constexpr Class constexpr_var_4 = 67;
     constexpr Class constexpr_var_5(Class(67));
+    constexpr const Class &constexpr_var_6 = constexpr_var_4;
 
     return 0;
 }

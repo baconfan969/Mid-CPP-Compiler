@@ -15,6 +15,7 @@
 #include "sema/expr.h"
 #include "sema/func.h"
 #include "sema/type.h"
+#include "sema/type_conv.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -185,6 +186,8 @@ static void log_generic_expr(const struct midpar_Expr *expr, FILE *out)
     if (expr->node)
         fprintf(out, "#%" PRIi32 ":%" PRIi32, expr->node->start->pos.line,
                 expr->node->start->pos.column);
+    else if (midsema_is_cast(expr->type))
+        fprintf(out, "#%s", midsema_type_conv_rank_to_str(expr->conv_rank));
 
     fprintf(out, "(");
 

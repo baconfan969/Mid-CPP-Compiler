@@ -418,8 +418,10 @@ void midlit_print_ptr(const struct midlit_Ptr *self)
 static void print_value_prefix(FILE *out, const struct midlit_Value *val)
 {
     if (!midsema_is_identptr_null(&val->raw_ident)) {
-        fprintf(out, "%s which has value: ",
-                midsema_deref_identptr(&val->raw_ident)->name);
+        const char *name = midsema_deref_identptr(&val->raw_ident)->name;
+        if (!name)
+            name = "(anonymous)";
+        fprintf(out, "%s which has value: ", name);
         return;
     }
 
