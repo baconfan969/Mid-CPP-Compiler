@@ -315,7 +315,7 @@ param_implicit_conv_rank(const struct midpar_Type *dest,
             struct midpar_Expr tmp_expr = {.tok = src->tok,
                                            .ret = tmp,
                                            .valtype = MIDPAR_EXPRVALUE_PRVALUE};
-            if (!class_ || !midsema_class_can_copy_or_move_construct(
+            if (!class_ || !midsema_class_can_copy_init(
                                class_, &tmp_expr, nullptr, scope, &diags_mask))
                 rank = MIDSEMA_TYPE_CONV_FAILURE;
 

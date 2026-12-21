@@ -1733,7 +1733,7 @@ static bool check_direct_init(struct midpar_VarDeclInst *inst,
         const struct midpar_Class *class_ =
             &midsema_deref_identptr(&inst->type.named)->def->class_;
         if (!class_ ||
-            !midsema_class_can_direct_construct(
+            !midsema_class_can_direct_init(
                 class_, inst->init_list.args.arr, inst->init_list.args.len,
                 MIDPAR_GET_START(inst), &inst->ctor, scope, diags)) {
             midgen_dynpush(diags, no_matching_ctor_err(&inst->type,
@@ -1787,7 +1787,7 @@ static bool check_direct_list_init(struct midpar_VarDeclInst *inst,
         const struct midpar_Class *class_ =
             &midsema_deref_identptr(&inst->type.named)->def->class_;
         if (!class_ ||
-            !midsema_class_can_direct_list_construct(
+            !midsema_class_can_direct_list_init(
                 class_, inst->init_list.args.arr, inst->init_list.args.len,
                 MIDPAR_GET_START(inst), &inst->ctor, scope, diags)) {
             midgen_dynpush(diags, no_matching_ctor_err(&inst->type,

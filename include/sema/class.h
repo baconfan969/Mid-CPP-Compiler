@@ -87,8 +87,8 @@ bool midsema_class_is_constexpr_default_constructible(
     const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
 bool midsema_class_is_const_default_constructible(
     const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
-bool midsema_class_is_value_constructible(const struct midpar_Class *self,
-                                          enum midpar_ClassAccess priviledge);
+bool midsema_class_can_value_init(const struct midpar_Class *self,
+                                  enum midpar_ClassAccess priviledge);
 // out_conversion_func      - optional, set to the function holding the
 //                            conversion if there is one, otherwise set to NULL.
 // conversion_scope         - the scope the conversion occurs in.
@@ -105,29 +105,29 @@ bool midsema_class_can_explicit_convert_from(
     const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
 // out_ctor                 - optional, set to the copy constructor if its
 //                            user declared.
-bool midsema_class_can_copy_or_move_construct(const struct midpar_Class *self,
-                                              const struct midpar_Expr *src,
-                                              struct midpar_FuncDecl **out_ctor,
-                                              const struct midsema_Scope *scope,
-                                              struct mid_DiagVec *diags);
+bool midsema_class_can_copy_init(const struct midpar_Class *self,
+                                 const struct midpar_Expr *src,
+                                 struct midpar_FuncDecl **out_ctor,
+                                 const struct midsema_Scope *scope,
+                                 struct mid_DiagVec *diags);
 // start                    - start of the direct constructor call, used for
 //                            diagnostics.
-bool midsema_class_can_direct_construct(const struct midpar_Class *self,
+bool midsema_class_can_direct_init(const struct midpar_Class *self,
+                                   const struct midpar_Expr *args,
+                                   mid_isize n_args,
+                                   const struct midlex_Token *start,
+                                   struct midpar_FuncDecl **out_ctor,
+                                   const struct midsema_Scope *scope,
+                                   struct mid_DiagVec *diags);
+// start                    - start of the direct constructor call, used for
+//                            diagnostics.
+bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
                                         const struct midpar_Expr *args,
                                         mid_isize n_args,
                                         const struct midlex_Token *start,
                                         struct midpar_FuncDecl **out_ctor,
                                         const struct midsema_Scope *scope,
                                         struct mid_DiagVec *diags);
-// start                    - start of the direct constructor call, used for
-//                            diagnostics.
-bool midsema_class_can_direct_list_construct(const struct midpar_Class *self,
-                                             const struct midpar_Expr *args,
-                                             mid_isize n_args,
-                                             const struct midlex_Token *start,
-                                             struct midpar_FuncDecl **out_ctor,
-                                             const struct midsema_Scope *scope,
-                                             struct mid_DiagVec *diags);
 // returns true on success, returns false on failure. fails if the field doesn't
 // have a default value or if the default value isn't constexpr
 // out_val        - can't be NULL.

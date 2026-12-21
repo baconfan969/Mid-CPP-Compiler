@@ -1103,8 +1103,7 @@ static bool class_type_is_value_constructible(const struct midpar_Type *type,
 
     enum midpar_ClassAccess priviledge =
         midsema_class_get_priviledge(&ident->def->class_, scope);
-    return midsema_class_is_value_constructible(&ident->def->class_,
-                                                priviledge);
+    return midsema_class_can_value_init(&ident->def->class_, priviledge);
 }
 
 bool midsema_type_is_value_constructible(const struct midpar_Type *type,
@@ -2012,8 +2011,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
         if (!class_)
             return false;
 
-        if (!midsema_class_can_copy_or_move_construct(class_, src, out_ctor,
-                                                      scope, diags)) {
+        if (!midsema_class_can_copy_init(class_, src, out_ctor, scope, diags)) {
             return false;
         }
     } else if (midsema_type_is_class(dest) ||
@@ -2031,8 +2029,8 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
         if (midsema_type_is_class(dest)) {
             const struct midpar_Class *class_ =
                 &midsema_deref_identptr(&dest->named)->def->class_;
-            if (!class_ || !midsema_class_can_copy_or_move_construct(
-                               class_, src, out_ctor, scope, diags)) {
+            if (!class_ || !midsema_class_can_copy_init(class_, src, out_ctor,
+                                                        scope, diags)) {
                 return false;
             }
         }
