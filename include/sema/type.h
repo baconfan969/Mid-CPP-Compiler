@@ -47,8 +47,10 @@ bool midsema_type_is_array(const struct midpar_Type *type);
 bool midsema_type_is_array_of_class(const struct midpar_Type *type);
 bool midsema_type_is_func(const struct midpar_Type *type);
 bool midsema_type_is_aggregate(const struct midpar_Type *type);
-bool midsema_type_derives_from_base(const struct midpar_Type *type,
-                                    const struct midpar_Type *base);
+// returns true if type and base both refer to the same class, or if type refers
+// to a class derived from base.
+bool midsema_type_is_or_derives_from_base(const struct midpar_Type *type,
+                                          const struct midpar_Type *base);
 // lvls of indir doesn't matter here
 bool midsema_type_is_typecheckable(const struct midpar_Type *type);
 bool midsema_type_is_trivially_constructible(const struct midpar_Type *type);

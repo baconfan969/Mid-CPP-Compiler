@@ -1172,6 +1172,36 @@ static bool is_move_or_copy_ctor(const struct midpar_FuncDecl *func)
     return midsema_func_is_copy_ctor(func) || midsema_func_is_move_ctor(func);
 }
 
+static bool can_implicitly_decl_copy_or_move_from(
+    const struct midpar_Class *self, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    // assumes both the implicit copy and move ctors exist for now
+
+    if (midsema_type_is_class(src)) {
+        const struct midpar_Class *src_class =
+            &midsema_deref_identptr(&src->named)->def->class_;
+        if (!src_class)
+            return false;
+
+        if (midsema_are_identptrs_eq(&self->ident, &src_class->ident) ||
+            midsema_class_inherits_from_base(src_class, self))
+            return true;
+    }
+
+    struct midpar_Type dest = midpar_create_named_type(
+        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
+                         ? MIDPAR_TYPESPEC_UNION
+                         : MIDPAR_TYPESPEC_STRUCT);
+
+    enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+        &dest, src, src_val_cat, src_tok, true, nullptr, scope, diags);
+
+    midpar_type_deinit(&dest);
+    return rank != MIDSEMA_TYPE_CONV_FAILURE;
+}
+
 bool midsema_class_can_copy_or_move_construct_from(
     const struct midpar_Class *self, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
@@ -1184,7 +1214,9 @@ bool midsema_class_can_copy_or_move_construct_from(
     struct midpar_FuncDeclPVec ctors =
         get_class_ctors(self, false, is_move_or_copy_ctor);
 
-    // FIXME: check for implicitly defined copy and move ctors
+    if (ctors.len == 0)
+        return can_implicitly_decl_copy_or_move_from(self, src, src_val_cat,
+                                                     src_tok, scope, diags);
 
     const struct midpar_Expr call_arg = {
         .ret = *src, .valtype = src_val_cat, .tok = src_tok};

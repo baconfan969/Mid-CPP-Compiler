@@ -1889,11 +1889,14 @@ enum midsema_TypeConvRank midsema_get_ref_bind_rank(
     }
 }
 
-bool midsema_type_derives_from_base(const struct midpar_Type *type,
-                                    const struct midpar_Type *base)
+bool midsema_type_is_or_derives_from_base(const struct midpar_Type *type,
+                                          const struct midpar_Type *base)
 {
     if (!midsema_type_is_class(type) || !midsema_type_is_class(base))
         return false;
+
+    if (midsema_are_identptrs_eq(&type->named, &base->named))
+        return true;
 
     const struct midpar_Class *type_class =
         &midsema_deref_identptr(&type->named)->def->class_;
@@ -1914,7 +1917,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
     if (out_ctor)
         *out_ctor = nullptr;
 
-    if (midsema_type_derives_from_base(&src->ret, dest)) {
+    if (midsema_type_is_or_derives_from_base(&src->ret, dest)) {
         const struct midpar_Class *class_ =
             &midsema_deref_identptr(&dest->named)->def->class_;
         if (!class_)
