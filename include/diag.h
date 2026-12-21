@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 
+struct midpar_FuncDecl;
+
 enum middiag_ErrT {
     MIDDIAG_ERR_UNKNOWN_SYMBOL,
     MIDDIAG_ERR_MISSING_PAREN,
@@ -131,6 +133,8 @@ middiag_ident_declared_here_note(const char *name,
                                  const struct midlex_Token *tok);
 struct mid_Diag middiag_ident_defined_here_note(const char *name,
                                                 const struct midlex_Token *tok);
+struct mid_Diag
+middiag_using_this_func_note(const struct midpar_FuncDecl *func);
 
 #ifdef __cplusplus
 }

@@ -25,6 +25,7 @@ midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self);
 
 bool midsema_func_is_method(const struct midpar_FuncDecl *self);
 bool midsema_func_is_ctor(const struct midpar_FuncDecl *self);
+bool midsema_func_is_dtor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_default_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self);

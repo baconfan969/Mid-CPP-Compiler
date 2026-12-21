@@ -1,4 +1,5 @@
 #include "sema/class.h"
+#include "cmd.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "ints.h"
@@ -1251,13 +1252,64 @@ bool midsema_class_can_copy_or_move_construct(const struct midpar_Class *self,
                             midsema_class_get_priviledge(self, scope));
 }
 
-bool midsema_class_can_direct_construct(const struct midpar_Class *self,
-                                        const struct midpar_Expr *args,
-                                        mid_isize n_args,
-                                        const struct midlex_Token *start,
-                                        struct midpar_FuncDecl **out_ctor,
-                                        const struct midsema_Scope *scope,
-                                        struct mid_DiagVec *diags)
+static struct mid_Diag
+can_not_narrow_type_in_list_init_err(const struct midpar_Type *dest,
+                                     const struct midpar_Type *src,
+                                     const struct midlex_Token *tok)
+{
+    char *dest_str = midsema_type_to_str(dest, nullptr);
+    char *src_str = midsema_type_to_str(src, nullptr);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "can't narrow type '%s' to '%s' in an initializer list", src_str,
+            dest_str),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(src_str);
+    free(dest_str);
+    return ret;
+}
+
+// checks for narrowing conversions in an initializer list
+static void check_for_narrowing_conv(const struct midpar_FuncDecl *ctor,
+                                     const struct midpar_Expr *args,
+                                     mid_isize n_args,
+                                     const struct midsema_Scope *scope,
+                                     struct mid_DiagVec *diags)
+{
+    bool err = false;
+
+    for (mid_isize i = 0; i < n_args; ++i) {
+        const struct midpar_Type *param =
+            &ctor->params.arr[i]->insts.arr[0]->type;
+        if (midsema_type_is_ref(param))
+            continue;
+
+        if (midsema_is_conv_narrowing(param, &args[i], scope)) {
+            midgen_dynpush(diags, can_not_narrow_type_in_list_init_err(
+                                      param, &args[i].ret, args[i].tok));
+            err = true;
+        }
+    }
+
+    if (err)
+        midgen_dynpush(diags, middiag_using_this_func_note(ctor));
+}
+
+// is_list                  - true for direct list initialization, false for
+//                            direct initialization.
+static bool can_direct_construct(const struct midpar_Class *self,
+                                 const struct midpar_Expr *args,
+                                 mid_isize n_args,
+                                 const struct midlex_Token *start,
+                                 struct midpar_FuncDecl **out_ctor,
+                                 const struct midsema_Scope *scope,
+                                 struct mid_DiagVec *diags, bool is_list)
 {
     enum midpar_ClassAccess priviledge =
         midsema_class_get_priviledge(self, scope);
@@ -1283,11 +1335,38 @@ bool midsema_class_can_direct_construct(const struct midpar_Class *self,
     if (!best)
         return false;
 
+    if (is_list)
+        check_for_narrowing_conv(best, args, n_args, scope, diags);
+
     if (out_ctor)
         *out_ctor = best;
     return !best->quals.is_delete &&
            can_access_field(self, MIDPAR_GET_NODE(best),
                             midsema_class_get_priviledge(self, scope));
+}
+
+bool midsema_class_can_direct_construct(const struct midpar_Class *self,
+                                        const struct midpar_Expr *args,
+                                        mid_isize n_args,
+                                        const struct midlex_Token *start,
+                                        struct midpar_FuncDecl **out_ctor,
+                                        const struct midsema_Scope *scope,
+                                        struct mid_DiagVec *diags)
+{
+    return can_direct_construct(self, args, n_args, start, out_ctor, scope,
+                                diags, false);
+}
+
+bool midsema_class_can_direct_list_construct(const struct midpar_Class *self,
+                                             const struct midpar_Expr *args,
+                                             mid_isize n_args,
+                                             const struct midlex_Token *start,
+                                             struct midpar_FuncDecl **out_ctor,
+                                             const struct midsema_Scope *scope,
+                                             struct mid_DiagVec *diags)
+{
+    return can_direct_construct(self, args, n_args, start, out_ctor, scope,
+                                diags, true);
 }
 
 /*

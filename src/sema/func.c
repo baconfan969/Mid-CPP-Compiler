@@ -79,6 +79,11 @@ bool midsema_func_is_ctor(const struct midpar_FuncDecl *self)
     return self->is_tor && !self->is_dtor;
 }
 
+bool midsema_func_is_dtor(const struct midpar_FuncDecl *self)
+{
+    return self->is_dtor;
+}
+
 bool midsema_func_is_default_ctor(const struct midpar_FuncDecl *self)
 {
     if (!midsema_func_is_ctor(self))

@@ -1468,9 +1468,9 @@ excess_elements_in_aggr_init(mid_isize init_list_len, mid_isize n_expected,
 }
 
 static struct mid_Diag
-cant_non_narrowing_implicit_conv_err(const struct midpar_Type *dest,
-                                     const struct midpar_Type *src,
-                                     const struct midlex_Token *tok)
+non_narrowing_conv_failed_err(const struct midpar_Type *dest,
+                              const struct midpar_Type *src,
+                              const struct midlex_Token *tok, bool is_implicit)
 {
     char *dest_str = midsema_type_to_str(dest, nullptr);
     char *src_str = midsema_type_to_str(src, nullptr);
@@ -1478,9 +1478,10 @@ cant_non_narrowing_implicit_conv_err(const struct midpar_Type *dest,
     struct mid_Diag ret = {
         .pos = tok->pos,
         .line = tok->line,
-        .msg = midcmd_fmt_to_str("can not do a non-narrowing implicit type "
+        .msg = midcmd_fmt_to_str("can not do a non-narrowing%s type "
                                  "conversion from '%s' to '%s'",
-                                 src_str, dest_str),
+                                 is_implicit ? " implicit" : "", src_str,
+                                 dest_str),
         .err = MIDDIAG_ERR_BAD_TYPE,
         .type = MIDDIAG_TYPE_ERROR,
     };
@@ -1488,27 +1489,6 @@ cant_non_narrowing_implicit_conv_err(const struct midpar_Type *dest,
     free(src_str);
     free(dest_str);
     return ret;
-}
-
-static enum midsema_TypeConvRank non_narrowing_implicit_conv_rank(
-    const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
-{
-    if (!src->constant)
-        return midsema_get_non_narrowing_implicit_conv_rank(
-            dest, src, nullptr, expects_prvalue, out_conv_func, scope, diags);
-
-    bool failed;
-    struct midlit_Value val = midsema_eval_expr(src, scope, &failed, false);
-    assert(!failed);
-
-    enum midsema_TypeConvRank rank =
-        midsema_get_non_narrowing_implicit_conv_rank(
-            dest, src, &val, expects_prvalue, out_conv_func, scope, diags);
-
-    midlit_value_deinit(&val);
-    return rank;
 }
 
 static struct mid_Diag
@@ -1551,13 +1531,14 @@ static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
 
     for (mid_isize i = 0; i < n_exprs; ++i) {
         struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank = non_narrowing_implicit_conv_rank(
-            &type->array->elem, &exprs[i], true, &conv, scope, diags);
+        enum midsema_TypeConvRank rank =
+            midsema_get_non_narrowing_implicit_conv_rank(
+                &type->array->elem, &exprs[i], true, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
-            midgen_dynpush(
-                diags, cant_non_narrowing_implicit_conv_err(
-                           &type->array->elem, &exprs[i].ret, exprs[i].tok));
+            midgen_dynpush(diags, non_narrowing_conv_failed_err(
+                                      &type->array->elem, &exprs[i].ret,
+                                      exprs[i].tok, true));
             return false;
         } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
             midsema_add_implicit_cast(&type->array->elem, &exprs[i], conv);
@@ -1590,13 +1571,14 @@ static bool typecheck_class_aggr_init(const struct midpar_Type *type,
         const struct midpar_Type *field = &dfields.arr[i]->type;
 
         struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank = non_narrowing_implicit_conv_rank(
-            field, &exprs[i], true, &conv, scope, diags);
+        enum midsema_TypeConvRank rank =
+            midsema_get_non_narrowing_implicit_conv_rank(field, &exprs[i], true,
+                                                         &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
-            midgen_dynpush(
-                diags, cant_non_narrowing_implicit_conv_err(
-                           &dfields.arr[i]->type, &exprs[i].ret, exprs[i].tok));
+            midgen_dynpush(diags, non_narrowing_conv_failed_err(
+                                      &dfields.arr[i]->type, &exprs[i].ret,
+                                      exprs[i].tok, true));
             goto failure;
         } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
             midsema_add_implicit_cast(field, &exprs[i], conv);
@@ -1792,6 +1774,62 @@ static bool check_direct_init(struct midpar_VarDeclInst *inst,
     return true;
 }
 
+static bool check_direct_list_init(struct midpar_VarDeclInst *inst,
+                                   const struct midsema_Scope *scope,
+                                   struct mid_DiagVec *diags)
+{
+    if (!inst->uses_init_list || !inst->init_list.braced)
+        return false;
+    if (midsema_type_is_ref(&inst->type))
+        return false;
+
+    if (midsema_type_is_class(&inst->type)) {
+        const struct midpar_Class *class_ =
+            &midsema_deref_identptr(&inst->type.named)->def->class_;
+        if (!class_ ||
+            !midsema_class_can_direct_list_construct(
+                class_, inst->init_list.args.arr, inst->init_list.args.len,
+                MIDPAR_GET_START(inst), &inst->ctor, scope, diags)) {
+            midgen_dynpush(diags, no_matching_ctor_err(&inst->type,
+                                                       MIDPAR_GET_START(inst)));
+            return true;
+        }
+
+        if (inst->ctor)
+            add_call_implicit_casts(inst->ctor, inst->init_list.args.arr,
+                                    inst->init_list.args.len, scope, diags);
+    } else if (midsema_type_is_array(&inst->type)) {
+        midgen_dynpush(diags, var_not_constructible_err(inst, "direct"));
+        return true;
+    } else if (inst->init_list.args.len == 1) {
+        struct midpar_Expr *src = &inst->init_list.args.arr[0];
+        if (!midsema_type_is_bool(&inst->type) ||
+            !midsema_type_is_nullptr_t(&src->ret)) {
+            struct midpar_FuncDecl *conv;
+            // direct initializations allow explicit conversions
+            enum midsema_TypeConvRank rank =
+                midsema_get_non_narrowing_explicit_conv_rank(
+                    &inst->type, src, true, &conv, scope, diags);
+            if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+                midgen_dynpush(
+                    diags, non_narrowing_conv_failed_err(&inst->type, &src->ret,
+                                                         src->tok, false));
+                return true;
+            } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+                midsema_add_implicit_cast(&inst->type, src, conv);
+            }
+        }
+    } else {
+        midgen_dynpush(diags, excess_elements_in_scalar_init_err(
+                                  &inst->type, MIDPAR_GET_START(inst)));
+        return true;
+    }
+
+    inst->init_kind = MIDSEMA_INIT_LIST_INIT;
+    printf("direct list init\n");
+    return true;
+}
+
 static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
                                 const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
@@ -1807,6 +1845,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
     if (check_copy_init(inst, scope, diags))
         return;
     if (check_direct_init(inst, scope, diags))
+        return;
+    if (check_direct_list_init(inst, scope, diags))
         return;
 }
 

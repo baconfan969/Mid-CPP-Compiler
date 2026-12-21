@@ -15,6 +15,7 @@
 #include "parser/type.h"
 #include "sema/class.h"
 #include "sema/expr.h"
+#include "sema/expr_eval.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "types.h"
@@ -1535,11 +1536,43 @@ non_narrowing_basic_conv_rank(const struct midpar_Type *dest,
         return MIDSEMA_TYPE_CONV_CONVERSION;
 }
 
-enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
+bool midsema_is_conv_narrowing(const struct midpar_Type *dest,
+                               const struct midpar_Expr *src,
+                               const struct midsema_Scope *scope)
+{
+    bool src_flt = midsema_type_is_floating(&src->ret);
+    bool dest_flt = midsema_type_is_floating(dest);
+    bool src_int = midsema_type_is_integral(&src->ret);
+    bool dest_int = midsema_type_is_integral(dest);
+
+    bool failed;
+    struct midlit_Value src_val = midsema_eval_expr(src, scope, &failed, false);
+    const struct midlit_Value *src_val_ptr = failed ? nullptr : &src_val;
+
+    bool ret;
+    if (src_flt && dest_int)
+        ret = true;
+    else if (src_flt && dest_flt)
+        ret = !can_non_narrowing_implicit_conv_floats(dest->spec, src->ret.spec,
+                                                      src_val_ptr);
+    else if (src_int && dest_int)
+        ret = !can_non_narrowing_implicit_conv_ints(dest->spec, src->ret.spec,
+                                                    src_val_ptr);
+    else if (src_int && dest_flt)
+        ret = !can_non_narrowing_implicit_conv_int_to_float(
+            dest->spec, src->ret.spec, src_val_ptr);
+    else
+        ret = false;
+
+    midlit_value_deinit(&src_val);
+    return ret;
+}
+
+static enum midsema_TypeConvRank get_non_narrowing_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     const struct midlit_Value *src_val, bool expects_prvalue,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
-    struct mid_DiagVec *diags)
+    struct mid_DiagVec *diags, bool is_implicit)
 {
     if (out_conv_func)
         *out_conv_func = nullptr;
@@ -1568,8 +1601,44 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
                    : MIDSEMA_TYPE_CONV_FAILURE;
     }
 
-    return midsema_get_implicit_conv_rank(dest, src, expects_prvalue,
-                                          out_conv_func, scope, diags);
+    if (is_implicit)
+        return midsema_get_implicit_conv_rank(dest, src, expects_prvalue,
+                                              out_conv_func, scope, diags);
+    else
+        return midsema_get_explicit_conv_rank(dest, src, expects_prvalue,
+                                              out_conv_func, scope, diags);
+}
+
+enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    bool failed;
+    struct midlit_Value src_val = midsema_eval_expr(src, scope, &failed, false);
+
+    enum midsema_TypeConvRank rank = get_non_narrowing_conv_rank(
+        dest, src, failed ? nullptr : &src_val, expects_prvalue, out_conv_func,
+        scope, diags, true);
+
+    midlit_value_deinit(&src_val);
+    return rank;
+}
+
+enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    bool failed;
+    struct midlit_Value src_val = midsema_eval_expr(src, scope, &failed, false);
+
+    enum midsema_TypeConvRank rank = get_non_narrowing_conv_rank(
+        dest, src, failed ? nullptr : &src_val, expects_prvalue, out_conv_func,
+        scope, diags, false);
+
+    midlit_value_deinit(&src_val);
+    return rank;
 }
 
 // out_conv_type            - the converted to type, can NOT be NULL.
@@ -1984,4 +2053,13 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
 bool midsema_type_is_bool(const struct midpar_Type *type)
 {
     return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_BOOL;
+}
+
+bool midsema_type_is_character(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) == 0 &&
+           (type->spec == MIDPAR_TYPESPEC_CHAR ||
+            type->spec == MIDPAR_TYPESPEC_WCHAR ||
+            type->spec == MIDPAR_TYPESPEC_CHAR16 ||
+            type->spec == MIDPAR_TYPESPEC_CHAR32);
 }

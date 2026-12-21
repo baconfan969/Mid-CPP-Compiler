@@ -12,7 +12,7 @@ extern "C" {
 #endif
 
 // this_quals - the data qualifiers used by the implicit this parameter.
-//              set to NULL to if "this" is explicitly passed
+//              set to NULL to if "this" is explicitly passed.
 bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
                             const struct midsema_Scope *call_scope,
                             const struct midpar_FuncDecl *func,
@@ -24,6 +24,7 @@ midsema_viable_funcs(const struct midpar_Expr *args, mid_isize n_args,
                      const struct midsema_Scope *call_scope,
                      const struct midpar_FuncDeclPVec *funcs,
                      const struct midpar_TypeDataQual *this_quals);
+// determines which of the provided funcs are viable and returns the best one.
 // this_quals - the data qualifiers used by the implicit this parameter.
 //              set to NULL to if "this" is explicitly passed.
 // out_ambiguous        - optional, true if the call is ambiguous, false
@@ -35,6 +36,7 @@ midsema_best_viable_func(const struct midpar_Expr *args, mid_isize n_args,
                          const struct midpar_TypeDataQual *this_quals,
                          bool *out_ambiguous);
 
+// uses ADL to find the every function to be considered for overload resolution
 struct midpar_FuncDeclPVec
 midsema_find_candidate_funcs(const char *name, const struct midpar_Expr *args,
                              mid_isize n_args, struct midsema_Scope *scope,

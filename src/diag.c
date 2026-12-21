@@ -3,6 +3,8 @@
 #include "ints.h"
 #include "lexer/token.h"
 #include "macros.h"
+#include "parser/ast.h"
+#include "sema/func.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -244,6 +246,21 @@ struct mid_Diag middiag_ident_defined_here_note(const char *name,
         .pos = tok->pos,
         .line = tok->line,
         .msg = midcmd_fmt_to_str("'%s' defined here", name),
+        .type = MIDDIAG_TYPE_NOTE,
+    };
+}
+
+struct mid_Diag middiag_using_this_func_note(const struct midpar_FuncDecl *func)
+{
+    const char *kind = midsema_func_is_ctor(func)   ? "constructor"
+                       : midsema_func_is_dtor(func) ? "destructor"
+                       : func->is_op_overload       ? "operator overload"
+                                                    : "function";
+
+    return (struct mid_Diag){
+        .pos = MIDPAR_GET_START(func)->pos,
+        .line = MIDPAR_GET_START(func)->line,
+        .msg = midcmd_fmt_to_str("using %s declared here", kind),
         .type = MIDDIAG_TYPE_NOTE,
     };
 }

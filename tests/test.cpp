@@ -30,7 +30,12 @@ int main()
 
     Class direct_1(10);
     Class direct_2(direct_1);
-    // Class direct_3(Class(10));
+    Class direct_3(Class(10));
+
+    Class direct_list_1{10};
+    Class direct_list_2(direct_list_1);
+    Class direct_list_3(Class(10));
+    // Class direct_list_4{10.f};
 
     return 0;
 }
