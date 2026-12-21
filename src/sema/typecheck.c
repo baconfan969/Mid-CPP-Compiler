@@ -1849,6 +1849,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
         return;
     if (check_direct_list_init(inst, scope, diags))
         return;
+
+    MID_CRASH("unknown init kind");
 }
 
 /*
@@ -1864,7 +1866,6 @@ static void typecheck_vdecl_init_list(struct midpar_VarDeclInst *inst,
         midgen_dynpush(
             diags, no_matching_ctor_err(&inst->type, MIDPAR_GET_START(inst)));
 }
-*/
 
 static struct mid_Diag
 uninited_constexpr_var_err(const char *name, const struct midlex_Token *tok)
@@ -1880,6 +1881,7 @@ uninited_constexpr_var_err(const char *name, const struct midlex_Token *tok)
 
     return ret;
 }
+*/
 
 static struct mid_Diag
 constexpr_var_init_not_constexpr_err(const char *name,
@@ -1927,6 +1929,49 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
             diags, constexpr_var_not_literal_type_err(inst->name, &inst->type,
                                                       MIDPAR_GET_START(inst)));
 
+    if (inst->init_kind != MIDSEMA_INIT_ERROR)
+        inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
+
+    switch (inst->init_kind) {
+    case MIDSEMA_INIT_ERROR:
+        break;
+
+    case MIDSEMA_INIT_DEFAULT_INIT:
+        if (!midsema_type_constexpr_default_init(&inst->type,
+                                                 inst->constexpr_val))
+            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
+                                      inst->name, MIDPAR_GET_START(inst)));
+        break;
+
+    case MIDSEMA_INIT_VALUE_INIT:
+        if (!midsema_type_constexpr_value_init(&inst->type,
+                                               inst->constexpr_val))
+            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
+                                      inst->name, MIDPAR_GET_START(inst)));
+        break;
+
+    case MIDSEMA_INIT_COPY_INIT:
+        if (!midsema_type_constexpr_copy_init(&inst->type, inst->init.expr,
+                                              inst->ctor, scope,
+                                              inst->constexpr_val))
+            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
+                                      inst->name, MIDPAR_GET_START(inst)));
+        break;
+
+    case MIDSEMA_INIT_DIRECT_INIT:
+    case MIDSEMA_INIT_LIST_INIT:
+        if (!midsema_type_constexpr_direct_init(
+                &inst->type, inst->init_list.args.arr, inst->init_list.args.len,
+                inst->ctor, scope, inst->constexpr_val))
+            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
+                                      inst->name, MIDPAR_GET_START(inst)));
+        break;
+
+    default:
+        MID_CRASH("constexpr initialization of kind not implemented yet");
+    }
+
+    /*
     if (!inst->uses_init_list) {
         if (inst->init.expr) {
             inst->constexpr_val = mid_malloc(sizeof(*inst->constexpr_val));
@@ -1967,6 +2012,7 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
     } else {
         MID_CRASH("calling constexpr ctors not supported yet");
     }
+    */
 }
 
 void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,

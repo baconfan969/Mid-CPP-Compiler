@@ -174,6 +174,9 @@ midsema_find_func(const char *name, const struct midpar_Expr *args,
                   mid_isize n_args, struct midsema_Scope *scope,
                   bool is_qualified, bool *out_ambiguous)
 {
+    if (out_ambiguous)
+        *out_ambiguous = false;
+
     auto funcs =
         midsema_find_candidate_funcs(name, args, n_args, scope, is_qualified);
 
@@ -201,6 +204,9 @@ midsema_find_method(const char *name, const struct midpar_Expr *args,
                     const struct midpar_TypeDataQual *this_quals,
                     bool *out_ambiguous)
 {
+    if (out_ambiguous)
+        *out_ambiguous = false;
+
     assert(this_quals);
     assert(scope->type == MIDSEMA_SCOPETYPE_CLASS);
 
@@ -221,6 +227,9 @@ struct midpar_FuncDecl *midsema_find_op_overload(enum midpar_ExprType op,
                                                  struct midsema_Scope *scope,
                                                  bool *out_ambiguous)
 {
+    if (out_ambiguous)
+        *out_ambiguous = false;
+
     struct midsema_ScopePVec scopes = {};
     add_nmspace_scope(scope, &scopes);
     get_assoc_scopes(args, n_args, &scopes);

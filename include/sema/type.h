@@ -1,6 +1,7 @@
 #pragma once
 
 #include "diag.h"
+#include "ints.h"
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
@@ -180,10 +181,30 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
                              struct mid_DiagVec *diags);
 
 // returns true on success, returns false if the type isn't constexpr default
-// constructible.
+// initializable.
 // out_val        - must not be NULL.
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_Value *out_val);
+// returns true on success, returns false if the type isn't constexpr value
+// initializable.
+// out_val        - must not be NULL.
+bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
+                                       struct midlit_Value *out_val);
+// returns whether or not the initialization succeeded.
+// out_val        - must not be NULL.
+bool midsema_type_constexpr_copy_init(const struct midpar_Type *type,
+                                      const struct midpar_Expr *src,
+                                      const struct midpar_FuncDecl *ctor,
+                                      const struct midsema_Scope *scope,
+                                      struct midlit_Value *out_val);
+// returns whether or not the initialization succeeded.
+// out_val        - must not be NULL.
+bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
+                                        const struct midpar_Expr *args,
+                                        mid_isize n_args,
+                                        const struct midpar_FuncDecl *ctor,
+                                        const struct midsema_Scope *scope,
+                                        struct midlit_Value *out_val);
 
 struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self);
 struct midpar_Type midsema_cvref_unqualify_type(const struct midpar_Type *self);

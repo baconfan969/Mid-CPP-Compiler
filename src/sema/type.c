@@ -1261,6 +1261,61 @@ bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
     return true;
 }
 
+bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
+                                       struct midlit_Value *out_val)
+{
+    return midsema_type_constexpr_default_init(type, out_val);
+}
+
+bool midsema_type_constexpr_copy_init(const struct midpar_Type *type,
+                                      const struct midpar_Expr *src,
+                                      const struct midpar_FuncDecl *ctor,
+                                      const struct midsema_Scope *scope,
+                                      struct midlit_Value *out_val)
+{
+    if (ctor) {
+        bool failed;
+        *out_val = midsema_eval_call_to_func(ctor, src, 1, scope, &failed);
+        return !failed;
+    }
+
+    bool failed;
+    *out_val = midsema_eval_expr(src, scope, &failed, false);
+    if (failed)
+        return false;
+
+    midlit_convert_value(out_val, type);
+    return true;
+}
+
+bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
+                                        const struct midpar_Expr *args,
+                                        mid_isize n_args,
+                                        const struct midpar_FuncDecl *ctor,
+                                        const struct midsema_Scope *scope,
+                                        struct midlit_Value *out_val)
+{
+    if (ctor) {
+        bool failed;
+        *out_val =
+            midsema_eval_call_to_func(ctor, args, n_args, scope, &failed);
+        return !failed;
+    }
+
+    if (n_args == 0)
+        return midsema_type_constexpr_value_init(type, out_val);
+    else if (n_args != 1)
+        return false;
+
+    bool failed;
+    *out_val = midsema_eval_expr(&args[0], scope, &failed, false);
+    if (failed)
+        return false;
+
+    midlit_convert_value(out_val, type);
+    return true;
+}
+
 /*
 static bool can_implicitly_convert_dquals(const struct midpar_TypeDataQual *src,
                                           const struct midpar_TypeDataQual *dst)
