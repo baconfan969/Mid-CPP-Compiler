@@ -549,6 +549,8 @@ static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
                                            const struct midsema_Scope *scope,
                                            struct mid_DiagVec *diags)
 {
+    expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+
     const struct midpar_Type *type = &expr->ret;
     expr->ret = midpar_copy_type(type);
 
