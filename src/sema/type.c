@@ -2024,7 +2024,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
             return false;
         assert(rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION);
 
-        midsema_add_implicit_cast(dest, src, conv);
+        midsema_add_implicit_cast(dest, src, conv, scope);
 
         if (midsema_type_is_class(dest)) {
             const struct midpar_Class *class_ =
@@ -2042,7 +2042,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
         if (rank == MIDSEMA_TYPE_CONV_FAILURE)
             return false;
         else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
-            midsema_add_implicit_cast(dest, src, conv);
+            midsema_add_implicit_cast(dest, src, conv, scope);
     }
 
     return true;

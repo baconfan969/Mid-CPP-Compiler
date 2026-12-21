@@ -46,6 +46,12 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
                                      const struct FuncArgValVec *f_args,
                                      bool *failed, int recursion_depth);
 
+static struct midlit_Value eval_call_to_func(
+    const struct midpar_FuncDecl *func, const struct midpar_Expr *args,
+    mid_isize n_args, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
+    bool *failed, int recursion_depth);
+
 // returns a ptr to the subscripted element
 static struct midlit_Value eval_subscr_ref(const struct midlit_Value *lhs,
                                            const struct midlit_Value *rhs,
@@ -325,16 +331,32 @@ static struct midlit_Value eval_ref_op(const struct midpar_Expr *expr,
     return midlit_ref_val(res);
 }
 
-static struct midlit_Value eval_unaryop(const struct midpar_Expr *expr,
-                                        const struct midsema_Scope *scope,
-                                        struct midlit_ValueVec *deinit_queue,
-                                        const struct FuncArgValVec *f_args,
-                                        bool *failed, int recursion_depth)
+static struct midlit_Value eval_cast(const struct midpar_Type *dest,
+                                     const struct midpar_Expr *src,
+                                     const struct midsema_Scope *scope,
+                                     struct midlit_ValueVec *deinit_queue,
+                                     const struct FuncArgValVec *f_args,
+                                     const struct midpar_FuncDecl *ctor,
+                                     bool *failed, int recursion_depth)
 {
-    if (expr->type == MIDPAR_EXPRTYPE_REF)
-        return eval_ref_op(expr, scope, deinit_queue, f_args, failed,
-                           recursion_depth);
+    if (ctor)
+        return eval_call_to_func(ctor, src, 1, scope, deinit_queue, f_args,
+                                 failed, recursion_depth);
 
+    struct midlit_Value val =
+        eval_expr(src, scope, deinit_queue, f_args, failed, recursion_depth);
+    if (*failed)
+        return (struct midlit_Value){};
+
+    midlit_convert_value(&val, dest);
+    return val;
+}
+
+static struct midlit_Value eval_unaryop_basic(
+    const struct midpar_Expr *expr, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
+    bool *failed, int recursion_depth)
+{
     const struct midpar_Expr *child = &expr->info.args.arr[0];
 
     struct midlit_Value res = {};
@@ -418,6 +440,25 @@ static struct midlit_Value eval_unaryop(const struct midpar_Expr *expr,
     }
 
     return res;
+}
+
+static struct midlit_Value eval_unaryop(const struct midpar_Expr *expr,
+                                        const struct midsema_Scope *scope,
+                                        struct midlit_ValueVec *deinit_queue,
+                                        const struct FuncArgValVec *f_args,
+                                        bool *failed, int recursion_depth)
+{
+    const struct midpar_Expr *child = &expr->info.args.arr[0];
+
+    if (expr->type == MIDPAR_EXPRTYPE_REF)
+        return eval_ref_op(expr, scope, deinit_queue, f_args, failed,
+                           recursion_depth);
+    else if (midsema_is_cast(expr->type))
+        return eval_cast(&expr->ret, child, scope, deinit_queue, f_args,
+                         &expr->node->func_decl, failed, recursion_depth);
+
+    return eval_unaryop_basic(expr, scope, deinit_queue, f_args, failed,
+                              recursion_depth);
 }
 
 static struct midlit_Value ptr_to_val(struct midlit_Ptr *self)
@@ -788,12 +829,6 @@ find_constexpr_func_ret(const struct midpar_FuncDecl *func)
 
     return nullptr;
 }
-
-static struct midlit_Value eval_call_to_func(
-    const struct midpar_FuncDecl *func, const struct midpar_Expr *args,
-    mid_isize n_args, const struct midsema_Scope *scope,
-    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
-    bool *failed, int recursion_depth);
 
 static struct midlit_Value eval_regular_func_call(
     const struct midpar_FuncDecl *func, const struct FuncArgValVec *args,

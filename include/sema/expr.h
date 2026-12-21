@@ -46,7 +46,8 @@ bool midsema_expr_uses_args(enum midpar_ExprType type);
 //                        function.
 void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                struct midpar_Expr *src,
-                               struct midpar_FuncDecl *conv);
+                               struct midpar_FuncDecl *conv,
+                               const struct midsema_Scope *scope);
 
 #ifdef __cplusplus
 }

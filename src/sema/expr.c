@@ -5,6 +5,7 @@
 #include "parser/expr.h"
 #include "parser/expr_type.h"
 #include "parser/type.h"
+#include "sema/expr_eval.h"
 #include "sema/type.h"
 
 bool midsema_is_glvalue(enum midpar_ExprValueType type)
@@ -320,7 +321,8 @@ bool midsema_is_cast(enum midpar_ExprType type)
 
 void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                struct midpar_Expr *src,
-                               struct midpar_FuncDecl *conv)
+                               struct midpar_FuncDecl *conv,
+                               const struct midsema_Scope *scope)
 {
     struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
                                .tok = src->tok,
@@ -330,4 +332,6 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                .typechecked = true};
     midgen_dynpush(&cast.info.args, *src);
     *src = cast;
+
+    midsema_const_fold_expr(src, scope, true);
 }

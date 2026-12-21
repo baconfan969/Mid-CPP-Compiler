@@ -3,11 +3,11 @@ void func(int *p);
 
 class Class {
 public:
-    Class(int x);
+    int x;
+
+    constexpr Class(int x) : x(x) {};
 
     Class(Class &);
-
-private:
     Class(Class &&) /* = delete*/;
 };
 

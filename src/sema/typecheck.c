@@ -584,7 +584,7 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
             if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH &&
                 rank != MIDSEMA_TYPE_CONV_FAILURE)
                 // FIXME: check if the implicit cast is constant
-                midsema_add_implicit_cast(param, &args[i], conv);
+                midsema_add_implicit_cast(param, &args[i], conv, scope);
         } else {
             // FIXME: record the ctor used in the expr tree
             midsema_apply_copy_init(param, &args[i], nullptr, scope, diags);
@@ -1541,7 +1541,8 @@ static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
                                       exprs[i].tok, true));
             return false;
         } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-            midsema_add_implicit_cast(&type->array->elem, &exprs[i], conv);
+            midsema_add_implicit_cast(&type->array->elem, &exprs[i], conv,
+                                      scope);
         }
     }
 
@@ -1581,7 +1582,7 @@ static bool typecheck_class_aggr_init(const struct midpar_Type *type,
                                       exprs[i].tok, true));
             goto failure;
         } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-            midsema_add_implicit_cast(field, &exprs[i], conv);
+            midsema_add_implicit_cast(field, &exprs[i], conv, scope);
         }
     }
 
@@ -1671,7 +1672,7 @@ static bool check_ref_init(struct midpar_VarDeclInst *inst,
         midgen_dynpush(diags, var_not_constructible_err(inst, "reference"));
         return true;
     } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-        midsema_add_implicit_cast(&inst->type, init, conv);
+        midsema_add_implicit_cast(&inst->type, init, conv, scope);
     }
 
     inst->init_kind = MIDSEMA_INIT_REFERENCE_INIT;
@@ -1760,7 +1761,7 @@ static bool check_direct_init(struct midpar_VarDeclInst *inst,
                                var_not_constructible_err(inst, "direct"));
                 return true;
             } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-                midsema_add_implicit_cast(&inst->type, src, conv);
+                midsema_add_implicit_cast(&inst->type, src, conv, scope);
             }
         }
     } else {
@@ -1816,7 +1817,7 @@ static bool check_direct_list_init(struct midpar_VarDeclInst *inst,
                                                          src->tok, false));
                 return true;
             } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-                midsema_add_implicit_cast(&inst->type, src, conv);
+                midsema_add_implicit_cast(&inst->type, src, conv, scope);
             }
         }
     } else {
