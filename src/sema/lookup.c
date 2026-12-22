@@ -306,8 +306,8 @@ param_implicit_conv_rank(const struct midpar_Type *dest,
 
     enum midsema_TypeConvRank rank;
     if (midsema_type_is_ref(dest)) {
-        rank = midsema_get_ref_bind_rank(dest, src, dest->lv_ref, nullptr,
-                                         scope, &diags_mask);
+        rank = midsema_get_implicit_ref_bind_rank(dest, src, dest->lv_ref,
+                                                  nullptr, scope, &diags_mask);
     } else {
         struct midpar_FuncDecl *conv;
         rank = midsema_get_implicit_conv_rank(dest, src, true, &conv, scope,

@@ -62,7 +62,7 @@ int main()
     const Class &ref_direct_init_5(10);
     Class &&ref_direct_init_6(10);
 
-    constexpr const int &constexpr_ref_direct_init_1(constexpr_var_1);
+    const int &constexpr_ref_direct_init_1{10};
 
     return 0;
 }

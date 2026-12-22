@@ -23,6 +23,11 @@
 #include <stdint.h>
 #include <string.h>
 
+typedef enum midsema_TypeConvRank (*GetConvRank)(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags);
+
 bool midsema_typespec_is_typecheckable(enum midpar_TypeSpec spec)
 {
     return spec != MIDPAR_TYPESPEC_TEMPLATED && spec != MIDPAR_TYPESPEC_UNKNOWN;
@@ -2106,10 +2111,11 @@ ref_bind_dqual_rank(const struct midpar_TypeDataQual *dest,
     return MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH;
 }
 
-enum midsema_TypeConvRank midsema_get_ref_bind_rank(
-    const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+static enum midsema_TypeConvRank
+ref_bind_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
+              bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+              const struct midsema_Scope *scope, struct mid_DiagVec *diags,
+              GetConvRank rank_func)
 {
     if (out_conv_func)
         *out_conv_func = nullptr;
@@ -2126,13 +2132,49 @@ enum midsema_TypeConvRank midsema_get_ref_bind_rank(
             return MIDSEMA_TYPE_CONV_FAILURE;
         return ref_bind_dqual_rank(dest_top, src_top);
     } else if (!is_lv_ref || dest_top->is_const) {
-        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, src, true, out_conv_func, scope, diags);
+        enum midsema_TypeConvRank rank =
+            rank_func(dest, src, true, out_conv_func, scope, diags);
         assert(rank != MIDSEMA_TYPE_CONV_EXACT_MATCH);
         return rank;
     } else {
         return MIDSEMA_TYPE_CONV_FAILURE;
     }
+}
+
+enum midsema_TypeConvRank midsema_get_implicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+                         midsema_get_implicit_conv_rank);
+}
+
+enum midsema_TypeConvRank midsema_get_explicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+                         midsema_get_explicit_conv_rank);
+}
+
+enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+                         midsema_get_non_narrowing_implicit_conv_rank);
+}
+
+enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+                         midsema_get_non_narrowing_explicit_conv_rank);
 }
 
 bool midsema_type_is_or_derives_from_base(const struct midpar_Type *type,

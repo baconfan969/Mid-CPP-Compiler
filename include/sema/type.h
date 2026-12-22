@@ -161,7 +161,37 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_conv_rank(
 //                            this is set to the function holding the conversion
 //                            if its user defined or user deleted, otherwise its
 //                            set to NULL.
-enum midsema_TypeConvRank midsema_get_ref_bind_rank(
+enum midsema_TypeConvRank midsema_get_implicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags);
+// is_lv_ref                - true if we're binding to an lvalue reference,
+//                            false if we're binding to an rvalue reference.
+// out_conv_func            - optional, if a type conversion needed to be done,
+//                            this is set to the function holding the conversion
+//                            if its user defined or user deleted, otherwise its
+//                            set to NULL.
+enum midsema_TypeConvRank midsema_get_explicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags);
+// is_lv_ref                - true if we're binding to an lvalue reference,
+//                            false if we're binding to an rvalue reference.
+// out_conv_func            - optional, if a type conversion needed to be done,
+//                            this is set to the function holding the conversion
+//                            if its user defined or user deleted, otherwise its
+//                            set to NULL.
+enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags);
+// is_lv_ref                - true if we're binding to an lvalue reference,
+//                            false if we're binding to an rvalue reference.
+// out_conv_func            - optional, if a type conversion needed to be done,
+//                            this is set to the function holding the conversion
+//                            if its user defined or user deleted, otherwise its
+//                            set to NULL.
+enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags);
