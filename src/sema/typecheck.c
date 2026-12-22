@@ -2168,6 +2168,7 @@ ctor_field_isnt_nonstatic_dmemb_err(const char *name,
 
 static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
                                      const struct midpar_Class *class,
+                                     const struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
 {
     if (!midsema_class_field_is_nonstatic_data_memb(class, init->name)) {
@@ -2181,11 +2182,24 @@ static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
     const struct midsema_Scope *class_scope =
         midsema_deref_identptr(&class->ident)->class_info.def_scope;
 
-    if (!typecheck_ctor_call(&init->field->type, init->args, init->n_args,
-                             MIDPAR_GET_START(init), &init->ctor, class_scope,
-                             diags))
+    init->init_kind =
+        init->n_args == 0 ? MIDSEMA_INIT_VALUE_INIT
+        : midsema_type_is_ref(&init->field->type)
+            ? (init->uses_curlies ? MIDSEMA_INIT_REF_DIRECT_LIST_INIT
+                                  : MIDSEMA_INIT_REF_DIRECT_INIT)
+        : init->uses_curlies ? MIDSEMA_INIT_DIRECT_LIST_INIT
+                             : MIDSEMA_INIT_DIRECT_INIT;
+
+    if (init->n_args == 0) {
+        if (!midsema_type_is_value_constructible(&init->field->type, scope))
+            midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
+                                                       MIDPAR_GET_START(init)));
+    } else if (!typecheck_ctor_call(&init->field->type, init->args,
+                                    init->n_args, MIDPAR_GET_START(init),
+                                    &init->ctor, class_scope, diags)) {
         midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
                                                    MIDPAR_GET_START(init)));
+    }
 }
 
 static void typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
@@ -2200,8 +2214,12 @@ static void typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
     const struct midpar_ASTNode *class = MIDPAR_GET_PARENT(func);
     assert(class->type == MIDPAR_ASTNODETYPE_CLASS);
 
+    const struct midsema_Scope *scope =
+        midpar_func_ident(func)->func_info.def_scope;
+    assert(scope);
+
     for (mid_isize i = 0; i < func->memb_inits.len; ++i) {
-        typecheck_ctor_memb_init(func->memb_inits.arr[i], &class->class_,
+        typecheck_ctor_memb_init(func->memb_inits.arr[i], &class->class_, scope,
                                  diags);
     }
 }

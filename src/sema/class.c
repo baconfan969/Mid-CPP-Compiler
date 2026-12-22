@@ -1021,19 +1021,48 @@ static bool get_default_memb_init_value(const struct midpar_Class *self,
     return true;
 }
 
+// returns true on success, false on failure
 static bool get_ctor_init_value(const struct midpar_Class *self,
                                 const struct midpar_CtorMemberInit *init,
-                                struct midlit_Value *out_val)
+                                struct midlit_Value *out_val,
+                                const struct midsema_Scope *scope)
 {
     const struct midpar_ASTNode *field =
         midsema_class_find_field(self, init->name);
     const struct midpar_VarDeclInst *inst = &field->var_inst;
 
-    if (init->n_args == 0)
-        return midsema_type_constexpr_default_init(&inst->type, out_val);
+    if (init->ctor) {
+        bool failed;
+        *out_val = midsema_eval_call_to_func(init->ctor, init->args,
+                                             init->n_args, scope, &failed);
+        if (!init->field->type.lv_ref)
+            midlit_convert_value(out_val, &init->field->type);
+        return !failed;
+    }
 
-    MID_CRASH(
-        "calling constructors for a field's default value isn't supported yet");
+    if (init->init_kind == MIDSEMA_INIT_VALUE_INIT) {
+        return midsema_type_constexpr_value_init(&inst->type, out_val);
+    } else if (init->init_kind == MIDSEMA_INIT_DIRECT_INIT ||
+               init->init_kind == MIDSEMA_INIT_DIRECT_LIST_INIT) {
+        if (init->n_args != 1)
+            return false;
+        bool failed;
+        *out_val = midsema_eval_expr(&init->args[0], scope, &failed, false);
+        midlit_convert_value(out_val, &init->field->type);
+        return !failed;
+    } else if (init->init_kind == MIDSEMA_INIT_DIRECT_INIT ||
+               init->init_kind == MIDSEMA_INIT_DIRECT_LIST_INIT) {
+        if (init->n_args != 1)
+            return false;
+        bool failed;
+        *out_val = midsema_eval_expr(&init->args[0], scope, &failed,
+                                     init->field->type.lv_ref);
+        if (!init->field->type.lv_ref)
+            midlit_convert_value(out_val, &init->field->type);
+        return !failed;
+    }
+
+    MID_CRASH("invalid ctor member init kind");
 }
 
 static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
@@ -1044,11 +1073,15 @@ static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
     if (!ctor || !ctor->quals.is_constexpr)
         return false;
 
+    const struct midsema_Scope *scope =
+        midpar_func_ident(ctor)->func_info.def_scope;
+    assert(scope);
+
     for (mid_isize i = 0; i < ctor->memb_inits.len; ++i) {
         const struct midpar_CtorMemberInit *init = ctor->memb_inits.arr[i];
 
         if (!strcmp(init->name, name))
-            return get_ctor_init_value(self, init, out_val);
+            return get_ctor_init_value(self, init, out_val, scope);
     }
 
     return false;

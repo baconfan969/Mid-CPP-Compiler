@@ -3,9 +3,9 @@ void func(int *p);
 
 class Class {
 public:
-    int x = 0;
+    int x;
 
-    constexpr Class() {};
+    constexpr Class() : x(123) {};
 
     constexpr Class(int x) : x(x) {};
 
