@@ -2,7 +2,57 @@ cmake_minimum_required(VERSION 3.10)
 
 project(mcppc)
 
-add_library(mcppc-lib apfloat.c apint.c cgllvm/allocator.c cgllvm/codegen.c cgllvm/ident.c cgllvm/name_mangle.c cgllvm/scope.c cgllvm/type.c cmd.c diag.c dynstr.c lexer/token.c lexer/tokenize.c literal.c parser/allocator.c parser/ast.c parser/ast_log.c parser/astvec.c parser/class.c parser/decl.c parser/enum.c parser/expr.c parser/expr_type.c parser/find_twin.c parser/func_decl.c parser/namespace.c parser/return.c parser/scope.c parser/template.c parser/type.c parser/var_decl.c position.c sema/class.c sema/class_lit.c sema/expr.c sema/expr_eval.c sema/func.c sema/ident.c sema/init_kind.c sema/lookup.c sema/scope.c sema/template.c sema/type.c sema/type_conv.c sema/typecheck.c sema/var.c sort.c types.c utf8.c)
+add_library(mcppc-lib
+    apfloat.c
+    apint.c
+    cgllvm/allocator.c
+    cgllvm/codegen.c
+    cgllvm/ident.c
+    cgllvm/name_mangle.c
+    cgllvm/scope.c
+    cgllvm/type.c
+    cmd.c
+    diag.c
+    dynstr.c
+    lexer/token.c
+    lexer/tokenize.c
+    literal.c
+    parser/allocator.c
+    parser/ast.c
+    parser/ast_log.c
+    parser/astvec.c
+    parser/class.c
+    parser/decl.c
+    parser/enum.c
+    parser/expr.c
+    parser/expr_type.c
+    parser/find_twin.c
+    parser/func_decl.c
+    parser/namespace.c
+    parser/return.c
+    parser/scope.c
+    parser/template.c
+    parser/type.c
+    parser/var_decl.c
+    position.c
+    sema/class.c
+    sema/class_lit.c
+    sema/expr.c
+    sema/expr_eval.c
+    sema/func.c
+    sema/ident.c
+    sema/init_kind.c
+    sema/lookup.c
+    sema/scope.c
+    sema/template.c
+    sema/type.c
+    sema/type_conv.c
+    sema/typecheck.c
+    sema/var.c
+    sort.c
+    types.c
+    utf8.c
+)
 
 add_executable(mcppc main.c)
 
