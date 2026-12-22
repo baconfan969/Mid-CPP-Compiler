@@ -307,7 +307,8 @@ bool midsema_op_ltr_assoc(enum midpar_ExprType op)
 bool midsema_expr_uses_args(enum midpar_ExprType type)
 {
     return midsema_is_op(type) || type == MIDPAR_EXPRTYPE_INIT_LIST ||
-           type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL;
+           type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL ||
+           type == MIDPAR_EXPRTYPE_AGGR_INIT;
 }
 
 bool midsema_is_cast(enum midpar_ExprType type)

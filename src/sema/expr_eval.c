@@ -1130,6 +1130,184 @@ static struct midlit_Value eval_functional_cast(
                              recursion_depth);
 }
 
+static struct midlit_Value aggr_init_array(const struct midpar_Type *arr,
+                                           const struct midpar_Expr *args,
+                                           mid_isize n_args,
+                                           const struct midsema_Scope *scope,
+                                           struct midlit_ValueVec *deinit_queue,
+                                           const struct FuncArgValVec *f_args,
+                                           bool *failed, int recursion_depth)
+{
+    struct midlit_Value val = {.raw_kind = MIDLIT_VALUE_ARRAY};
+
+    struct midlit_Array *arr_val = &val.raw_v.arr;
+    arr_val->len = arr->array->len;
+    arr_val->elems = mid_calloc(arr_val->len, sizeof(*arr_val->elems));
+
+    for (mid_isize i = 0; i < (mid_isize)arr_val->len; ++i) {
+        if (i < n_args)
+            arr_val->elems[i] = eval_expr(&args[i], scope, deinit_queue, f_args,
+                                          failed, recursion_depth);
+        else
+            *failed = !midsema_type_constexpr_value_init(&arr->array->elem,
+                                                         &arr_val->elems[i]);
+
+        arr_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+        arr_val->elems[i].raw_info.arr = midlit_get_arr_info(arr_val);
+
+        if (*failed)
+            goto failure;
+    }
+
+    return val;
+
+failure:
+    *failed = true;
+    midlit_value_deinit(&val);
+    return (struct midlit_Value){};
+}
+
+static struct midlit_Value aggr_init_struct(
+    const struct midpar_Type *struct_, const struct midpar_Expr *args,
+    mid_isize n_args, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
+    bool *failed, int recursion_depth)
+{
+    struct midlit_Value val = {.raw_kind = MIDLIT_VALUE_STRUCT};
+
+    struct midpar_Class *class_ =
+        &midsema_deref_identptr(&struct_->named)->def->class_;
+    if (!class_) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(class_);
+
+    struct midsema_StructLit *struct_val = &val.raw_v.struct_;
+    *struct_val = midsema_alloc_struct_lit(class_);
+
+    for (mid_isize i = 0; i < struct_val->n_dfields; ++i) {
+        if (i < n_args)
+            struct_val->dfields[i] = eval_expr(&args[i], scope, deinit_queue,
+                                               f_args, failed, recursion_depth);
+        else
+            *failed = !midsema_type_constexpr_value_init(
+                &dfields.arr[i]->type, &struct_val->dfields[i]);
+
+        struct_val->dfields[i].raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
+        struct_val->dfields[i].raw_info.struct_ =
+            midlit_get_struct_info(struct_val);
+
+        if (*failed)
+            goto failure;
+    }
+
+    midgen_dyndeinit(&dfields);
+    return val;
+
+failure:
+    *failed = true;
+    midlit_value_deinit(&val);
+    midgen_dyndeinit(&dfields);
+    return (struct midlit_Value){};
+}
+
+static struct midlit_Value aggr_init_union(const struct midpar_Type *union_,
+                                           const struct midpar_Expr *args,
+                                           mid_isize n_args,
+                                           const struct midsema_Scope *scope,
+                                           struct midlit_ValueVec *deinit_queue,
+                                           const struct FuncArgValVec *f_args,
+                                           bool *failed, int recursion_depth)
+{
+    struct midlit_Value val = {.raw_kind = MIDLIT_VALUE_UNION};
+
+    struct midpar_Class *class_ =
+        &midsema_deref_identptr(&union_->named)->def->class_;
+    if (!class_) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(class_);
+
+    struct midsema_UnionLit *union_val = &val.raw_v.union_;
+    union_val->class_ = class_;
+
+    if (dfields.len == 0) {
+        union_val->info.ct.active_field_idx = -1;
+    } else {
+        // the first field gets initialized
+        struct midsema_UnionLitCTInfo *ct = &union_val->info.ct;
+        ct->active_field = dfields.arr[0];
+        ct->val = mid_calloc(1, sizeof(*ct->val));
+
+        if (n_args == 0)
+            *failed = !midsema_type_constexpr_value_init(
+                &ct->active_field->type, ct->val);
+        else
+            *ct->val = eval_expr(&args[0], scope, deinit_queue, f_args, failed,
+                                 recursion_depth);
+
+        ct->val->raw_info_kind = MIDLIT_VALUE_INFO_UNION;
+        ct->val->raw_info.union_ = midlit_get_union_info(union_val);
+
+        if (*failed)
+            goto failure;
+    }
+
+    midgen_dyndeinit(&dfields);
+    return val;
+
+failure:
+    *failed = true;
+    midlit_value_deinit(&val);
+    midgen_dyndeinit(&dfields);
+    return (struct midlit_Value){};
+}
+
+static struct midlit_Value eval_aggr_init(const struct midpar_Type *type,
+                                          const struct midpar_Expr *args,
+                                          mid_isize n_args,
+                                          const struct midsema_Scope *scope,
+                                          struct midlit_ValueVec *deinit_queue,
+                                          const struct FuncArgValVec *f_args,
+                                          bool *failed, int recursion_depth)
+{
+    if (midsema_type_is_struct(type))
+        return aggr_init_struct(type, args, n_args, scope, deinit_queue, f_args,
+                                failed, recursion_depth);
+    else if (midsema_type_is_union(type))
+        return aggr_init_union(type, args, n_args, scope, deinit_queue, f_args,
+                               failed, recursion_depth);
+    else if (midsema_type_is_array(type))
+        return aggr_init_array(type, args, n_args, scope, deinit_queue, f_args,
+                               failed, recursion_depth);
+
+    *failed = true;
+    return (struct midlit_Value){};
+}
+
+struct midlit_Value midsema_eval_aggr_init(const struct midpar_Type *type,
+                                           const struct midpar_Expr *args,
+                                           mid_isize n_args,
+                                           const struct midsema_Scope *scope,
+                                           bool *failed)
+{
+    *failed = false;
+
+    struct midlit_ValueVec deinit_queue = {};
+
+    struct midlit_Value val = eval_aggr_init(type, args, n_args, scope,
+                                             &deinit_queue, nullptr, failed, 0);
+
+    midgen_dyndeinit(&deinit_queue, midlit_value_deinit);
+    return val;
+}
+
 static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
                                      const struct midsema_Scope *scope,
                                      struct midlit_ValueVec *deinit_queue,
@@ -1159,6 +1337,10 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
     else if (expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
         return eval_functional_cast(expr, scope, deinit_queue, f_args, failed,
                                     recursion_depth);
+    else if (expr->type == MIDPAR_EXPRTYPE_AGGR_INIT)
+        return eval_aggr_init(&expr->ret, expr->info.args.arr,
+                              expr->info.args.len, scope, deinit_queue, f_args,
+                              failed, recursion_depth);
     else if (midsema_is_unaryop(expr->type))
         return eval_unaryop(expr, scope, deinit_queue, f_args, failed,
                             recursion_depth);

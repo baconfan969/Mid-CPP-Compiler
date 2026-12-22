@@ -1447,7 +1447,9 @@ static bool check_default_init(struct midpar_VarDeclInst *inst,
         return false;
 
     bool is_ctorible;
-    if (midsema_var_is_constexpr(inst))
+    if (midsema_var_is_class_field(inst))
+        is_ctorible = true;
+    else if (midsema_var_is_constexpr(inst))
         is_ctorible =
             midsema_type_is_constexpr_default_constructible(&inst->type, scope);
     else if (midsema_var_is_const(inst))
@@ -1502,17 +1504,24 @@ static bool can_init_from_tmp(const struct midpar_Type *type,
 
 static struct mid_Diag
 excess_elements_in_aggr_init(mid_isize init_list_len, mid_isize n_expected,
+                             const struct midpar_Type *type,
                              const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
+    char *type_str = midsema_type_to_str(type, nullptr);
+
+    struct mid_Diag ret = {
         .pos = tok->pos,
         .line = tok->line,
-        .msg = midcmd_fmt_to_str("aggregate initializer expects %" MID_PRIdsz
-                                 " elements, got %" MID_PRIdsz,
-                                 n_expected, init_list_len),
+        .msg = midcmd_fmt_to_str(
+            "aggregate initializer for type '%s' expects %" MID_PRIdsz
+            " elements, got %" MID_PRIdsz,
+            type_str, n_expected, init_list_len),
         .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
         .type = MIDDIAG_TYPE_ERROR,
     };
+
+    free(type_str);
+    return ret;
 }
 
 static struct mid_Diag
@@ -1558,6 +1567,69 @@ can_not_default_init_remaining_fields_err(const struct midpar_Type *type,
     return ret;
 }
 
+static struct mid_Diag
+missing_init_list_for_sub_object_err(const struct midpar_Type *sub_obj,
+                                     const struct midlex_Token *tok)
+{
+    char *sub_obj_str = midsema_type_to_str(sub_obj, nullptr);
+
+    struct mid_Diag ret = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "expected an initializer list around sub object of type '%s'",
+            sub_obj_str),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+
+    free(sub_obj_str);
+    return ret;
+}
+
+static struct mid_Diag unexpected_init_list_err(const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("unexpected initializer list"),
+        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
+static bool typecheck_aggregate_init(const struct midpar_Type *type,
+                                     struct midpar_Expr *exprs,
+                                     mid_isize n_exprs,
+                                     const struct midlex_Token *start,
+                                     const struct midsema_Scope *scope,
+                                     struct mid_DiagVec *diags);
+
+// returns true on success, false on failure
+// init                     - the field of the init list corresponding to the
+//                            sub obj
+static bool handle_init_list_sub_obj(const struct midpar_Type *sub_obj,
+                                     struct midpar_Expr *init,
+                                     const struct midsema_Scope *scope,
+                                     struct mid_DiagVec *diags)
+{
+    assert(midsema_type_is_aggregate(sub_obj));
+
+    if (init->type != MIDPAR_EXPRTYPE_INIT_LIST) {
+        midgen_dynpush(
+            diags, missing_init_list_for_sub_object_err(sub_obj, init->tok));
+        return false;
+    }
+
+    if (!typecheck_aggregate_init(sub_obj, init->info.args.arr,
+                                  init->info.args.len, init->tok, scope, diags))
+        return false;
+
+    init->type = MIDPAR_EXPRTYPE_AGGR_INIT;
+    init->ret = midsema_cv_unqualify_type(sub_obj);
+    return true;
+}
+
 static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
                                     struct midpar_Expr *exprs,
                                     mid_isize n_exprs,
@@ -1567,7 +1639,7 @@ static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
 {
     if (type->array->len_expr && (size_t)n_exprs > type->array->len) {
         midgen_dynpush(diags, excess_elements_in_aggr_init(
-                                  n_exprs, type->array->len, start));
+                                  n_exprs, type->array->len, type, start));
         return false;
     } else if (type->array->len_expr && (size_t)n_exprs < type->array->len) {
         if (!midsema_type_is_default_constructible(&type->array->elem, scope)) {
@@ -1577,20 +1649,30 @@ static bool typecheck_arr_aggr_init(const struct midpar_Type *type,
         }
     }
 
+    const struct midpar_Type *elem = &type->array->elem;
+    bool elem_is_aggr = midsema_type_is_aggregate(elem);
+
     for (mid_isize i = 0; i < n_exprs; ++i) {
+        if (elem_is_aggr) {
+            if (!handle_init_list_sub_obj(elem, &exprs[i], scope, diags))
+                return false;
+            continue;
+        } else if (exprs[i].type == MIDPAR_EXPRTYPE_INIT_LIST) {
+            midgen_dynpush(diags, unexpected_init_list_err(exprs[i].tok));
+            return false;
+        }
+
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank =
-            midsema_get_non_narrowing_implicit_conv_rank(
-                &type->array->elem, &exprs[i], true, &conv, scope, diags);
+            midsema_get_non_narrowing_implicit_conv_rank(elem, &exprs[i], true,
+                                                         &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
             midgen_dynpush(diags, non_narrowing_conv_failed_err(
-                                      &type->array->elem, &exprs[i].ret,
-                                      exprs[i].tok, true));
+                                      elem, &exprs[i].ret, exprs[i].tok, true));
             return false;
         } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-            midsema_add_implicit_cast(&type->array->elem, &exprs[i], conv, rank,
-                                      scope);
+            midsema_add_implicit_cast(elem, &exprs[i], conv, rank, scope);
         }
     }
 
@@ -1614,13 +1696,22 @@ static bool typecheck_class_aggr_init(const struct midpar_Type *type,
         class_->type == MIDPAR_CLASSTYPE_UNION ? 1 : dfields.len;
 
     if (n_exprs > max_exprs) {
-        midgen_dynpush(diags,
-                       excess_elements_in_aggr_init(n_exprs, max_exprs, start));
+        midgen_dynpush(diags, excess_elements_in_aggr_init(n_exprs, max_exprs,
+                                                           type, start));
         goto failure;
     }
 
     for (mid_isize i = 0; i < n_exprs; ++i) {
         const struct midpar_Type *field = &dfields.arr[i]->type;
+
+        if (midsema_type_is_aggregate(field)) {
+            if (!handle_init_list_sub_obj(field, &exprs[i], scope, diags))
+                goto failure;
+            continue;
+        } else if (exprs[i].type == MIDPAR_EXPRTYPE_INIT_LIST) {
+            midgen_dynpush(diags, unexpected_init_list_err(exprs[i].tok));
+            goto failure;
+        }
 
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank =

@@ -75,5 +75,16 @@ int main()
         int u, v, w;
     } constexpr_aggr_union = {5};
 
+    constexpr int nested_aggr[5][3] = {{1, 2, 3}, {4, 5, 6}};
+
+    constexpr struct NestedAggregateStruct {
+        int arr[2];
+        float var;
+        float other_arr[3];
+        struct ChildStruct {
+            int x, y;
+        } child_struct;
+    } a = {{1, 2}, 1.f / 3.f, {}, {100 / 3}};
+
     return 0;
 }

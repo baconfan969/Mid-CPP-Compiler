@@ -16,6 +16,9 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self);
 bool midsema_var_is_const(const struct midpar_VarDeclInst *self);
 bool midsema_var_is_volatile(const struct midpar_VarDeclInst *self);
 
+// is the variable a field of a class?
+bool midsema_var_is_class_field(const struct midpar_VarDeclInst *self);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,11 +1,9 @@
 #include "sema/var.h"
 #include "literal.h"
-#include "macros.h"
 #include "parser/ast.h"
-#include "parser/expr_type.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
-#include "sema/expr_eval.h"
+#include "sema/ident.h"
 #include "sema/init_kind.h"
 #include "sema/scope.h"
 #include "sema/type.h"
@@ -93,4 +91,13 @@ bool midsema_var_is_const(const struct midpar_VarDeclInst *self)
 bool midsema_var_is_volatile(const struct midpar_VarDeclInst *self)
 {
     return self->type.dquals.arr[0].is_volatile;
+}
+
+bool midsema_var_is_class_field(const struct midpar_VarDeclInst *self)
+{
+    if (midsema_is_identptr_null(&self->ident))
+        return false;
+
+    const struct midsema_Ident *ident = midsema_deref_identptr(&self->ident);
+    return ident->parent->type == MIDSEMA_SCOPETYPE_CLASS;
 }

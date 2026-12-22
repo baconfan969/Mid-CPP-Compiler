@@ -299,5 +299,8 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
 
     case MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL:
         return "IMPLICIT_CTOR_CALL";
+
+    case MIDPAR_EXPRTYPE_AGGR_INIT:
+        return "AGGR_INIT";
     }
 }
