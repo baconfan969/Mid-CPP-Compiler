@@ -85,7 +85,11 @@ bool midsema_class_is_default_constructible(const struct midpar_Class *self,
                                             enum midpar_ClassAccess priviledge);
 bool midsema_class_is_constexpr_default_constructible(
     const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
+bool midsema_class_is_constexpr_value_constructible(
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
 bool midsema_class_is_const_default_constructible(
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
+bool midsema_class_is_const_value_constructible(
     const struct midpar_Class *self, enum midpar_ClassAccess priviledge);
 bool midsema_class_can_value_init(const struct midpar_Class *self,
                                   enum midpar_ClassAccess priviledge);

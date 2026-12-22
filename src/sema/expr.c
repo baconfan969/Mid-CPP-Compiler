@@ -338,9 +338,13 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
             ? MIDPAR_EXPRVALUE_LVALUE
             : MIDPAR_EXPRVALUE_PRVALUE;
 
+    bool preserve_quals = rank == MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH;
+
     struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
                                .tok = src->tok,
-                               .ret = midsema_cvref_unqualify_type(dest),
+                               .ret = preserve_quals
+                                          ? midpar_copy_type(dest)
+                                          : midsema_cvref_unqualify_type(dest),
                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
                                .valtype = val_cat,
                                .conv_rank = rank,

@@ -516,6 +516,15 @@ bool midsema_class_is_constexpr_default_constructible(
     return true;
 }
 
+bool midsema_class_is_constexpr_value_constructible(
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
+{
+    if (!midsema_class_has_user_provided_default_ctor(self))
+        return true;
+
+    return midsema_class_is_constexpr_default_constructible(self, priviledge);
+}
+
 static bool first_variant_memb_is_const_def_ctorible(
     const struct midpar_VarDeclInstPVec *dfields,
     const struct midsema_Scope *scope)
@@ -593,6 +602,15 @@ bool midsema_class_is_const_default_constructible(
 failure:
     midgen_dyndeinit(&dfields);
     return false;
+}
+
+bool midsema_class_is_const_value_constructible(
+    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
+{
+    if (!midsema_class_has_user_provided_default_ctor(self))
+        return true;
+
+    return midsema_class_is_const_default_constructible(self, priviledge);
 }
 
 static bool

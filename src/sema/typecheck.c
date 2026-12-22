@@ -27,6 +27,7 @@
 #include "sema/lookup.h"
 #include "sema/scope.h"
 #include "sema/type.h"
+#include "sema/type_conv.h"
 #include "sema/var.h"
 #include <assert.h>
 #include <stdio.h>
@@ -1306,8 +1307,6 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
         typecheck_memb_sel(expr, scope, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_SIZEOF)
         typecheck_sizeof_expr(expr);
-    else if (expr->type == MIDPAR_EXPRTYPE_INIT_LIST)
-        return;
     else if (expr->type == MIDPAR_EXPRTYPE_INVALID)
         return;
     else {
@@ -1351,6 +1350,17 @@ static bool has_no_untypecheckable_args(struct midpar_Expr *expr)
     return true;
 }
 
+static void typecheck_init_list_expr(struct midpar_Expr *expr,
+                                     struct midsema_Scope *scope,
+                                     struct mid_DiagVec *diags)
+{
+    for (mid_isize i = 0; i < expr->info.args.len; ++i) {
+        struct midpar_Expr *arg = &expr->info.args.arr[i];
+        // each arg acts like its own expr tree
+        typecheck_expr(arg, scope, diags, true);
+    }
+}
+
 // root - is expr the root of the expression tree
 static void typecheck_expr(struct midpar_Expr *expr,
                            struct midsema_Scope *scope,
@@ -1365,6 +1375,8 @@ static void typecheck_expr(struct midpar_Expr *expr,
         typecheck_ident_expr(expr, scope, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_THIS) {
         typecheck_this_expr(expr, scope, diags);
+    } else if (expr->type == MIDPAR_EXPRTYPE_INIT_LIST) {
+        typecheck_init_list_expr(expr, scope, diags);
     } else {
         // some operators are weird
         bool typecheck_args = !midsema_is_scope_res(expr->type) &&
@@ -1408,18 +1420,18 @@ void midsema_typecheck_expr(struct midpar_Expr *expr,
 }
 
 static struct mid_Diag
-var_not_constructible_err(const struct midpar_VarDeclInst *inst,
-                          const char *construction_kind)
+var_not_initable_err(const struct midpar_VarDeclInst *inst,
+                     const char *init_kind)
 {
     return (struct mid_Diag){
         .pos = MIDPAR_GET_START(inst)->pos,
         .line = MIDPAR_GET_START(inst)->line,
-        .msg = midcmd_fmt_to_str("%svariable '%s' is not %s constructible",
+        .msg = midcmd_fmt_to_str("%svariable '%s' is not %s initializable",
                                  midsema_type_is_ref(&inst->type) ? ""
                                  : midsema_var_is_constexpr(inst) ? "constexpr "
                                  : midsema_var_is_const(inst)     ? "const "
                                                                   : "",
-                                 inst->name, construction_kind),
+                                 inst->name, init_kind),
         .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
         .type = MIDDIAG_TYPE_ERROR,
     };
@@ -1446,7 +1458,7 @@ static bool check_default_init(struct midpar_VarDeclInst *inst,
         is_ctorible = midsema_type_is_default_constructible(&inst->type, scope);
 
     if (!is_ctorible)
-        midgen_dynpush(diags, var_not_constructible_err(inst, "default"));
+        midgen_dynpush(diags, var_not_initable_err(inst, "default"));
     else
         inst->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
 
@@ -1641,7 +1653,7 @@ static bool check_value_init(struct midpar_VarDeclInst *inst,
         return false;
 
     if (!midsema_type_is_value_constructible(&inst->type, scope))
-        midgen_dynpush(diags, var_not_constructible_err(inst, "value"));
+        midgen_dynpush(diags, var_not_initable_err(inst, "value"));
     else
         inst->init_kind = MIDSEMA_INIT_VALUE_INIT;
 
@@ -1665,6 +1677,10 @@ static bool can_init_from_tmp(const struct midpar_Type *type,
 
     if (!midsema_type_is_class(type))
         return true;
+    if (type->rv_ref)
+        return true;
+    if (type->lv_ref)
+        return type->dquals.arr[0].is_const;
 
     const struct midpar_Class *class_ =
         &midsema_deref_identptr(&type->named)->def->class_;
@@ -1691,11 +1707,11 @@ static bool check_copy_value_init(struct midpar_VarDeclInst *inst,
         return false;
 
     if (!midsema_type_is_value_constructible(&inst->type, scope)) {
-        midgen_dynpush(diags, var_not_constructible_err(inst, "value"));
+        midgen_dynpush(diags, var_not_initable_err(inst, "value"));
         return true;
     } else if (!can_init_from_tmp(&inst->type, inst->init.expr->tok,
                                   &inst->ctor, scope, diags)) {
-        midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+        midgen_dynpush(diags, var_not_initable_err(inst, "copy"));
         return true;
     }
 
@@ -1718,7 +1734,7 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
 
     if (!midsema_apply_copy_init(&inst->type, other, &inst->ctor, scope,
                                  diags)) {
-        midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+        midgen_dynpush(diags, var_not_initable_err(inst, "copy"));
         return true;
     }
 
@@ -1744,7 +1760,7 @@ static bool check_ref_copy_init(struct midpar_VarDeclInst *inst,
         &inst->type, other, inst->type.lv_ref, &conv, scope, diags);
 
     if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
-        midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+        midgen_dynpush(diags, var_not_initable_err(inst, "copy"));
         return true;
     } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
         midsema_add_implicit_cast(&inst->type, other, conv, rank, scope);
@@ -1899,6 +1915,46 @@ static bool check_direct_list_init(struct midpar_VarDeclInst *inst,
     return true;
 }
 
+static bool check_ref_direct_init(struct midpar_VarDeclInst *inst,
+                                  const struct midsema_Scope *scope,
+                                  struct mid_DiagVec *diags)
+{
+    if (!inst->uses_init_list || inst->init_list.braced ||
+        inst->init_list.args.len == 0)
+        return false;
+    if (!midsema_type_is_ref(&inst->type))
+        return false;
+
+    struct midpar_Expr *args = inst->init_list.args.arr;
+    mid_isize n_args = inst->init_list.args.len;
+
+    if (n_args == 1) {
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = midsema_get_ref_bind_rank(
+            &inst->type, &args[0], inst->type.lv_ref, &conv, scope, diags);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+            midgen_dynpush(diags, var_not_initable_err(inst, "direct"));
+        } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+            midsema_add_implicit_cast(&inst->type, &args[0], conv, rank, scope);
+        }
+    } else {
+        if (!generic_direct_init(&inst->type, args, n_args, &inst->ctor, false,
+                                 MIDPAR_GET_START(inst), scope, diags))
+            return true;
+
+        if (!can_init_from_tmp(&inst->type, MIDPAR_GET_START(inst), nullptr,
+                               scope, diags)) {
+            midgen_dynpush(diags, var_not_initable_err(inst, "direct"));
+            return true;
+        }
+    }
+
+    inst->init_kind = MIDSEMA_INIT_REF_DIRECT_INIT;
+    printf("ref direct init\n");
+    return true;
+}
+
 static bool check_copy_direct_list_init(struct midpar_VarDeclInst *inst,
                                         const struct midsema_Scope *scope,
                                         struct mid_DiagVec *diags)
@@ -1932,7 +1988,7 @@ static bool check_copy_direct_list_init(struct midpar_VarDeclInst *inst,
 
     if (!can_init_from_tmp(&inst->type, inst->init.expr->tok, &inst->ctor,
                            scope, diags)) {
-        midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+        midgen_dynpush(diags, var_not_initable_err(inst, "copy"));
         return true;
     }
 
@@ -1958,6 +2014,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
     if (check_ref_copy_init(inst, scope, diags))
         return;
     if (check_direct_init(inst, scope, diags))
+        return;
+    if (check_ref_direct_init(inst, scope, diags))
         return;
     if (check_direct_list_init(inst, scope, diags))
         return;
@@ -2053,7 +2111,7 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
     if (inst->init_kind != MIDSEMA_INIT_ERROR)
         inst->constexpr_val = mid_calloc(1, sizeof(*inst->constexpr_val));
 
-    // NOTE: automatically applies copy elision
+    // NOTE: automatically elides copies
     switch (inst->init_kind) {
     case MIDSEMA_INIT_ERROR:
         // dont log an error cuz one should already have been logged earlier
@@ -2094,32 +2152,37 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
 
     case MIDSEMA_INIT_COPY_DIRECT_LIST_INIT: {
         const struct midpar_Expr *src = inst->init.expr;
-        const struct midpar_FuncDecl *ctor =
-            src->type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL
-                ? &src->node->func_decl
-                : nullptr;
-        if (!midsema_type_constexpr_direct_init(&inst->type, src->info.args.arr,
-                                                src->info.args.len, ctor, scope,
-                                                inst->constexpr_val))
-            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
-                                      inst->name, MIDPAR_GET_START(inst)));
-    } break;
-
-    case MIDSEMA_INIT_REF_COPY_INIT: {
         bool failed;
-        if (inst->type.lv_ref) {
-            *inst->constexpr_val =
-                midsema_eval_expr(inst->init.expr, scope, &failed, true);
+        if (src->type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL) {
+            failed = !midsema_type_constexpr_direct_init(
+                &inst->type, src->info.args.arr, src->info.args.len,
+                &src->node->func_decl, scope, inst->constexpr_val);
         } else {
-            failed = !midsema_type_constexpr_copy_init(
-                &inst->type, inst->init.expr, inst->ctor, scope,
-                inst->constexpr_val);
+            failed = !midsema_type_constexpr_direct_init(
+                &inst->type, src, 1, nullptr, scope, inst->constexpr_val);
         }
 
         if (failed)
             midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
                                       inst->name, MIDPAR_GET_START(inst)));
     } break;
+
+    case MIDSEMA_INIT_REF_COPY_INIT:
+        if (!midsema_type_constexpr_copy_init(&inst->type, inst->init.expr,
+                                              inst->ctor, scope,
+                                              inst->constexpr_val))
+            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
+                                      inst->name, MIDPAR_GET_START(inst)));
+        break;
+
+    case MIDSEMA_INIT_REF_DIRECT_INIT:
+    case MIDSEMA_INIT_REF_DIRECT_LIST_INIT:
+        if (!midsema_type_constexpr_direct_init(
+                &inst->type, inst->init_list.args.arr, inst->init_list.args.len,
+                inst->ctor, scope, inst->constexpr_val))
+            midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
+                                      inst->name, MIDPAR_GET_START(inst)));
+        break;
 
     default:
         MID_CRASH("constexpr initialization of kind not implemented yet");

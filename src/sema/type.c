@@ -1017,8 +1017,36 @@ class_type_is_const_default_constructible(const struct midpar_Type *type,
 }
 
 static bool
+class_type_is_const_value_constructible(const struct midpar_Type *type,
+                                        const struct midsema_Scope *scope)
+{
+    const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
+    assert(ident->def);
+    assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
+
+    enum midpar_ClassAccess priviledge =
+        midsema_class_get_priviledge(&ident->def->class_, scope);
+    return midsema_class_is_const_value_constructible(&ident->def->class_,
+                                                      priviledge);
+}
+
+static bool
 class_type_is_constexpr_default_constructible(const struct midpar_Type *type,
                                               const struct midsema_Scope *scope)
+{
+    const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
+    assert(ident->def);
+    assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
+
+    enum midpar_ClassAccess priviledge =
+        midsema_class_get_priviledge(&ident->def->class_, scope);
+    return midsema_class_is_constexpr_default_constructible(&ident->def->class_,
+                                                            priviledge);
+}
+
+static bool
+class_type_is_constexpr_value_constructible(const struct midpar_Type *type,
+                                            const struct midsema_Scope *scope)
 {
     const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
     assert(ident->def);
@@ -1078,6 +1106,23 @@ bool midsema_type_is_const_default_constructible(
         return false;
 }
 
+bool midsema_type_is_const_value_constructible(
+    const struct midpar_Type *type, const struct midsema_Scope *scope)
+{
+    if (midsema_type_is_ref(type))
+        return false;
+    else if (midsema_type_is_incomplete(type))
+        return false;
+
+    if (midsema_type_is_class(type))
+        return class_type_is_const_value_constructible(type, scope);
+    else if (midsema_type_is_array(type))
+        return midsema_type_is_const_value_constructible(&type->array->elem,
+                                                         scope);
+    else
+        return true;
+}
+
 bool midsema_type_is_constexpr_default_constructible(
     const struct midpar_Type *type, const struct midsema_Scope *scope)
 {
@@ -1093,6 +1138,23 @@ bool midsema_type_is_constexpr_default_constructible(
         return false;
     else
         return false;
+}
+
+bool midsema_type_is_constexpr_value_constructible(
+    const struct midpar_Type *type, const struct midsema_Scope *scope)
+{
+    if (midsema_type_is_incomplete(type))
+        return false;
+
+    if (midsema_type_is_class(type))
+        return class_type_is_constexpr_value_constructible(type, scope);
+    else if (midsema_type_is_array(type))
+        return midsema_type_is_constexpr_value_constructible(&type->array->elem,
+                                                             scope);
+    else if (midsema_type_is_ref(type))
+        return false;
+    else
+        return true;
 }
 
 static bool class_type_is_value_constructible(const struct midpar_Type *type,
@@ -1307,17 +1369,17 @@ bool midsema_type_constexpr_copy_init(const struct midpar_Type *type,
     if (ctor) {
         bool failed;
         *out_val = midsema_eval_call_to_func(ctor, src, 1, scope, &failed);
-        if (!type->lv_ref)
+        if (!midsema_types_have_same_base(type, &ctor->ret, true))
             midlit_convert_value(out_val, type);
         return !failed;
     }
 
     bool failed;
-    *out_val = midsema_eval_expr(src, scope, &failed, false);
+    *out_val = midsema_eval_expr(src, scope, &failed, type->lv_ref);
     if (failed)
         return false;
 
-    if (!type->lv_ref)
+    if (!midsema_types_have_same_base(type, &src->ret, true))
         midlit_convert_value(out_val, type);
     return true;
 }
@@ -1333,7 +1395,7 @@ bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
         bool failed;
         *out_val =
             midsema_eval_call_to_func(ctor, args, n_args, scope, &failed);
-        if (!type->lv_ref)
+        if (!midsema_types_have_same_base(type, &ctor->ret, true))
             midlit_convert_value(out_val, type);
         return !failed;
     }
@@ -1344,11 +1406,11 @@ bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
         return false;
 
     bool failed;
-    *out_val = midsema_eval_expr(&args[0], scope, &failed, false);
+    *out_val = midsema_eval_expr(&args[0], scope, &failed, type->lv_ref);
     if (failed)
         return false;
 
-    if (!type->lv_ref)
+    if (!midsema_types_have_same_base(type, &args[0].ret, true))
         midlit_convert_value(out_val, type);
     return true;
 }
@@ -2156,4 +2218,14 @@ bool midsema_type_is_character(const struct midpar_Type *type)
             type->spec == MIDPAR_TYPESPEC_WCHAR ||
             type->spec == MIDPAR_TYPESPEC_CHAR16 ||
             type->spec == MIDPAR_TYPESPEC_CHAR32);
+}
+
+bool midsema_type_is_const(const struct midpar_Type *type)
+{
+    return type->dquals.arr[0].is_const;
+}
+
+bool midsema_type_is_volatile(const struct midpar_Type *type)
+{
+    return type->dquals.arr[0].is_volatile;
 }

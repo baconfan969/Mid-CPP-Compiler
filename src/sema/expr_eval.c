@@ -1192,7 +1192,11 @@ struct midlit_Value midsema_eval_expr_ex(const struct midpar_Expr *expr,
         // res should already be a reference, cuz else it's a new value created
         // within the scope of the current expression in which case it cant be
         // referenced without pointer invalidation when this function ends.
-        assert(res.raw_kind == MIDLIT_VALUE_REF);
+        if (res.raw_kind != MIDLIT_VALUE_REF) {
+            *failed = true;
+            midlit_value_deinit(&res);
+            res = (struct midlit_Value){};
+        }
     } else {
         if (!preserve_ref && res.raw_kind == MIDLIT_VALUE_REF)
             res = midlit_copy_value(&res);

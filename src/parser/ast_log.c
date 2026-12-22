@@ -14,6 +14,7 @@
 #include "position.h"
 #include "sema/expr.h"
 #include "sema/func.h"
+#include "sema/init_kind.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
 #include <stdarg.h>
@@ -328,12 +329,18 @@ static void log_func_node(const struct midpar_FuncDecl *func, FILE *out,
     log_w_indent(out, indent, "}\n\n");
 }
 
-static void log_var_inst(const struct midpar_VarDeclInst *inst, FILE *out)
+static void log_var_name(const struct midpar_VarDeclInst *inst, FILE *out)
 {
     char *type = midsema_type_to_str(&inst->type, inst->name);
     fprintf(out, "%s", type);
     free(type);
-    type = NULL;
+}
+
+static void log_var_inst(const struct midpar_VarDeclInst *inst, FILE *out)
+{
+    log_var_name(inst, out);
+
+    fprintf(out, "<%s INIT>", midsema_init_kind_to_str(inst->init_kind));
 
     if (inst->ctor)
         fprintf(out, "#%" PRIi32 ":%" PRIi32,

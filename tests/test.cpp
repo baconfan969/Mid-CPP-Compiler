@@ -55,5 +55,14 @@ int main()
     constexpr int copy_direct_init_1 = {5};
     constexpr Class copy_direct_init_2 = {6};
 
+    int &ref_direct_init_1(y);
+    const int &ref_direct_init_2(10);
+    int &&ref_direct_init_3(10);
+    Class &ref_direct_init_4(x);
+    const Class &ref_direct_init_5(10);
+    Class &&ref_direct_init_6(10);
+
+    constexpr const int &constexpr_ref_direct_init_1(constexpr_var_1);
+
     return 0;
 }

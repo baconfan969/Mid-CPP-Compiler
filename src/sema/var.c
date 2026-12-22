@@ -1,8 +1,12 @@
 #include "sema/var.h"
+#include "literal.h"
 #include "macros.h"
 #include "parser/ast.h"
+#include "parser/expr_type.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
+#include "sema/expr_eval.h"
+#include "sema/init_kind.h"
 #include "sema/scope.h"
 #include "sema/type.h"
 
@@ -52,6 +56,8 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
     // constexpr.
     if (midsema_n_indir(&self->type) != 0)
         return false;
+    else if (midsema_type_is_ref(&self->type))
+        return false;
     else if (!self->type.dquals.arr[0].is_const)
         return false;
     else if (self->type.dquals.arr[0].is_volatile)
@@ -60,16 +66,22 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
              self->type.spec != MIDPAR_TYPESPEC_ENUM)
         return false;
 
-    // TODO: add checking whether the constructor is constexpr
-    if (self->uses_init_list) {
-        MID_CRASH(
-            "evaluating whether a constructor is constexpr not supported yet");
-    } else if (self->init.expr) {
-        return self->init.expr->constant;
-    } else {
-        const struct midsema_Scope *scope = self->ident.parent;
+    assert(!self->ctor);
+
+    const struct midsema_Scope *scope = self->ident.parent;
+    if (self->init_kind == MIDSEMA_INIT_DEFAULT_INIT) {
         return midsema_type_is_constexpr_default_constructible(&self->type,
                                                                scope);
+    } else if (self->init_kind == MIDSEMA_INIT_VALUE_INIT) {
+        return midsema_type_is_constexpr_value_constructible(&self->type,
+                                                             scope);
+    } else if (self->uses_init_list) {
+        if (self->init_list.args.len != 1)
+            return false;
+        return self->init_list.args.arr[0].constant;
+    } else {
+        assert(self->init.expr);
+        return self->init.expr->constant;
     }
 }
 

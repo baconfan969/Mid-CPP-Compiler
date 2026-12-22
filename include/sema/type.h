@@ -33,6 +33,8 @@ char *midsema_type_declarator_to_str(const struct midpar_Type *type,
 // decl_name        - can be NULL if there is no name, like for type-ids.
 char *midsema_type_to_str(const struct midpar_Type *type, const char *name);
 
+bool midsema_type_is_const(const struct midpar_Type *type);
+bool midsema_type_is_volatile(const struct midpar_Type *type);
 bool midsema_type_is_incomplete(const struct midpar_Type *type);
 bool midsema_type_is_scalar(const struct midpar_Type *type);
 bool midsema_type_is_integral(const struct midpar_Type *type);
@@ -67,6 +69,10 @@ bool midsema_type_is_constexpr_default_constructible(
     const struct midpar_Type *type, const struct midsema_Scope *scope);
 bool midsema_type_is_value_constructible(const struct midpar_Type *type,
                                          const struct midsema_Scope *scope);
+bool midsema_type_is_const_value_constructible(
+    const struct midpar_Type *type, const struct midsema_Scope *scope);
+bool midsema_type_is_constexpr_value_constructible(
+    const struct midpar_Type *type, const struct midsema_Scope *scope);
 bool midsema_type_dquals_are_same(const struct midpar_TypeDataQual *a,
                                   mid_isize n_a,
                                   const struct midpar_TypeDataQual *b,

@@ -20,6 +20,8 @@ enum midsema_InitKind {
     MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT,
 };
 
+const char *midsema_init_kind_to_str(enum midsema_InitKind kind);
+
 #ifdef __cplusplus
 }
 #endif
