@@ -115,6 +115,8 @@ enum midpar_ExprType {
     MIDPAR_EXPRTYPE_UNARYOP_END,
 
     MIDPAR_EXPRTYPE_INIT_LIST,
+
+    MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
 };
 
 const char *midpar_exprtype_name(enum midpar_ExprType type);

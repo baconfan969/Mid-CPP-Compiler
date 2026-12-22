@@ -911,18 +911,23 @@ midlex_TokenIter midpar_skip_expr(midlex_TokenIter start,
     return i;
 }
 
+void midpar_expr_deinit_shallow(struct midpar_Expr *expr)
+{
+    if (midsema_expr_uses_args(expr->type))
+        midgen_dyndeinit(&expr->info.args);
+
+    midlit_value_deinit(&expr->info.val);
+    midpar_type_deinit(&expr->ret);
+}
+
 void midpar_expr_deinit(struct midpar_Expr *expr)
 {
     if (midsema_expr_uses_args(expr->type)) {
         for (mid_isize i = 0; i < expr->info.args.len; ++i)
             midpar_expr_deinit(&expr->info.args.arr[i]);
-        midgen_dyndeinit(&expr->info.args);
-    } else if (midsema_is_lit(expr->type) ||
-               expr->type == MIDPAR_EXPRTYPE_CONST_FOLD) {
-        midlit_value_deinit(&expr->info.val);
     }
 
-    midpar_type_deinit(&expr->ret);
+    midpar_expr_deinit_shallow(expr);
 }
 
 struct midpar_Expr midpar_copy_expr(const struct midpar_Expr *expr)

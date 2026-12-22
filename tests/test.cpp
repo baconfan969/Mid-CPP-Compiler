@@ -52,5 +52,8 @@ int main()
     constexpr int copy_value_init_1 = {};
     constexpr Class copy_value_init_2 = {};
 
+    constexpr int copy_direct_init_1 = {5};
+    constexpr Class copy_direct_init_2 = {6};
+
     return 0;
 }

@@ -63,6 +63,8 @@ struct midpar_Expr {
 };
 
 void midpar_expr_deinit(struct midpar_Expr *expr);
+// doesnt deinit any of the children
+void midpar_expr_deinit_shallow(struct midpar_Expr *expr);
 struct midpar_Expr midpar_copy_expr(const struct midpar_Expr *expr);
 // doesn't parse commas unlike full expressions
 struct midpar_Expr midpar_parse_assign_expr(midlex_TokenIter start,

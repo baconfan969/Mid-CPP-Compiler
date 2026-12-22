@@ -306,7 +306,8 @@ bool midsema_op_ltr_assoc(enum midpar_ExprType op)
 
 bool midsema_expr_uses_args(enum midpar_ExprType type)
 {
-    return midsema_is_op(type);
+    return midsema_is_op(type) || type == MIDPAR_EXPRTYPE_INIT_LIST ||
+           type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL;
 }
 
 bool midsema_is_cast(enum midpar_ExprType type)
@@ -347,5 +348,24 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
     midgen_dynpush(&cast.info.args, *src);
     *src = cast;
 
+    midsema_const_fold_expr(src, scope, true);
+}
+
+void midsema_add_implicit_ctor_call(struct midpar_FuncDecl *ctor,
+                                    struct midpar_Expr *src,
+                                    const struct midsema_Scope *scope)
+{
+    assert(ctor);
+    assert(src->type == MIDPAR_EXPRTYPE_INIT_LIST);
+
+    struct midpar_Expr call = {.info.args = src->info.args,
+                               .node = MIDPAR_GET_NODE(ctor),
+                               .tok = src->tok,
+                               .ret = midpar_copy_type(&ctor->ret),
+                               .type = MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
+                               .valtype = MIDPAR_EXPRVALUE_PRVALUE,
+                               .typechecked = true};
+
+    *src = call;
     midsema_const_fold_expr(src, scope, true);
 }

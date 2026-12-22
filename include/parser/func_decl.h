@@ -52,7 +52,8 @@ void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,
                                 const struct midpar_CtorMemberInit *src);
 
 struct midpar_FuncDecl {
-    struct midpar_Type ret;
+    struct midpar_Type ret; // for ctors this is the type of the
+                            // class its in
     struct midpar_VarDeclPVec params;
     struct midpar_ASTNodePVec nodes;
     struct midpar_CtorMemberInitPVec memb_inits; // only used by ctors

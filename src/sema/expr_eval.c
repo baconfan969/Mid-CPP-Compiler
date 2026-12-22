@@ -1152,6 +1152,10 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         return eval_func_call(expr, scope, deinit_queue, f_args, failed,
                               recursion_depth);
+    else if (expr->type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL)
+        return eval_call_to_func(&expr->node->func_decl, expr->info.args.arr,
+                                 expr->info.args.len, scope, deinit_queue,
+                                 f_args, failed, recursion_depth);
     else if (expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
         return eval_functional_cast(expr, scope, deinit_queue, f_args, failed,
                                     recursion_depth);
