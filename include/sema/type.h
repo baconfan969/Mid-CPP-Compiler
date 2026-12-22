@@ -48,6 +48,7 @@ bool midsema_type_is_nullptr_t(const struct midpar_Type *type);
 bool midsema_type_is_ref(const struct midpar_Type *type);
 bool midsema_type_is_class(const struct midpar_Type *type);
 bool midsema_type_is_union(const struct midpar_Type *type);
+bool midsema_type_is_struct(const struct midpar_Type *type);
 bool midsema_type_is_enum(const struct midpar_Type *type);
 bool midsema_type_is_array(const struct midpar_Type *type);
 bool midsema_type_is_array_of_class(const struct midpar_Type *type);
@@ -231,6 +232,13 @@ bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
                                         const struct midpar_FuncDecl *ctor,
                                         const struct midsema_Scope *scope,
                                         struct midlit_Value *out_val);
+// returns whether or not the initialization succeeded.
+// out_val        - must not be NULL.
+bool midsema_type_constexpr_aggregate_init(const struct midpar_Type *type,
+                                           const struct midpar_Expr *args,
+                                           mid_isize n_args,
+                                           const struct midsema_Scope *scope,
+                                           struct midlit_Value *out_val);
 
 struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self);
 struct midpar_Type midsema_cvref_unqualify_type(const struct midpar_Type *self);

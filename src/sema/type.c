@@ -13,7 +13,9 @@
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
+#include "parser/var_decl.h"
 #include "sema/class.h"
+#include "sema/class_lit.h"
 #include "sema/expr.h"
 #include "sema/expr_eval.h"
 #include "sema/ident.h"
@@ -935,6 +937,11 @@ bool midsema_type_is_union(const struct midpar_Type *type)
     return midsema_n_indir(type) == 0 & type->spec == MIDPAR_TYPESPEC_UNION;
 }
 
+bool midsema_type_is_struct(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) == 0 & type->spec == MIDPAR_TYPESPEC_STRUCT;
+}
+
 bool midsema_type_is_array(const struct midpar_Type *type)
 {
     return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_ARRAY;
@@ -1418,6 +1425,155 @@ bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
     if (!midsema_types_have_same_base(type, &args[0].ret, true))
         midlit_convert_value(out_val, type);
     return true;
+}
+
+static bool constexpr_aggr_init_array(const struct midpar_Type *arr,
+                                      const struct midpar_Expr *args,
+                                      mid_isize n_args,
+                                      const struct midsema_Scope *scope,
+                                      struct midlit_Value *out_val)
+{
+    *out_val = (struct midlit_Value){.raw_kind = MIDLIT_VALUE_ARRAY};
+
+    struct midlit_Array *arr_val = &out_val->raw_v.arr;
+    arr_val->len = arr->array->len;
+    arr_val->elems = mid_calloc(arr_val->len, sizeof(*arr_val->elems));
+
+    for (mid_isize i = 0; i < (mid_isize)arr_val->len; ++i) {
+        bool failed;
+        if (i < n_args)
+            arr_val->elems[i] =
+                midsema_eval_expr(&args[i], scope, &failed, false);
+        else
+            failed = !midsema_type_constexpr_value_init(&arr->array->elem,
+                                                        &arr_val->elems[i]);
+
+        arr_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+        arr_val->elems[i].raw_info.arr = midlit_get_arr_info(arr_val);
+
+        if (failed)
+            goto failure;
+    }
+
+    return true;
+
+failure:
+    midlit_value_deinit(out_val);
+    *out_val = (struct midlit_Value){};
+    return false;
+}
+
+static bool constexpr_aggr_init_struct(const struct midpar_Type *struct_,
+                                       const struct midpar_Expr *args,
+                                       mid_isize n_args,
+                                       const struct midsema_Scope *scope,
+                                       struct midlit_Value *out_val)
+{
+    *out_val = (struct midlit_Value){.raw_kind = MIDLIT_VALUE_STRUCT};
+
+    struct midpar_Class *class_ =
+        &midsema_deref_identptr(&struct_->named)->def->class_;
+    if (!class_)
+        return false;
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(class_);
+
+    struct midsema_StructLit *struct_val = &out_val->raw_v.struct_;
+    *struct_val = midsema_alloc_struct_lit(class_);
+
+    for (mid_isize i = 0; i < struct_val->n_dfields; ++i) {
+        bool failed;
+        if (i < n_args)
+            struct_val->dfields[i] =
+                midsema_eval_expr(&args[i], scope, &failed, false);
+        else
+            failed = !midsema_type_constexpr_value_init(
+                &dfields.arr[i]->type, &struct_val->dfields[i]);
+
+        struct_val->dfields[i].raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
+        struct_val->dfields[i].raw_info.struct_ =
+            midlit_get_struct_info(struct_val);
+
+        if (failed)
+            goto failure;
+    }
+
+    midgen_dyndeinit(&dfields);
+    return true;
+
+failure:
+    midlit_value_deinit(out_val);
+    *out_val = (struct midlit_Value){};
+    midgen_dyndeinit(&dfields);
+    return false;
+}
+
+static bool constexpr_aggr_init_union(const struct midpar_Type *union_,
+                                      const struct midpar_Expr *args,
+                                      mid_isize n_args,
+                                      const struct midsema_Scope *scope,
+                                      struct midlit_Value *out_val)
+{
+    *out_val = (struct midlit_Value){.raw_kind = MIDLIT_VALUE_UNION};
+
+    struct midpar_Class *class_ =
+        &midsema_deref_identptr(&union_->named)->def->class_;
+    if (!class_)
+        return false;
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(class_);
+
+    struct midsema_UnionLit *union_val = &out_val->raw_v.union_;
+    union_val->class_ = class_;
+
+    if (dfields.len == 0) {
+        union_val->info.ct.active_field_idx = -1;
+    } else {
+        // the first field gets initialized
+        struct midsema_UnionLitCTInfo *ct = &union_val->info.ct;
+        ct->active_field = dfields.arr[0];
+        ct->val = mid_calloc(1, sizeof(*ct->val));
+
+        bool failed;
+        if (n_args == 0)
+            failed = !midsema_type_constexpr_value_init(&ct->active_field->type,
+                                                        ct->val);
+        else
+            *ct->val = midsema_eval_expr(&args[0], scope, &failed, false);
+
+        ct->val->raw_info_kind = MIDLIT_VALUE_INFO_UNION;
+        ct->val->raw_info.union_ = midlit_get_union_info(union_val);
+
+        if (failed)
+            goto failure;
+    }
+
+    midgen_dyndeinit(&dfields);
+    return true;
+
+failure:
+    midlit_value_deinit(out_val);
+    *out_val = (struct midlit_Value){};
+    midgen_dyndeinit(&dfields);
+    return false;
+}
+
+bool midsema_type_constexpr_aggregate_init(const struct midpar_Type *type,
+                                           const struct midpar_Expr *args,
+                                           mid_isize n_args,
+                                           const struct midsema_Scope *scope,
+                                           struct midlit_Value *out_val)
+{
+    if (midsema_type_is_struct(type))
+        return constexpr_aggr_init_struct(type, args, n_args, scope, out_val);
+    else if (midsema_type_is_union(type))
+        return constexpr_aggr_init_union(type, args, n_args, scope, out_val);
+    else if (midsema_type_is_array(type))
+        return constexpr_aggr_init_array(type, args, n_args, scope, out_val);
+    else
+        MID_CRASH("cant constexpr aggregate init type");
 }
 
 /*

@@ -64,5 +64,16 @@ int main()
 
     constexpr const int &ref_copy_direct_list_init_1 = {constexpr_var_1};
 
+    constexpr int constexpr_arr_1[5]{1, 2, 3};
+    constexpr int constexpr_arr_2[5] = {constexpr_var_1, constexpr_arr_1[2], 6};
+
+    constexpr struct AggregateStruct {
+        int x, y, z;
+    } constexpr_aggr_struct = {10, 20};
+
+    constexpr union AggregateUnion {
+        int u, v, w;
+    } constexpr_aggr_union = {5};
+
     return 0;
 }

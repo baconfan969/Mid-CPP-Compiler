@@ -30,6 +30,9 @@ const char *midsema_init_kind_to_str(enum midsema_InitKind kind)
     case MIDSEMA_INIT_AGGREGATE_INIT:
         return "AGGREGATE";
 
+    case MIDSEMA_INIT_COPY_AGGREGATE_INIT:
+        return "COPY_AGGREGATE";
+
     case MIDSEMA_INIT_REF_COPY_INIT:
         return "REF_COPY";
 
