@@ -236,6 +236,8 @@ static void log_func_params(const struct midpar_FuncDecl *func, FILE *out)
         free(type);
         type = NULL;
 
+        fprintf(out, "<%s INIT>", midsema_init_kind_to_str(param->init_kind));
+
         if (i + 1 < end)
             fprintf(out, ", ");
     }

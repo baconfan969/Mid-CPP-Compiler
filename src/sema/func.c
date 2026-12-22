@@ -84,34 +84,45 @@ bool midsema_func_is_dtor(const struct midpar_FuncDecl *self)
     return self->is_dtor;
 }
 
+static bool can_take_no_args(const struct midpar_FuncDecl *self)
+{
+    if (self->params.len == 0)
+        return true;
+
+    struct midpar_VarDeclInst **defaults =
+        midpar_func_ident(self)->func_info.default_args;
+
+    return defaults[0] != nullptr;
+}
+
+static bool can_take_one_arg(const struct midpar_FuncDecl *self)
+{
+    if (self->params.len == 0)
+        return false;
+
+    struct midpar_VarDeclInst **defaults =
+        midpar_func_ident(self)->func_info.default_args;
+
+    if (defaults[0])
+        return true;
+    // if there are multiple parameters we gotta check if all the rest of them
+    // have default arguments
+    return self->params.len == 1 || defaults[1];
+}
+
 bool midsema_func_is_default_ctor(const struct midpar_FuncDecl *self)
 {
     if (!midsema_func_is_ctor(self))
         return false;
 
-    return self->params.len == 0;
-}
-
-static bool requires_one_arg(const struct midpar_FuncDecl *self)
-{
-    if (self->params.len < 1)
-        return false;
-
-    struct midpar_Expr **defaults =
-        midpar_func_ident(self)->func_info.default_args;
-
-    if (defaults[0])
-        return false;
-    // if there are multiple parameters we gotta check if all the rest of them
-    // have default arguments
-    return self->params.len == 1 || defaults[1];
+    return can_take_no_args(self);
 }
 
 bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self)
 {
     if (!midsema_func_is_ctor(self))
         return false;
-    if (!requires_one_arg(self))
+    if (!can_take_one_arg(self))
         return false;
 
     const struct midpar_ASTNode *class_node = MIDPAR_GET_PARENT(self);
@@ -135,7 +146,7 @@ bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self)
 {
     if (!midsema_func_is_ctor(self))
         return false;
-    if (!requires_one_arg(self))
+    if (!can_take_one_arg(self))
         return false;
 
     const struct midpar_ASTNode *class_node = MIDPAR_GET_PARENT(self);

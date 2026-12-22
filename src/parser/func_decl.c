@@ -19,6 +19,7 @@
 #include "parser/type.h"
 #include "parser/var_decl.h"
 #include "sema/ident.h"
+#include "sema/init_kind.h"
 #include "sema/scope.h"
 #include "sema/type.h"
 #include "sema/typecheck.h"
@@ -170,7 +171,8 @@ midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
                 (struct midpar_ParseVarDeclFlags){.add_to_scope = add_to_scope,
                                                   .single_inst = true},
                 scope, allocs, diags);
-            midgen_dynpush(&params, (void *)child);
+
+            midgen_dynpush(&params, &child->var_decl);
         }
     }
 
@@ -867,8 +869,8 @@ static void add_func_to_scope(struct midsema_Scope *scope,
 // stuff idk.
 // returns true if there's a missing default argument
 // out_bad_idx        - idx of the bad argument if there is one
-static bool missing_default_args(struct midpar_Expr **default_args, mid_isize n,
-                                 mid_isize *out_bad_idx)
+static bool missing_default_args(struct midpar_VarDeclInst **default_args,
+                                 mid_isize n, mid_isize *out_bad_idx)
 {
     bool found_default = false;
     for (mid_isize i = 0; i < n; ++i) {
@@ -887,7 +889,8 @@ static bool missing_default_args(struct midpar_Expr **default_args, mid_isize n,
 static void register_default_args(struct midpar_FuncDecl *decl,
                                   struct mid_DiagVec *diags)
 {
-    auto default_args = &midpar_func_ident(decl)->func_info.default_args;
+    struct midpar_VarDeclInst ***default_args =
+        &midpar_func_ident(decl)->func_info.default_args;
     if (!*default_args)
         *default_args = mid_calloc(decl->params.len, sizeof(**default_args));
 
@@ -896,7 +899,8 @@ static void register_default_args(struct midpar_FuncDecl *decl,
 
         auto node = (struct midpar_ASTNode *)decl->params.arr[i];
         auto param = node->var_decl.insts.arr[0];
-        if (!param->init.expr) // not a default arg
+        if (param->init_kind == MIDSEMA_INIT_DEFAULT_INIT ||
+            param->init_kind == MIDSEMA_INIT_ERROR) // not a default arg
             continue;
 
         if (default_arg) {
@@ -906,7 +910,7 @@ static void register_default_args(struct midpar_FuncDecl *decl,
             continue;
         }
 
-        (*default_args)[i] = param->init.expr;
+        (*default_args)[i] = param;
     }
 
     mid_isize bad;

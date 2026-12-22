@@ -26,8 +26,9 @@
 
 typedef enum midsema_TypeConvRank (*GetConvRank)(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags);
+    bool expects_prvalue, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags);
 
 bool midsema_typespec_is_typecheckable(enum midpar_TypeSpec spec)
 {
@@ -1753,8 +1754,9 @@ bool midsema_is_conv_narrowing(const struct midpar_Type *dest,
 static enum midsema_TypeConvRank get_non_narrowing_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     const struct midlit_Value *src_val, bool expects_prvalue,
-    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
-    struct mid_DiagVec *diags, bool is_implicit)
+    bool allow_user_defined_conv, struct midpar_FuncDecl **out_conv_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags,
+    bool is_implicit)
 {
     if (out_conv_func)
         *out_conv_func = nullptr;
@@ -1785,23 +1787,26 @@ static enum midsema_TypeConvRank get_non_narrowing_conv_rank(
 
     if (is_implicit)
         return midsema_get_implicit_conv_rank(dest, src, expects_prvalue,
+                                              allow_user_defined_conv,
                                               out_conv_func, scope, diags);
     else
         return midsema_get_explicit_conv_rank(dest, src, expects_prvalue,
+                                              allow_user_defined_conv,
                                               out_conv_func, scope, diags);
 }
 
 enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool expects_prvalue, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
     bool failed;
     struct midlit_Value src_val = midsema_eval_expr(src, scope, &failed, false);
 
     enum midsema_TypeConvRank rank = get_non_narrowing_conv_rank(
-        dest, src, failed ? nullptr : &src_val, expects_prvalue, out_conv_func,
-        scope, diags, true);
+        dest, src, failed ? nullptr : &src_val, expects_prvalue,
+        allow_user_defined_conv, out_conv_func, scope, diags, true);
 
     midlit_value_deinit(&src_val);
     return rank;
@@ -1809,15 +1814,16 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
 
 enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool expects_prvalue, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
     bool failed;
     struct midlit_Value src_val = midsema_eval_expr(src, scope, &failed, false);
 
     enum midsema_TypeConvRank rank = get_non_narrowing_conv_rank(
-        dest, src, failed ? nullptr : &src_val, expects_prvalue, out_conv_func,
-        scope, diags, false);
+        dest, src, failed ? nullptr : &src_val, expects_prvalue,
+        allow_user_defined_conv, out_conv_func, scope, diags, false);
 
     midlit_value_deinit(&src_val);
     return rank;
@@ -2025,7 +2031,8 @@ struct midpar_Type midsema_cvref_unqualify_type(const struct midpar_Type *self)
 // implicit_conv                - is this an implicit or an explicit conversion
 static enum midsema_TypeConvRank
 get_conv_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
-              bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
+              bool expects_prvalue, bool allow_user_defined_conv,
+              struct midpar_FuncDecl **out_conv_func,
               const struct midsema_Scope *scope, struct mid_DiagVec *diags,
               bool implicit_conv)
 {
@@ -2036,6 +2043,8 @@ get_conv_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
         dest, &src->ret, src->valtype, expects_prvalue);
     if (rank != MIDSEMA_TYPE_CONV_FAILURE)
         return rank;
+    if (!allow_user_defined_conv)
+        return MIDSEMA_TYPE_CONV_FAILURE;
 
     if (midsema_type_is_class(dest)) {
         const struct midpar_Class *class_ =
@@ -2057,20 +2066,22 @@ get_conv_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
 
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool expects_prvalue, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
-    return get_conv_rank(dest, src, expects_prvalue, out_conv_func, scope,
-                         diags, true);
+    return get_conv_rank(dest, src, expects_prvalue, allow_user_defined_conv,
+                         out_conv_func, scope, diags, true);
 }
 
 enum midsema_TypeConvRank midsema_get_explicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool expects_prvalue, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool expects_prvalue, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
-    return get_conv_rank(dest, src, expects_prvalue, out_conv_func, scope,
-                         diags, false);
+    return get_conv_rank(dest, src, expects_prvalue, allow_user_defined_conv,
+                         out_conv_func, scope, diags, false);
 }
 
 // dest_top_const               - the destination's top level constness
@@ -2137,7 +2148,8 @@ ref_bind_dqual_rank(const struct midpar_TypeDataQual *dest,
 
 static enum midsema_TypeConvRank
 ref_bind_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
-              bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
+              bool is_lv_ref, bool allow_user_defined_conv,
+              struct midpar_FuncDecl **out_conv_func,
               const struct midsema_Scope *scope, struct mid_DiagVec *diags,
               GetConvRank rank_func)
 {
@@ -2157,7 +2169,8 @@ ref_bind_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
         return ref_bind_dqual_rank(dest_top, src_top);
     } else if (!is_lv_ref || dest_top->is_const) {
         enum midsema_TypeConvRank rank =
-            rank_func(dest, src, true, out_conv_func, scope, diags);
+            rank_func(dest, src, true, allow_user_defined_conv, out_conv_func,
+                      scope, diags);
         assert(rank != MIDSEMA_TYPE_CONV_EXACT_MATCH);
         return rank;
     } else {
@@ -2167,37 +2180,45 @@ ref_bind_rank(const struct midpar_Type *dest, const struct midpar_Expr *src,
 
 enum midsema_TypeConvRank midsema_get_implicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool is_lv_ref, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
-    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+    return ref_bind_rank(dest, src, is_lv_ref, allow_user_defined_conv,
+                         out_conv_func, scope, diags,
                          midsema_get_implicit_conv_rank);
 }
 
 enum midsema_TypeConvRank midsema_get_explicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool is_lv_ref, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
-    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+    return ref_bind_rank(dest, src, is_lv_ref, allow_user_defined_conv,
+                         out_conv_func, scope, diags,
                          midsema_get_explicit_conv_rank);
 }
 
 enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool is_lv_ref, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
-    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+    return ref_bind_rank(dest, src, is_lv_ref, allow_user_defined_conv,
+                         out_conv_func, scope, diags,
                          midsema_get_non_narrowing_implicit_conv_rank);
 }
 
 enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
-    bool is_lv_ref, struct midpar_FuncDecl **out_conv_func,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+    bool is_lv_ref, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags)
 {
-    return ref_bind_rank(dest, src, is_lv_ref, out_conv_func, scope, diags,
+    return ref_bind_rank(dest, src, is_lv_ref, allow_user_defined_conv,
+                         out_conv_func, scope, diags,
                          midsema_get_non_narrowing_explicit_conv_rank);
 }
 
@@ -2242,7 +2263,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
                midsema_type_is_class(&src->ret)) {
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, src, false, &conv, scope, diags);
+            dest, src, false, true, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE)
             return false;
@@ -2261,7 +2282,7 @@ bool midsema_apply_copy_init(const struct midpar_Type *dest,
     } else {
         struct midpar_FuncDecl *conv;
         enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, src, false, &conv, scope, diags);
+            dest, src, false, true, &conv, scope, diags);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE)
             return false;

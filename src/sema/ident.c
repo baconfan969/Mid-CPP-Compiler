@@ -5,7 +5,6 @@
 #include "mid_alloc.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
-#include "parser/expr.h"
 #include "sema/scope.h"
 
 bool midsema_is_nce_ident(enum midsema_IdentType type)
@@ -47,11 +46,9 @@ copy_func_info(const struct midsema_IdentFuncInfo *src,
     struct midsema_IdentFuncInfo ret = {};
 
     ret.default_args = mid_malloc(n_params * sizeof(*ret.default_args));
-    for (mid_isize i = 0; i < n_params; ++i) {
-        midgen_bumpmalloc(&allocs->expr, &ret.default_args[i]);
-        if (src->default_args[i])
-            *ret.default_args[i] = midpar_copy_expr(src->default_args[i]);
-    }
+    // FIXME: dont think this properly copies the default args
+    for (mid_isize i = 0; i < n_params; ++i)
+        ret.default_args[i] = src->default_args[i];
 
     if (copy_scopes) {
         midgen_bumpmalloc(&allocs->scope, &ret.def_scope);

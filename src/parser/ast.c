@@ -235,16 +235,17 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
         ret->type = MIDPAR_ASTNODETYPE_TMPLT;
         end = midpar_parse_tmplt(&ret->tmplt, scope, start, allocs, diags);
     } else if (midpar_valid_type_start(start, scope)) {
-        LOG_NODE(printf("DECL NODE\n"));
         bool mvp;
         bool is_func = midpar_decl_is_func(start, scope, allocs, &mvp);
         if (is_func) {
+            LOG_NODE(printf("FUNC DECL NODE\n"));
             LOG_NODE(printf("mvp = %d\n", mvp));
             ret->type = MIDPAR_ASTNODETYPE_FUNC_DECL;
             end = midpar_parse_func_decl(&ret->func_decl, start, scope,
                                          flags.skip_def, allocs, diags);
             check_semi = !ret->func_decl.has_def;
         } else {
+            LOG_NODE(printf("VAR DECL NODE\n"));
             ret->type = MIDPAR_ASTNODETYPE_VAR_DECL;
             end = midpar_parse_var_decl(
                 &ret->var_decl, start, MIDPAR_VARDECL_ENDTYPES,

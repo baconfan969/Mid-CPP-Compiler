@@ -90,6 +90,13 @@ static bool is_definitely_functional_cast(midlex_TokenIter start,
     struct midpar_Type base =
         midpar_parse_type_base(start, &lparen, scope, allocs, diags);
 
+    if (lparen->type == MIDLEX_TOKENTYPE_L_CURLY) {
+        ret = true;
+        goto end;
+    } else if (lparen->type != MIDLEX_TOKENTYPE_L_PAREN) {
+        goto end;
+    }
+
     midlex_TokenIter rparen = midpar_find_twin_paren(lparen, nullptr);
     if (!rparen)
         rparen = lparen;

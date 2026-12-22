@@ -23,6 +23,7 @@
 #include "sema/scope.h"
 #include "sema/type.h"
 #include "sema/typecheck.h"
+#include "sema/var.h"
 #include "types.h"
 #include <string.h>
 
@@ -794,13 +795,13 @@ static struct FuncArgValVec get_func_arg_vals(
     for (int i = n_args; i < func->params.len; ++i) {
         const struct midpar_VarDeclInst *param =
             func->params.arr[i]->insts.arr[0];
-        const struct midpar_Expr *def_arg =
+        const struct midpar_VarDeclInst *def_arg =
             midpar_func_ident(func)->func_info.default_args[i];
+        assert(def_arg);
 
         struct FuncArgVal arg_val;
         arg_val.param = param->name;
-        arg_val.val = eval_expr(def_arg, scope, deinit_queue, f_args, failed,
-                                recursion_depth);
+        *failed = midsema_var_initialize(def_arg, &arg_val.val);
         if (*failed)
             goto failure;
 

@@ -30,9 +30,11 @@ bool midsema_ident_is_tmplt_name(enum midsema_IdentType type);
 
 struct midsema_IdentFuncInfo {
     struct midsema_Scope *def_scope;
-    struct midpar_Expr **default_args; // one element for each parameter,
-                                       // NULL for parameters without a
-                                       // default argument
+    struct midpar_VarDeclInst **default_args; // one element for each parameter,
+                                              // NULL for parameters without a
+                                              // default argument.
+                                              // points to the inst of the param
+                                              // that defines its default value.
 };
 
 void midsema_ident_func_info_deinit(struct midsema_IdentFuncInfo *self);

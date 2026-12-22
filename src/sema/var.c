@@ -101,3 +101,86 @@ bool midsema_var_is_class_field(const struct midpar_VarDeclInst *self)
     const struct midsema_Ident *ident = midsema_deref_identptr(&self->ident);
     return ident->parent->type == MIDSEMA_SCOPETYPE_CLASS;
 }
+
+bool midsema_var_is_func_param(const struct midpar_VarDeclInst *self)
+{
+    if (midsema_is_identptr_null(&self->ident))
+        return false;
+
+    const struct midsema_Ident *ident = midsema_deref_identptr(&self->ident);
+    return ident->parent->type == MIDSEMA_SCOPETYPE_FUNC_PARAMS;
+}
+
+bool midsema_var_initialize(const struct midpar_VarDeclInst *self,
+                            struct midlit_Value *out_val)
+{
+    if (midsema_is_identptr_null(&self->ident))
+        return false;
+
+    const struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->parent;
+
+    bool success;
+
+    switch (self->init_kind) {
+    case MIDSEMA_INIT_ERROR:
+        success = false;
+        break;
+
+    case MIDSEMA_INIT_DEFAULT_INIT:
+        success = midsema_type_constexpr_default_init(&self->type, out_val);
+        break;
+
+    case MIDSEMA_INIT_VALUE_INIT:
+    case MIDSEMA_INIT_COPY_VALUE_INIT:
+        success = midsema_type_constexpr_value_init(&self->type, out_val);
+        break;
+
+    case MIDSEMA_INIT_COPY_INIT:
+    case MIDSEMA_INIT_REF_COPY_INIT:
+        success = midsema_type_constexpr_copy_init(&self->type, self->init.expr,
+                                                   self->ctor, scope, out_val);
+        break;
+
+    case MIDSEMA_INIT_DIRECT_INIT:
+    case MIDSEMA_INIT_DIRECT_LIST_INIT:
+    case MIDSEMA_INIT_REF_DIRECT_INIT:
+    case MIDSEMA_INIT_REF_DIRECT_LIST_INIT:
+        success = midsema_type_constexpr_direct_init(
+            &self->type, self->init_list.args.arr, self->init_list.args.len,
+            self->ctor, scope, out_val);
+        break;
+
+    case MIDSEMA_INIT_COPY_DIRECT_LIST_INIT:
+    case MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT: {
+        const struct midpar_Expr *src = self->init.expr;
+        if (src->type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL) {
+            success = midsema_type_constexpr_direct_init(
+                &self->type, src->info.args.arr, src->info.args.len,
+                &src->node->func_decl, scope, out_val);
+        } else {
+            success = midsema_type_constexpr_direct_init(
+                &self->type, src, 1, nullptr, scope, out_val);
+        }
+    } break;
+
+    case MIDSEMA_INIT_AGGREGATE_INIT:
+        success = midsema_type_constexpr_aggregate_init(
+            &self->type, self->init_list.args.arr, self->init_list.args.len,
+            scope, out_val);
+        break;
+
+    case MIDSEMA_INIT_COPY_AGGREGATE_INIT: {
+        const struct midpar_Expr *src = self->init.expr;
+        assert(src->type == MIDPAR_EXPRTYPE_INIT_LIST);
+
+        success = midsema_type_constexpr_aggregate_init(
+            &self->type, src->info.args.arr, src->info.args.len, scope,
+            out_val);
+    } break;
+    }
+
+    if (success)
+        out_val->raw_ident = self->ident;
+    return success;
+}

@@ -22,6 +22,8 @@ enum midsema_InitKind {
 };
 
 const char *midsema_init_kind_to_str(enum midsema_InitKind kind);
+// converts the enum to a more natural string
+const char *midsema_init_kind_to_pretty_str(enum midsema_InitKind kind);
 
 #ifdef __cplusplus
 }
