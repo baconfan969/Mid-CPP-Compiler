@@ -3,7 +3,9 @@ void func(int *p);
 
 class Class {
 public:
-    int x;
+    int x = 0;
+
+    constexpr Class() {};
 
     constexpr Class(int x) : x(x) {};
 
@@ -46,6 +48,9 @@ int main()
     static constexpr Class constexpr_var_4 = 67;
     constexpr Class constexpr_var_5(Class(67));
     constexpr const Class &constexpr_var_6 = constexpr_var_4;
+
+    constexpr int copy_value_init_1 = {};
+    constexpr Class copy_value_init_2 = {};
 
     return 0;
 }

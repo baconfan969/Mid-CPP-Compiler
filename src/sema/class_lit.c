@@ -79,8 +79,10 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
         out_val->dfields[i].raw_info.struct_ = midlit_get_struct_info(out_val);
     }
 
-    if (failed)
+    if (failed) {
         midsema_struct_lit_deinit(out_val);
+        *out_val = (struct midsema_StructLit){};
+    }
     midgen_dyndeinit(&dfields);
     return !failed;
 }
@@ -266,8 +268,10 @@ bool midsema_constexpr_default_init_union(struct midpar_Class *union_,
     if (!found_active_field)
         failed = true;
 
-    if (failed)
+    if (failed) {
         midsema_union_lit_deinit(out_val);
+        *out_val = (struct midsema_UnionLit){};
+    }
     midgen_dyndeinit(&dfields);
     return !failed;
 }

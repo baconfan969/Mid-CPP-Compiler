@@ -1633,7 +1633,6 @@ static bool check_aggregate_init(struct midpar_VarDeclInst *inst,
     return true;
 }
 
-// returns true if the var uses value initialization
 static bool check_value_init(struct midpar_VarDeclInst *inst,
                              const struct midsema_Scope *scope,
                              struct mid_DiagVec *diags)
@@ -1647,6 +1646,46 @@ static bool check_value_init(struct midpar_VarDeclInst *inst,
         inst->init_kind = MIDSEMA_INIT_VALUE_INIT;
 
     printf("value init\n");
+    return true;
+}
+
+static bool check_copy_value_init(struct midpar_VarDeclInst *inst,
+                                  const struct midsema_Scope *scope,
+                                  struct mid_DiagVec *diags)
+{
+    if (inst->uses_init_list ||
+        inst->init.expr->type != MIDPAR_EXPRTYPE_INIT_LIST)
+        return false;
+    if (inst->init.expr->info.args.len != 0)
+        return false;
+
+    if (!midsema_type_is_value_constructible(&inst->type, scope)) {
+        midgen_dynpush(diags, var_not_constructible_err(inst, "value"));
+        return true;
+    } else if (midsema_type_is_class(&inst->type)) {
+        const struct midpar_Class *class_ =
+            &midsema_deref_identptr(&inst->type.named)->def->class_;
+        if (!class_) {
+            midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+            return true;
+        }
+
+        struct midpar_Expr tmp = {.tok = inst->init.expr->tok,
+                                  .ret =
+                                      midsema_cvref_unqualify_type(&inst->type),
+                                  .valtype = MIDPAR_EXPRVALUE_PRVALUE};
+        bool success = midsema_class_can_copy_init(class_, &tmp, &inst->ctor,
+                                                   scope, diags);
+        midpar_type_deinit(&tmp.ret);
+
+        if (!success) {
+            midgen_dynpush(diags, var_not_constructible_err(inst, "copy"));
+            return true;
+        }
+    }
+
+    inst->init_kind = MIDSEMA_INIT_COPY_VALUE_INIT;
+    printf("copy value init\n");
     return true;
 }
 
@@ -1874,6 +1913,8 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
         return;
     if (check_value_init(inst, scope, diags))
         return;
+    if (check_copy_value_init(inst, scope, diags))
+        return;
     if (check_copy_init(inst, scope, diags))
         return;
     if (check_ref_copy_init(inst, scope, diags))
@@ -1984,6 +2025,7 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
         break;
 
     case MIDSEMA_INIT_VALUE_INIT:
+    case MIDSEMA_INIT_COPY_VALUE_INIT:
         if (!midsema_type_constexpr_value_init(&inst->type,
                                                inst->constexpr_val))
             midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
