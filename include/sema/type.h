@@ -52,6 +52,8 @@ bool midsema_type_is_struct(const struct midpar_Type *type);
 bool midsema_type_is_enum(const struct midpar_Type *type);
 bool midsema_type_is_array(const struct midpar_Type *type);
 bool midsema_type_is_array_of_class(const struct midpar_Type *type);
+// is the type a (possibly multi-dimensional) array of a class type?
+bool midsema_type_is_n_dim_array_of_class(const struct midpar_Type *type);
 bool midsema_type_is_func(const struct midpar_Type *type);
 bool midsema_type_is_aggregate(const struct midpar_Type *type);
 // returns true if type and base both refer to the same class, or if type refers

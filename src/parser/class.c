@@ -27,7 +27,8 @@ void midpar_class_deinit(struct midpar_Class *self)
     midgen_dyndeinit(&self->pub_childs);
     midgen_dyndeinit(&self->priv_childs);
     midgen_dyndeinit(&self->prot_childs);
-    midgen_dyndeinit(&self->supers);
+    midgen_dyndeinit(&self->bases);
+    midgen_dyndeinit(&self->virt_bases);
 }
 
 // takes an array of ptrs to nodes in old_nodes and transforms each ptr to the
@@ -150,7 +151,7 @@ static midlex_TokenIter parse_class_inheritance(struct midpar_Class *self,
                        .type = MIDDIAG_TYPE_ERROR,
                    }));
     else
-        midgen_dynpush(&self->supers, super);
+        midgen_dynpush(&self->bases, super);
 
     return ident + 1;
 }

@@ -52,8 +52,8 @@ static void add_nmspace_scope(struct midsema_Scope *scope,
 static void add_super_classes(const struct midpar_Class *self,
                               struct midsema_ScopePVec *scopes)
 {
-    for (mid_isize i = 0; i < self->supers.len; ++i) {
-        auto super = self->supers.arr[i];
+    for (mid_isize i = 0; i < self->bases.len; ++i) {
+        auto super = self->bases.arr[i];
         assert(super);
 
         auto scope =

@@ -24,6 +24,7 @@ struct midpar_FuncQuals {
     bool is_override;
     bool is_explicit;
     bool is_constexpr;
+    bool is_noexcept;
 
     bool is_delete;  // void f() = delete;
     bool is_default; // void f() = default;

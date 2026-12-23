@@ -959,6 +959,15 @@ bool midsema_type_is_array_of_class(const struct midpar_Type *type)
            midsema_type_is_class(&type->array->elem);
 }
 
+bool midsema_type_is_n_dim_array_of_class(const struct midpar_Type *type)
+{
+    if (!midsema_type_is_array(type))
+        return false;
+
+    return midsema_type_is_class(&type->array->elem) ||
+           midsema_type_is_n_dim_array_of_class(&type->array->elem);
+}
+
 static bool class_type_has_trivial_dtor(const struct midpar_Type *type)
 {
     const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);

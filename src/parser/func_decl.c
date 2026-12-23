@@ -181,13 +181,6 @@ midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
     return params;
 }
 
-static bool is_func_body_quals_end(enum midlex_TokenType type)
-{
-    return type == MIDLEX_TOKENTYPE_SEMICOLON ||
-           type == MIDLEX_TOKENTYPE_COLON || type == MIDLEX_TOKENTYPE_L_CURLY ||
-           type == MIDLEX_TOKENTYPE_ASSIGN;
-}
-
 static void set_quals_flag(const struct midlex_Token *tok,
                            struct midpar_FuncQuals *quals,
                            struct mid_DiagVec *diags)
@@ -211,6 +204,10 @@ static void set_quals_flag(const struct midlex_Token *tok,
 
     case MIDLEX_TOKENTYPE_LOGICAL_AND:
         quals->rv_ref = true;
+        break;
+
+    case MIDLEX_TOKENTYPE_NOEXCEPT:
+        quals->is_noexcept = true;
         break;
 
     case MIDLEX_TOKENTYPE_FINAL:
@@ -369,28 +366,27 @@ static midlex_TokenIter parse_func_quals(midlex_TokenIter start,
     return i;
 }
 
-static midlex_TokenIter parse_func_body_quals(midlex_TokenIter start,
-                                              struct midpar_FuncQuals *quals,
-                                              struct mid_DiagVec *diags)
+static bool is_trailing_func_qual(enum midlex_TokenType type)
+{
+    return type == MIDLEX_TOKENTYPE_CONST ||
+           type == MIDLEX_TOKENTYPE_VOLATILE ||
+           type == MIDLEX_TOKENTYPE_BITWISE_AND ||
+           type == MIDLEX_TOKENTYPE_LOGICAL_AND ||
+           type == MIDLEX_TOKENTYPE_NOEXCEPT ||
+           type == MIDLEX_TOKENTYPE_OVERRIDE || type == MIDLEX_TOKENTYPE_FINAL;
+}
+
+static midlex_TokenIter
+parse_trailing_func_quals(midlex_TokenIter start,
+                          struct midpar_FuncQuals *quals,
+                          struct mid_DiagVec *diags)
 {
     midlex_TokenIter i;
-    for (i = start; !is_func_body_quals_end(i->type); ++i) {
+    for (i = start; is_trailing_func_qual(i->type); ++i) {
         set_quals_flag(i, quals, diags);
     }
 
-    if (i->type != MIDLEX_TOKENTYPE_ASSIGN)
-        return i;
-
-    ++i;
-    if (i->type == MIDLEX_TOKENTYPE_DELETE)
-        quals->is_delete = true;
-    else if (i->type == MIDLEX_TOKENTYPE_DEFAULT)
-        quals->is_default = true;
-    else
-        midgen_dynpush(
-            diags, middiag_expected_token_err("qualifier", i,
-                                              MIDDIAG_ERR_UNEXPECTED_TOKEN));
-    return i + 1;
+    return i;
 }
 
 static void add_func_def(struct midpar_FuncDecl *func,
@@ -436,20 +432,44 @@ static struct midsema_Scope *setup_def_scope(struct midpar_FuncDecl *self,
     return *def;
 }
 
-static midlex_TokenIter parse_default_or_delete(struct midpar_FuncDecl *self,
-                                                midlex_TokenIter start,
-                                                struct mid_DiagVec *diags)
+// definition specifiers are one of the following:
+//      = default, = delete, = 0
+// self                         - optional
+// diags                        - optional
+static midlex_TokenIter parse_def_spec(struct midpar_FuncDecl *self,
+                                       midlex_TokenIter eq_sign,
+                                       struct mid_DiagVec *diags)
 {
-    if (start->type == MIDLEX_TOKENTYPE_DEFAULT)
-        self->quals.is_default = true;
-    else if (start->type == MIDLEX_TOKENTYPE_DELETE)
-        self->quals.is_delete = true;
-    else
-        midgen_dynpush(
-            diags, middiag_expected_token_err("default", start,
-                                              MIDDIAG_ERR_UNEXPECTED_TOKEN));
+    assert(eq_sign->type == MIDLEX_TOKENTYPE_ASSIGN);
 
-    return start + 1;
+    midlex_TokenIter spec = eq_sign + 1;
+    midlex_TokenIter end = spec + 1;
+
+    if (spec->type == MIDLEX_TOKENTYPE_DEFAULT) {
+        if (self)
+            self->quals.is_default = true;
+    } else if (spec->type == MIDLEX_TOKENTYPE_DELETE) {
+        if (self)
+            self->quals.is_delete = true;
+    } else {
+        if (diags) {
+            midgen_dynpush(diags, middiag_expected_token_err(
+                                      "definition specifier", spec,
+                                      MIDDIAG_ERR_UNEXPECTED_TOKEN));
+        }
+        --end;
+    }
+
+    if (end->type != MIDLEX_TOKENTYPE_SEMICOLON) {
+        if (diags) {
+            midgen_dynpush(diags,
+                           middiag_expected_token_err(
+                               "';'", spec, MIDDIAG_ERR_MISSING_SEMICOLON));
+        }
+        --end;
+    }
+
+    return end + 1;
 }
 
 midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
@@ -463,9 +483,8 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
     if (start->type == MIDLEX_TOKENTYPE_COLON)
         start = parse_ctor_init_list(self, start, allocs, diags);
 
-    if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
-        return parse_default_or_delete(self, start, diags);
-    }
+    if (start->type == MIDLEX_TOKENTYPE_ASSIGN)
+        return parse_def_spec(self, start, diags);
 
     auto lcurly = start;
     auto rcurly = midpar_find_twin_curly(lcurly, nullptr);
@@ -885,7 +904,7 @@ static midlex_TokenIter skip_till_body_end(midlex_TokenIter tok)
         tok = parse_ctor_init_list(nullptr, tok, nullptr, nullptr);
 
     if (tok->type == MIDLEX_TOKENTYPE_ASSIGN)
-        return tok + 2;
+        return parse_def_spec(nullptr, tok, nullptr);
     else if (tok->type == MIDLEX_TOKENTYPE_L_CURLY)
         return midpar_find_twin_curly(tok, nullptr) + 1;
     else
@@ -895,7 +914,8 @@ static midlex_TokenIter skip_till_body_end(midlex_TokenIter tok)
 static bool valid_body_start(const struct midlex_Token *tok)
 {
     return tok->type == MIDLEX_TOKENTYPE_L_CURLY ||
-           tok->type == MIDLEX_TOKENTYPE_COLON;
+           tok->type == MIDLEX_TOKENTYPE_COLON ||
+           tok->type == MIDLEX_TOKENTYPE_ASSIGN;
 }
 
 static void get_func_quals_from_ret(struct midpar_FuncQuals *quals,
@@ -933,7 +953,7 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
         &self->variadic, allocs, diags);
 
     midlex_TokenIter body_start =
-        parse_func_body_quals(rparen + 1, &self->quals, diags);
+        parse_trailing_func_quals(rparen + 1, &self->quals, diags);
 
     if (self->is_op_overload)
         disambig_operator_overload(self);
@@ -980,7 +1000,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
         &self->variadic, allocs, diags);
 
     midlex_TokenIter body_start =
-        parse_func_body_quals(rparen + 1, &self->quals, diags);
+        parse_trailing_func_quals(rparen + 1, &self->quals, diags);
     midsema_add_func_to_scope(c_scope, self, false, diags);
     register_default_args(self, diags);
 

@@ -5,13 +5,13 @@ class Class {
 public:
     int x;
 
-    constexpr Class() : x(123) {};
+    constexpr Class() : x(123) {}
 
-    constexpr Class(int x) : x(x) {};
+    constexpr Class(int x) : x(x) {}
 
-    constexpr Class(const Class &other) : x(other.x) {};
+    constexpr Class(const Class &other) : x(other.x) {}
     // Class(Class &&) = delete;
-    constexpr Class(Class &&other) : x(other.x) {};
+    constexpr Class(Class &&other) : x(other.x) {}
 };
 
 void func_2(Class arg);

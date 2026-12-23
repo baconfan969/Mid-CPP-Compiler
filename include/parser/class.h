@@ -33,14 +33,17 @@ struct midpar_Class {
     struct midpar_ASTNodePVec pub_childs;  // public
     struct midpar_ASTNodePVec priv_childs; // private
     struct midpar_ASTNodePVec prot_childs; // protected
-    struct midpar_VarDecl *var;            // a class declaration can also act
-                                           // as a variable declaration cuz why
-                                           // tf not i guess.
-                                           // class A {...} x, *y, *const z;
+
+    struct midpar_ClassPVec bases; // classes this class directly inherits from
+                                   // specifically points to their definitions
+    struct midpar_ClassPVec virt_bases; // every virtual base class. also points
+                                        // to their definitions
+    struct midpar_VarDecl *var; // a class declaration can also act
+                                // as a variable declaration cuz why
+                                // tf not i guess.
+                                // class A {...} x, *y, *const z;
     const char *name;
-    struct midpar_ClassPVec supers; // classes this class inherits from
-                                    // sepcifically points to their definitions
-    midlex_TokenIter def_start;     // the left curly '{'
+    midlex_TokenIter def_start; // the left curly '{'
     struct midsema_IdentPtr ident;
     enum midpar_ClassType type;
     bool has_def;

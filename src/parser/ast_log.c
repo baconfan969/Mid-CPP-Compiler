@@ -400,16 +400,16 @@ static void log_var_node(const struct midpar_VarDecl *var, FILE *out,
     }
 }
 
-static void log_class_supers(const struct midpar_Class *class_, FILE *out)
+static void log_class_bases(const struct midpar_Class *class_, FILE *out)
 {
-    if (class_->supers.len > 0) {
+    if (class_->bases.len > 0) {
         fprintf(out, " : ");
         return;
     }
 
-    mid_isize end = class_->supers.len;
+    mid_isize end = class_->bases.len;
     for (mid_isize i = 0; i < end; ++i) {
-        fprintf(out, "%s", class_->supers.arr[i]->name);
+        fprintf(out, "%s", class_->bases.arr[i]->name);
 
         if (i + 1 < end)
             fprintf(out, ", ");
@@ -434,7 +434,7 @@ static void log_class_entry(const struct midpar_Class *class_, FILE *out,
     }
 
     fprintf(out, "%s", class_->name);
-    log_class_supers(class_, out);
+    log_class_bases(class_, out);
 }
 
 static void log_class_node(const struct midpar_Class *class_, FILE *out,

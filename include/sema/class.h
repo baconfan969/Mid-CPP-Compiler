@@ -56,8 +56,10 @@ struct midpar_VarDeclInstPVec
 midsema_class_nonvariant_nonstatic_dfields(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec
 midsema_class_nonstatic_methods(const struct midpar_Class *self);
+// returns NULL if the default ctor is ambiguous
 struct midpar_FuncDecl *
 midsema_class_default_ctor(const struct midpar_Class *self);
+// returns NULL if the default ctor is ambiguous
 struct midpar_FuncDecl *
 midsema_class_noninherited_default_ctor(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self);
@@ -92,6 +94,8 @@ bool midsema_class_is_trivially_constructible(const struct midpar_Class *self);
 bool midsema_class_is_ctor_trivial(const struct midpar_FuncDecl *ctor);
 bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self);
 bool midsema_class_has_constexpr_default_ctor(const struct midpar_Class *self);
+bool midsema_class_is_destructible(const struct midpar_Class *self,
+                                   enum midpar_ClassAccess priviledge);
 bool midsema_class_is_default_constructible(const struct midpar_Class *self,
                                             enum midpar_ClassAccess priviledge);
 bool midsema_class_is_constexpr_default_constructible(
@@ -118,6 +122,14 @@ bool midsema_class_can_explicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Expr *src,
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
+bool midsema_class_is_copyable(const struct midpar_Class *self,
+                               enum midpar_ClassAccess priviledge);
+bool midsema_class_is_trivially_copyable(const struct midpar_Class *self,
+                                         enum midpar_ClassAccess priviledge);
+bool midsema_class_is_movable(const struct midpar_Class *self,
+                              enum midpar_ClassAccess priviledge);
+bool midsema_class_is_trivially_movable(const struct midpar_Class *self,
+                                        enum midpar_ClassAccess priviledge);
 // out_ctor                 - optional, set to the copy constructor if its
 //                            user declared.
 bool midsema_class_can_copy_init(const struct midpar_Class *self,
