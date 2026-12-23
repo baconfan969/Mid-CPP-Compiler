@@ -36,11 +36,15 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
 
 bool midsema_var_is_const(const struct midpar_VarDeclInst *self)
 {
+    if (midsema_type_is_array(&self->type))
+        return self->type.array->elem.dquals.arr[0].is_const;
     return self->type.dquals.arr[0].is_const;
 }
 
 bool midsema_var_is_volatile(const struct midpar_VarDeclInst *self)
 {
+    if (midsema_type_is_array(&self->type))
+        return self->type.array->elem.dquals.arr[0].is_volatile;
     return self->type.dquals.arr[0].is_volatile;
 }
 
@@ -134,4 +138,9 @@ bool midsema_var_initialize(const struct midpar_VarDeclInst *self,
     if (success)
         out_val->raw_ident = self->ident;
     return success;
+}
+
+bool midsema_var_has_brace_or_equal_init(const struct midpar_VarDeclInst *self)
+{
+    return self->init.expr || (self->uses_init_list && self->init_list.braced);
 }

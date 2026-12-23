@@ -23,6 +23,7 @@ bool midsema_var_is_func_param(const struct midpar_VarDeclInst *self);
 // out_val                  - must be non-NULL.
 bool midsema_var_initialize(const struct midpar_VarDeclInst *self,
                             struct midlit_Value *out_val);
+bool midsema_var_has_brace_or_equal_init(const struct midpar_VarDeclInst *self);
 
 #ifdef __cplusplus
 }

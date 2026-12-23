@@ -47,6 +47,13 @@ midsema_class_nonstatic_dfields(const struct midpar_Class *self);
 struct midpar_VarDeclInstPVec
 midsema_class_noninherited_nonstatic_dfields(const struct midpar_Class *self);
 mid_isize midsema_class_n_nonstatic_dfields(const struct midpar_Class *self);
+// if the class is a union, then every nonstatic data field is returned,
+// otherwise every variant field of every anonymous union in the class is
+// returned.
+struct midpar_VarDeclInstPVec
+midsema_class_variant_fields(const struct midpar_Class *self);
+struct midpar_VarDeclInstPVec
+midsema_class_nonvariant_nonstatic_dfields(const struct midpar_Class *self);
 struct midpar_FuncDeclPVec
 midsema_class_nonstatic_methods(const struct midpar_Class *self);
 struct midpar_FuncDecl *
@@ -70,6 +77,8 @@ bool midsema_class_has_trivial_dtor(const struct midpar_Class *self);
 // is the class a valid literal type?
 bool midsema_class_is_literal(const struct midpar_Class *self);
 bool midsema_class_is_aggregate(const struct midpar_Class *self);
+bool midsema_class_is_union_like(const struct midpar_Class *self);
+bool midsema_class_is_anonymous_union(const struct midpar_Class *self);
 bool midsema_class_has_inherited_ctors(const struct midpar_Class *self);
 bool midsema_class_has_virt_methods(const struct midpar_Class *self);
 // ignores non-static members

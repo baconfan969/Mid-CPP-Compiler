@@ -1091,6 +1091,30 @@ bool midsema_type_has_trivial_default_ctor(const struct midpar_Type *type)
         return true;
 }
 
+static bool
+class_type_has_user_provided_default_ctor(const struct midpar_Type *type)
+{
+    const struct midpar_Class *class_ =
+        &midsema_deref_identptr(&type->named)->def->class_;
+    if (!class_)
+        return false;
+
+    return midsema_class_has_user_provided_default_ctor(class_);
+}
+
+bool midsema_type_has_user_provided_default_ctor(const struct midpar_Type *type)
+{
+    if (midsema_type_is_incomplete(type))
+        return false;
+
+    if (midsema_type_is_class(type))
+        return class_type_has_user_provided_default_ctor(type);
+    else if (midsema_type_is_array(type))
+        return midsema_type_has_user_provided_default_ctor(&type->array->elem);
+    else
+        return false;
+}
+
 bool midsema_type_is_default_constructible(const struct midpar_Type *type,
                                            const struct midsema_Scope *scope)
 {

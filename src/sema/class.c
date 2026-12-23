@@ -234,45 +234,62 @@ struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
     return nullptr;
 }
 
-static void add_if_nonstatic_dfield(struct midpar_VarDeclInstPVec *dfields,
-                                    struct midpar_ASTNode *field)
-{
-    struct midpar_VarDecl *decl = nullptr;
-    if (field->type == MIDPAR_ASTNODETYPE_VAR_DECL)
-        decl = &field->var_decl;
-    else if (field->type == MIDPAR_ASTNODETYPE_CLASS)
-        decl = field->class_.var;
-
-    if (!decl || decl->insts.arr[0]->type.squals.is_static)
-        return;
-
-    for (mid_isize i = 0; i < decl->insts.len; ++i)
-        midgen_dynpush(dfields, decl->insts.arr[i]);
-}
-
+// skip_variant                 - if true, any variant members are ignored.
+// only_variant                 - if true, only variant members are included.
 static void
 noninherited_nonstatic_dfields(const struct midpar_Class *self,
-                               struct midpar_VarDeclInstPVec *dfields)
+                               struct midpar_VarDeclInstPVec *dfields,
+                               bool skip_variant, bool only_variant)
 {
-    for (mid_isize i = 0; i < self->childs.len; ++i)
-        add_if_nonstatic_dfield(dfields, self->childs.arr[i]);
+    // both cant be true at the same time
+    assert(!skip_variant || !only_variant);
+
+    for (mid_isize i = 0; i < self->childs.len; ++i) {
+        struct midpar_ASTNode *field = self->childs.arr[i];
+
+        if (!skip_variant && field->type == MIDPAR_ASTNODETYPE_CLASS &&
+            midsema_class_is_anonymous_union(&field->class_)) {
+            noninherited_nonstatic_dfields(&field->class_, dfields, false,
+                                           false);
+            continue;
+        }
+
+        if (only_variant && self->type != MIDPAR_CLASSTYPE_UNION)
+            continue;
+
+        struct midpar_VarDecl *decl = nullptr;
+        if (field->type == MIDPAR_ASTNODETYPE_VAR_DECL)
+            decl = &field->var_decl;
+        else if (field->type == MIDPAR_ASTNODETYPE_CLASS)
+            decl = field->class_.var;
+
+        if (!decl || decl->insts.arr[0]->type.squals.is_static)
+            return;
+
+        for (mid_isize i = 0; i < decl->insts.len; ++i)
+            midgen_dynpush(dfields, decl->insts.arr[i]);
+    }
 }
 
 struct midpar_VarDeclInstPVec
 midsema_class_noninherited_nonstatic_dfields(const struct midpar_Class *self)
 {
     struct midpar_VarDeclInstPVec dfields = {};
-    noninherited_nonstatic_dfields(self, &dfields);
+    noninherited_nonstatic_dfields(self, &dfields, false, false);
     return dfields;
 }
 
+// skip_variant                 - if true, any variant members are ignored.
+// only_variant                 - if true, only variant members are included.
 static void nonstatic_dfields(const struct midpar_Class *self,
-                              struct midpar_VarDeclInstPVec *dfields)
+                              struct midpar_VarDeclInstPVec *dfields,
+                              bool skip_variant, bool only_variant)
 {
-    noninherited_nonstatic_dfields(self, dfields);
+    noninherited_nonstatic_dfields(self, dfields, skip_variant, only_variant);
 
     for (mid_isize i = 0; i < self->supers.len; ++i)
-        nonstatic_dfields(self->supers.arr[i], dfields);
+        nonstatic_dfields(self->supers.arr[i], dfields, skip_variant,
+                          only_variant);
 }
 
 struct midpar_VarDeclInstPVec
@@ -280,7 +297,27 @@ midsema_class_nonstatic_dfields(const struct midpar_Class *self)
 {
     struct midpar_VarDeclInstPVec dfields = {};
 
-    nonstatic_dfields(self, &dfields);
+    nonstatic_dfields(self, &dfields, false, false);
+
+    return dfields;
+}
+
+struct midpar_VarDeclInstPVec
+midsema_class_variant_fields(const struct midpar_Class *self)
+{
+    struct midpar_VarDeclInstPVec dfields = {};
+
+    nonstatic_dfields(self, &dfields, false, true);
+
+    return dfields;
+}
+
+struct midpar_VarDeclInstPVec
+midsema_class_nonvariant_nonstatic_dfields(const struct midpar_Class *self)
+{
+    struct midpar_VarDeclInstPVec dfields = {};
+
+    nonstatic_dfields(self, &dfields, true, false);
 
     return dfields;
 }
@@ -1410,6 +1447,29 @@ static bool can_implicitly_decl_copy_ctor(const struct midpar_Class *self)
     return ret;
 }
 
+static bool can_implicitly_decl_move_ctor(const struct midpar_Class *self)
+{
+    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+
+    bool ret = true;
+    for (mid_isize i = 0; i < ctors.len; ++i) {
+        if (ctors.arr[i]->implicitly_declared)
+            continue;
+
+        if (midsema_func_is_copy_ctor(ctors.arr[i]) ||
+            midsema_func_is_move_ctor(ctors.arr[i]) ||
+            midsema_func_is_copy_assign(ctors.arr[i]) ||
+            midsema_func_is_move_assign(ctors.arr[i]) ||
+            midsema_func_is_dtor(ctors.arr[i])) {
+            ret = false;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&ctors);
+    return ret;
+}
+
 static struct midpar_FuncDecl *
 create_method_node(struct midpar_Class *self, struct midpar_Allocators *allocs)
 {
@@ -1426,6 +1486,87 @@ create_method_node(struct midpar_Class *self, struct midpar_Allocators *allocs)
     return &node->func_decl;
 }
 
+static bool field_is_variant(const struct midpar_VarDeclInst *field)
+{
+    if (midsema_is_identptr_null(&field->ident))
+        return false;
+
+    const struct midpar_Class *parent =
+        &midsema_deref_identptr(&field->ident)->def->class_;
+    return parent->type == MIDPAR_CLASSTYPE_UNION;
+}
+
+static bool can_default_init_bases(const struct midpar_Class *self)
+{
+    // FIXME: check every virtual base class too for checking if the
+    //        implicit default ctor should be deleted
+    for (mid_isize i = 0; i < self->supers.len; ++i) {
+        const struct midpar_Class *base = self->supers.arr[i];
+        if (!midsema_class_is_default_constructible(
+                base, MIDPAR_CLASSACCESS_PROTECTED))
+            return false;
+    }
+
+    return true;
+}
+
+// is the implicitly generated default ctor deleted?
+static bool implicit_default_is_deleted(const struct midpar_Class *self)
+{
+    if (!can_default_init_bases(self))
+        return true;
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    bool is_deleted = false;
+    bool found_nonconst_variant = false;
+
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        struct midpar_VarDeclInst *field = dfields.arr[i];
+
+        bool is_variant = field_is_variant(field);
+
+        if (is_variant && !midsema_var_is_const(field))
+            found_nonconst_variant = true;
+
+        bool brace_or_eq = midsema_var_has_brace_or_equal_init(field);
+
+        if (is_variant &&
+            !midsema_type_has_trivial_default_ctor(&field->type)) {
+            is_deleted = true;
+            break;
+        } else if (!brace_or_eq && midsema_type_is_ref(&field->type)) {
+            is_deleted = true;
+            break;
+        } else if (!brace_or_eq && midsema_type_is_class(&field->type)) {
+            const struct midpar_Class *class_ =
+                &midsema_deref_identptr(&field->type.named)->def->class_;
+            enum midpar_ClassAccess priviledge = midsema_class_get_priviledge(
+                class_,
+                midsema_deref_identptr(&self->ident)->class_info.def_scope);
+            if (!class_ ||
+                !midsema_class_is_default_constructible(class_, priviledge)) {
+                is_deleted = true;
+                break;
+            }
+        } else if (!is_variant && midsema_var_is_const(field) &&
+                   !midsema_var_has_brace_or_equal_init(field) &&
+                   !midsema_type_has_user_provided_default_ctor(&field->type)) {
+            is_deleted = true;
+            break;
+        }
+    }
+
+    // if all variant members are const then the implicitly declared default
+    // ctor is deleted
+    if (!found_nonconst_variant)
+        is_deleted = true;
+
+    midgen_dyndeinit(&dfields);
+    return is_deleted;
+}
+
 static void implicitly_decl_default_ctor(struct midpar_Class *self,
                                          struct midpar_Allocators *allocs)
 {
@@ -1436,7 +1577,6 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
 
     *ctor = (struct midpar_FuncDecl){
         .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
-        .quals = {.is_default = true},
         .param_scope =
             midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
                                  MIDSEMA_SCOPETYPE_FUNC_PARAMS),
@@ -1444,6 +1584,11 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
         .has_def = true,
         .is_tor = true,
         .implicitly_declared = true};
+
+    if (implicit_default_is_deleted(self))
+        ctor->quals.is_delete = true;
+    else
+        ctor->quals.is_default = true;
 
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
@@ -1457,7 +1602,8 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
     midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
 
-static bool implicitly_decl_copy_is_deleted(struct midpar_Class *self)
+// is the implicitly generated copy ctor deleted?
+static bool implicit_copy_is_deleted(const struct midpar_Class *self)
 {
     struct midpar_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
 
@@ -1474,6 +1620,14 @@ static bool implicitly_decl_copy_is_deleted(struct midpar_Class *self)
     }
 
     return is_deleted;
+}
+
+// is the implicitly generated move ctor deleted?
+static bool implicit_move_is_deleted(const struct midpar_Class *self)
+{
+    // FIXME: make this
+    (void)self;
+    return false;
 }
 
 static void create_func_param_inst(const struct midpar_Type *type,
@@ -1521,6 +1675,23 @@ static void create_func_param(const struct midpar_Type *type, const char *name,
     midgen_dynpush(&func->params, &node->var_decl);
 }
 
+static void create_implicitly_decl_copy_param(struct midpar_Class *self,
+                                              struct midpar_FuncDecl *ctor,
+                                              struct midpar_Allocators *allocs)
+{
+    struct midpar_Type param_type = midpar_create_named_type(
+        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
+                         ? MIDPAR_TYPESPEC_UNION
+                         : MIDPAR_TYPESPEC_STRUCT);
+    param_type.lv_ref = true;
+    // FIXME: check if the parameter should actually be const or not
+    param_type.dquals.arr[0].is_const = true;
+
+    create_func_param(&param_type, nullptr, ctor, allocs);
+
+    midpar_type_deinit(&param_type);
+}
+
 static void implicitly_decl_copy_ctor(struct midpar_Class *self,
                                       struct midpar_Allocators *allocs)
 {
@@ -1539,20 +1710,12 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
         .is_tor = true,
         .implicitly_declared = true};
 
-    if (implicitly_decl_copy_is_deleted(self))
+    if (implicit_copy_is_deleted(self))
         ctor->quals.is_delete = true;
     else
         ctor->quals.is_default = true;
 
-    struct midpar_Type param_type = midpar_create_named_type(
-        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
-                         ? MIDPAR_TYPESPEC_UNION
-                         : MIDPAR_TYPESPEC_STRUCT);
-    param_type.lv_ref = true;
-    // FIXME: check if the parameter should actually be const or not
-    param_type.dquals.arr[0].is_const = true;
-
-    create_func_param(&param_type, nullptr, ctor, allocs);
+    create_implicitly_decl_copy_param(self, ctor, allocs);
 
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
@@ -1562,7 +1725,60 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
         ctor->quals.is_constexpr = true;
 
+    assert(diags_mask.len == 0); // no errors or warnings should have occurred
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
+}
+
+static void create_implicitly_decl_move_param(struct midpar_Class *self,
+                                              struct midpar_FuncDecl *ctor,
+                                              struct midpar_Allocators *allocs)
+{
+    struct midpar_Type param_type = midpar_create_named_type(
+        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
+                         ? MIDPAR_TYPESPEC_UNION
+                         : MIDPAR_TYPESPEC_STRUCT);
+    param_type.rv_ref = true;
+    // FIXME: check if the parameter should actually be const or not
+    param_type.dquals.arr[0].is_const = false;
+
+    create_func_param(&param_type, nullptr, ctor, allocs);
+
     midpar_type_deinit(&param_type);
+}
+
+static void implicitly_decl_move_ctor(struct midpar_Class *self,
+                                      struct midpar_Allocators *allocs)
+{
+    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
+
+    struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
+
+    *ctor = (struct midpar_FuncDecl){
+        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+        .param_scope =
+            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
+                                 MIDSEMA_SCOPETYPE_FUNC_PARAMS),
+        .def_start = MIDPAR_GET_START(self),
+        .has_def = true,
+        .is_tor = true,
+        .implicitly_declared = true};
+
+    if (implicit_move_is_deleted(self))
+        ctor->quals.is_delete = true;
+    else
+        ctor->quals.is_default = true;
+
+    create_implicitly_decl_move_param(self, ctor, allocs);
+
+    struct mid_DiagVec diags_mask = {};
+    midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
+    midsema_typecheck_func_decl(ctor, &diags_mask);
+
+    if (midsema_func_decl_constexpr_suitability(ctor) ==
+        MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
+        ctor->quals.is_constexpr = true;
+
     assert(diags_mask.len == 0); // no errors or warnings should have occurred
     midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
@@ -1574,6 +1790,8 @@ void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
         implicitly_decl_default_ctor(self, allocs);
     if (can_implicitly_decl_copy_ctor(self))
         implicitly_decl_copy_ctor(self, allocs);
+    if (can_implicitly_decl_move_ctor(self))
+        implicitly_decl_move_ctor(self, allocs);
 }
 
 struct midpar_FuncDeclPVec
@@ -1590,4 +1808,35 @@ midsema_class_nonstatic_methods(const struct midpar_Class *self)
     }
 
     return methods;
+}
+
+bool midsema_class_is_union_like(const struct midpar_Class *self)
+{
+    if (self->type == MIDPAR_CLASSTYPE_UNION)
+        return true;
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    bool union_like = false;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        const struct midpar_VarDeclInst *field = dfields.arr[i];
+
+        if (!midsema_type_is_union(&field->type))
+            continue;
+
+        bool anonymous = !midsema_deref_identptr(&field->ident)->name;
+        if (anonymous) {
+            union_like = true;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&dfields);
+    return union_like;
+}
+
+bool midsema_class_is_anonymous_union(const struct midpar_Class *self)
+{
+    return !self->name && !self->var && self->type == MIDPAR_CLASSTYPE_UNION;
 }

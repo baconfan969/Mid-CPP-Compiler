@@ -1,5 +1,11 @@
-class Test {
-public:
-    Test();
-    Test(Test &&);
-} inst;
+class Base {
+    Base() = default;
+};
+
+class Test : Base {};
+
+/*
+Test &&func();
+
+Test other = func();
+*/
