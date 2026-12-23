@@ -483,8 +483,11 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
     if (start->type == MIDLEX_TOKENTYPE_COLON)
         start = parse_ctor_init_list(self, start, allocs, diags);
 
-    if (start->type == MIDLEX_TOKENTYPE_ASSIGN)
-        return parse_def_spec(self, start, diags);
+    if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
+        midlex_TokenIter end = parse_def_spec(self, start, diags);
+        midsema_typecheck_func_body(self, diags);
+        return end;
+    }
 
     auto lcurly = start;
     auto rcurly = midpar_find_twin_curly(lcurly, nullptr);

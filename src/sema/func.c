@@ -210,6 +210,14 @@ bool midsema_func_is_move_assign(const struct midpar_FuncDecl *self)
     return midsema_are_identptrs_eq(&param->named, &class->ident);
 }
 
+bool midsema_func_is_special_memb_func(const struct midpar_FuncDecl *self)
+{
+    return midsema_func_is_dtor(self) || midsema_func_is_default_ctor(self) ||
+           midsema_func_is_copy_ctor(self) || midsema_func_is_move_ctor(self) ||
+           midsema_func_is_copy_assign(self) ||
+           midsema_func_is_move_assign(self);
+}
+
 bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self)
 {
     return midsema_func_is_method(self) && !midsema_func_is_ctor(self) &&

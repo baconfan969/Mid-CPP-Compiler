@@ -1534,8 +1534,8 @@ static bool can_default_init_bases(const struct midpar_Class *self)
     return true;
 }
 
-// is the implicitly generated default ctor deleted?
-static bool implicit_default_is_deleted(const struct midpar_Class *self)
+bool midsema_class_implicit_default_ctor_is_deleted(
+    const struct midpar_Class *self)
 {
     if (!can_default_init_bases(self))
         return true;
@@ -1609,7 +1609,7 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
         .is_tor = true,
         .implicitly_declared = true};
 
-    if (implicit_default_is_deleted(self))
+    if (midsema_class_implicit_default_ctor_is_deleted(self))
         ctor->quals.is_delete = true;
     else
         ctor->quals.is_default = true;
@@ -1638,7 +1638,7 @@ get_class_from_n_dim_arr(const struct midpar_Type *type)
     return get_class_from_n_dim_arr(&type->array->elem);
 }
 
-static bool implicit_dtor_is_deleted(const struct midpar_Class *self)
+bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!midsema_class_is_destructible(self->bases.arr[i],
@@ -1694,7 +1694,7 @@ static void implicitly_decl_dtor(struct midpar_Class *self,
         .is_dtor = true,
         .implicitly_declared = true};
 
-    if (implicit_dtor_is_deleted(self))
+    if (midsema_class_implicit_dtor_is_deleted(self))
         ctor->quals.is_delete = true;
     else
         ctor->quals.is_default = true;
@@ -1751,8 +1751,8 @@ static bool can_move_with_class_subobj(const struct midpar_Class *self,
         return midsema_class_is_movable(subobj, priviledge);
 }
 
-// is the implicitly generated copy ctor deleted?
-static bool implicit_copy_is_deleted(const struct midpar_Class *self)
+bool midsema_class_implicit_copy_ctor_is_deleted(
+    const struct midpar_Class *self)
 {
     bool is_deleted = false;
     struct midpar_VarDeclInstPVec dfields =
@@ -1802,8 +1802,8 @@ done:
     return is_deleted;
 }
 
-// is the implicitly generated move ctor deleted?
-static bool implicit_move_is_deleted(const struct midpar_Class *self)
+bool midsema_class_implicit_move_ctor_is_deleted(
+    const struct midpar_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!can_move_with_class_subobj(self, self->bases.arr[i], false))
@@ -1900,11 +1900,13 @@ static bool is_implicitly_decl_copy_const(const struct midpar_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!has_const_copy_ctor(self->bases.arr[i]))
-            goto not_const;
+            return false;
     }
 
     struct midpar_VarDeclInstPVec dfields =
         midsema_class_nonstatic_dfields(self);
+
+    bool is_const = true;
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
         const struct midpar_Type *field = &dfields.arr[i]->type;
@@ -1917,16 +1919,14 @@ static bool is_implicitly_decl_copy_const(const struct midpar_Class *self)
                                         ? &field->array->elem.named
                                         : &field->named)
                  ->def->class_;
-        if (!class_ || !has_const_copy_ctor(class_))
-            goto not_const;
+        if (!class_ || !has_const_copy_ctor(class_)) {
+            is_const = false;
+            break;
+        }
     }
 
     midgen_dyndeinit(&dfields);
-    return true;
-
-not_const:
-    midgen_dyndeinit(&dfields);
-    return false;
+    return is_const;
 }
 
 static void create_implicitly_decl_copy_param(struct midpar_Class *self,
@@ -1963,7 +1963,7 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
         .is_tor = true,
         .implicitly_declared = true};
 
-    if (implicit_copy_is_deleted(self))
+    if (midsema_class_implicit_copy_ctor_is_deleted(self))
         ctor->quals.is_delete = true;
     else
         ctor->quals.is_default = true;
@@ -2016,7 +2016,7 @@ static void implicitly_decl_move_ctor(struct midpar_Class *self,
         .is_tor = true,
         .implicitly_declared = true};
 
-    if (implicit_move_is_deleted(self))
+    if (midsema_class_implicit_move_ctor_is_deleted(self))
         ctor->quals.is_delete = true;
     else
         ctor->quals.is_default = true;

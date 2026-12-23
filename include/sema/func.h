@@ -33,6 +33,8 @@ bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_copy_assign(const struct midpar_FuncDecl *self);
 bool midsema_func_is_move_assign(const struct midpar_FuncDecl *self);
+// one of the 6 special member functions
+bool midsema_func_is_special_memb_func(const struct midpar_FuncDecl *self);
 // ctors dont count
 bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self);
 struct midpar_Type

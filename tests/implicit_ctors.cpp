@@ -7,6 +7,8 @@ class Base {
     // Base(int x = 10);
 
     int &&ref;
+
+    Base(Base &) = default;
 };
 
 class Test : Base {

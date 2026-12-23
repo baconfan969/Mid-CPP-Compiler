@@ -165,6 +165,13 @@ bool midsema_class_field_default_value(const struct midpar_Class *self,
 // needed
 void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
                                            struct midpar_Allocators *allocs);
+bool midsema_class_implicit_default_ctor_is_deleted(
+    const struct midpar_Class *self);
+bool midsema_class_implicit_copy_ctor_is_deleted(
+    const struct midpar_Class *self);
+bool midsema_class_implicit_move_ctor_is_deleted(
+    const struct midpar_Class *self);
+bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self);
 
 bool midsema_class_inherits_from_base(const struct midpar_Class *self,
                                       const struct midpar_Class *base);

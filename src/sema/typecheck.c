@@ -2606,7 +2606,7 @@ static void verify_constexpr_suitability(const struct midpar_FuncDecl *self,
     }
 }
 
-static struct mid_Diag out_of_method_wo_def(const struct midlex_Token *tok)
+static struct mid_Diag out_of_line_wo_def_err(const struct midlex_Token *tok)
 {
     return (struct mid_Diag){
         .pos = tok->pos,
@@ -2618,14 +2618,94 @@ static struct mid_Diag out_of_method_wo_def(const struct midlex_Token *tok)
     };
 }
 
+static struct mid_Diag tor_outside_class_err(const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg =
+            midcmd_fmt_to_str("a constructor cant be declared outside a class"),
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
 void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
                                  struct mid_DiagVec *diags)
 {
     if (func->quals.is_constexpr)
         verify_constexpr_suitability(func, false, diags);
 
-    if (func->has_qualified_name && func->has_def) {
-        midgen_dynpush(diags, out_of_method_wo_def(MIDPAR_GET_START(func)));
+    if (func->has_qualified_name && !func->has_def)
+        midgen_dynpush(diags, out_of_line_wo_def_err(MIDPAR_GET_START(func)));
+
+    if (func->is_tor && !midsema_func_is_method(func))
+        midgen_dynpush(diags, tor_outside_class_err(MIDPAR_GET_START(func)));
+}
+
+static struct mid_Diag func_can_not_use_def_spec(const char *spec,
+                                                 const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str("can not explicitly %s this function", spec),
+        .err = MIDDIAG_ERR_BAD_DEFINITION_SPECIFIER,
+        .type = MIDDIAG_TYPE_ERROR,
+    };
+}
+
+static struct mid_Diag
+defaulted_func_is_deleted_warn(const char *func_kind,
+                               const struct midlex_Token *tok)
+{
+    return (struct mid_Diag){
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_fmt_to_str(
+            "explicitly defaulted %s is implicitly deleted", func_kind),
+        .warn = MIDDIAG_WARN_DEFAULTED_FUNC_IS_DELETED,
+        .type = MIDDIAG_TYPE_WARNING,
+    };
+}
+
+static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
+                                     struct mid_DiagVec *diags)
+{
+    if (!midsema_func_is_special_memb_func(func)) {
+        midgen_dynpush(diags,
+                       func_can_not_use_def_spec("default", func->def_start));
+        return;
+    } else if (!midsema_func_is_method(func)) {
+        return;
+    }
+
+    const struct midpar_Class *parent = midsema_get_method_class(func);
+    bool deleted = false;
+    if (midsema_func_is_default_ctor(func) &&
+        midsema_class_implicit_default_ctor_is_deleted(parent)) {
+        midgen_dynpush(diags, defaulted_func_is_deleted_warn(
+                                  "default constructor", func->def_start));
+        deleted = true;
+    } else if (midsema_func_is_copy_ctor(func) &&
+               midsema_class_implicit_copy_ctor_is_deleted(parent)) {
+        midgen_dynpush(diags, defaulted_func_is_deleted_warn("copy constructor",
+                                                             func->def_start));
+        deleted = true;
+    } else if (midsema_func_is_move_ctor(func) &&
+               midsema_class_implicit_move_ctor_is_deleted(parent)) {
+        midgen_dynpush(diags, defaulted_func_is_deleted_warn("move constructor",
+                                                             func->def_start));
+        deleted = true;
+    } else if (midsema_func_is_dtor(func) &&
+               midsema_class_implicit_dtor_is_deleted(parent)) {
+        midgen_dynpush(diags, defaulted_func_is_deleted_warn("destructor",
+                                                             func->def_start));
+        deleted = true;
+    }
+
+    if (deleted) {
+        func->quals.is_default = false;
+        func->quals.is_delete = true;
     }
 }
 
@@ -2637,6 +2717,9 @@ void midsema_typecheck_func_body(struct midpar_FuncDecl *func,
 
     if (func->quals.is_constexpr)
         verify_constexpr_suitability(func, true, diags);
+
+    if (func->quals.is_default)
+        typecheck_defaulted_func(func, diags);
 }
 
 static struct mid_Diag
