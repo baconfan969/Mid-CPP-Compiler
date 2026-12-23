@@ -400,7 +400,7 @@ static midlex_TokenIter parse_class_body(struct midpar_Class *self,
 
     parse_defs(self, allocs, diags);
 
-    midsema_class_implicitly_decl_ctors(self, allocs);
+    midsema_class_implicitly_decl_methods(self, allocs);
 
     return rcurly + 1;
 }

@@ -1457,12 +1457,18 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
         ctor->quals.is_constexpr = true;
 
+    struct mid_DiagVec diags_mask = {};
+    midsema_typecheck_func_decl(ctor, &diags_mask);
+
     midgen_dynpush(&self->childs, ctor_node);
     midgen_dynpush(&self->pub_childs, ctor_node);
+
+    assert(diags_mask.len == 0); // no errors or warnings should have occurred
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
 
-void midsema_class_implicitly_decl_ctors(struct midpar_Class *self,
-                                         struct midpar_Allocators *allocs)
+void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
+                                           struct midpar_Allocators *allocs)
 {
     if (can_implicitly_decl_default_ctor(self))
         implicitly_decl_default_ctor(self, allocs);
