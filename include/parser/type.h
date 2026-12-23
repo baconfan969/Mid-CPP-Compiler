@@ -55,6 +55,7 @@ enum midpar_TypeSpec {
 
 struct midpar_TypeStorQual {
     bool is_static;
+    bool is_extern;
     bool is_constexpr;
     bool is_typedef;
 

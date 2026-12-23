@@ -6,12 +6,11 @@
 extern "C" {
 #endif
 
-bool midsema_var_inst_is_inited(const struct midpar_VarDeclInst *self);
+// is the variable initialized to a constexpr value?
 bool midsema_var_inst_is_constexpr_inited(
     const struct midpar_VarDeclInst *self);
 
-bool midsema_var_has_static_storage(const struct midpar_VarDeclInst *self);
-// accounts for implicit constexpr for const integral types
+bool midsema_var_is_in_nmspace_scope(const struct midpar_VarDeclInst *self);
 bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self);
 bool midsema_var_is_const(const struct midpar_VarDeclInst *self);
 bool midsema_var_is_volatile(const struct midpar_VarDeclInst *self);

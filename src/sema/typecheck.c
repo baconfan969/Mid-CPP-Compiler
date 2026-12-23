@@ -26,6 +26,7 @@
 #include "sema/init_kind.h"
 #include "sema/lookup.h"
 #include "sema/scope.h"
+#include "sema/storage_class.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
 #include "sema/var.h"
@@ -76,7 +77,6 @@ struct midpar_Type midsema_node_type(const struct midpar_ASTNode *node)
 {
     if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
         struct midpar_Type type = midpar_copy_type(&node->var_inst.type);
-        type.squals.is_static = midsema_var_has_static_storage(&node->var_inst);
         return type;
     } else if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
         return midpar_create_func_type(midpar_func_parent(&node->func_decl),
@@ -2264,7 +2264,8 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
     // FIXME: check whether the initializer is an rvalue instead of checking
     //        whether the type is an rvalue ref. also just fix all the bugs
     //        with constexpr references in general.
-    if (inst->type.rv_ref && !midsema_var_has_static_storage(inst))
+    if (inst->type.rv_ref &&
+        inst->flags.storage != MIDSEMA_STORAGE_CLASS_STATIC)
         midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
                                   inst->name, MIDPAR_GET_START(inst)));
 
@@ -2302,6 +2303,79 @@ invalid_param_init_kind_err(enum midsema_InitKind kind,
     };
 }
 
+static void set_vdecl_storage(struct midpar_VarDeclInst *inst)
+{
+    if (midsema_var_is_in_nmspace_scope(inst)) {
+        if (inst->type.squals.is_static)
+            inst->flags.storage = MIDSEMA_STORAGE_CLASS_STATIC;
+        else
+            inst->flags.storage = MIDSEMA_STORAGE_CLASS_EXTERN;
+    } else {
+        if (inst->type.squals.is_static)
+            inst->flags.storage = MIDSEMA_STORAGE_CLASS_STATIC;
+        else if (inst->type.squals.is_extern)
+            inst->flags.storage = MIDSEMA_STORAGE_CLASS_EXTERN;
+        else
+            inst->flags.storage = MIDSEMA_STORAGE_CLASS_AUTO;
+    }
+}
+
+static void set_vdecl_flags(struct midpar_VarDeclInst *inst)
+{
+    set_vdecl_storage(inst);
+}
+
+static bool var_is_constexpr(const struct midpar_VarDeclInst *inst)
+{
+    if (inst->type.squals.is_constexpr)
+        return true;
+
+    // only const non-volatile integral or enum types are eligible for implicit
+    // constexpr.
+    if (midsema_n_indir(&inst->type) != 0)
+        return false;
+    else if (midsema_type_is_ref(&inst->type))
+        return false;
+    else if (!inst->type.dquals.arr[0].is_const)
+        return false;
+    else if (inst->type.dquals.arr[0].is_volatile)
+        return false;
+    else if (!midsema_type_is_integral(&inst->type) &&
+             inst->type.spec != MIDPAR_TYPESPEC_ENUM)
+        return false;
+
+    assert(!inst->ctor);
+
+    const struct midsema_Scope *scope = inst->ident.parent;
+    if (inst->init_kind == MIDSEMA_INIT_DEFAULT_INIT) {
+        return midsema_type_is_constexpr_default_constructible(&inst->type,
+                                                               scope);
+    } else if (inst->init_kind == MIDSEMA_INIT_VALUE_INIT) {
+        return midsema_type_is_constexpr_value_constructible(&inst->type,
+                                                             scope);
+    } else if (inst->uses_init_list) {
+        if (inst->init_list.args.len != 1)
+            return false;
+        return inst->init_list.args.arr[0].constant;
+    } else {
+        assert(inst->init.expr);
+        return inst->init.expr->constant;
+    }
+}
+
+static bool var_is_const(const struct midpar_VarDeclInst *self)
+{
+    return self->type.dquals.arr[0].is_const || self->type.squals.is_constexpr;
+}
+
+// changes the qualifiers on the var's type, like making it const if the var
+// is constexpr and such
+static void correct_vdecl_type(struct midpar_VarDeclInst *inst)
+{
+    inst->type.squals.is_constexpr = var_is_constexpr(inst);
+    inst->type.dquals.arr[0].is_const = var_is_const(inst);
+}
+
 void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
                                      struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
@@ -2319,6 +2393,9 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
         midgen_dynpush(diags, invalid_param_init_kind_err(
                                   inst->init_kind, MIDPAR_GET_START(inst)));
     }
+
+    set_vdecl_flags(inst);
+    correct_vdecl_type(inst);
 
     if (midsema_var_is_constexpr(inst)) {
         typecheck_constexpr_var(inst, diags);

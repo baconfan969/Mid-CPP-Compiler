@@ -9,6 +9,7 @@
 #include "parser/expr.h"
 #include "sema/init_kind.h"
 #include "sema/scope.h"
+#include "sema/storage_class.h"
 #include "type.h"
 
 #ifdef __cplusplus
@@ -16,6 +17,10 @@ extern "C" {
 #endif
 
 struct midpar_VarDecl;
+
+struct midpar_VarDeclInstFlags {
+    enum midsema_StorageClass storage;
+};
 
 struct midpar_VarDeclInst {
     struct midpar_Type type;
@@ -41,6 +46,8 @@ struct midpar_VarDeclInst {
                          // instead of parentheses
         } init_list;
     };
+
+    struct midpar_VarDeclInstFlags flags;
 
     enum midsema_InitKind init_kind;
 

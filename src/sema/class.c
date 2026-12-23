@@ -533,7 +533,7 @@ static bool first_variant_memb_is_const_def_ctorible(
         return false;
 
     const struct midpar_VarDeclInst *field = dfields->arr[0];
-    if (midsema_var_inst_is_inited(field))
+    if (field->init_kind != MIDSEMA_INIT_DEFAULT_INIT)
         return true;
 
     return midsema_type_is_const_default_constructible(&field->type, scope);
@@ -828,7 +828,7 @@ static bool decl_has_initializer(const struct midpar_VarDecl *decl)
 {
     for (mid_isize i = 0; i < decl->insts.len; ++i) {
         const struct midpar_VarDeclInst *inst = decl->insts.arr[i];
-        if (midsema_var_inst_is_inited(inst))
+        if (inst->init_kind != MIDSEMA_INIT_DEFAULT_INIT)
             return true;
     }
 
