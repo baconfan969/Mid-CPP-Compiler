@@ -266,8 +266,7 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
     }
 
     if (check_semi && end->type != MIDLEX_TOKENTYPE_SEMICOLON)
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "';'", start, MIDDIAG_ERR_MISSING_SEMICOLON));
+        midgen_dynpush(diags, middiag_missing_semicolon_err(start));
     else if (check_semi)
         ++end;
 

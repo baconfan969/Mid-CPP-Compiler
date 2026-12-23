@@ -1,5 +1,4 @@
 #include "parser/expr.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "ints.h"
@@ -145,8 +144,7 @@ static void parse_expr_list(struct midpar_ExprVec *exprs,
         midgen_dynpush(exprs, arg);
 
         if (i < end && i->type != MIDLEX_TOKENTYPE_COMMA) {
-            midgen_dynpush(diags, middiag_expected_token_err(
-                                      "','", i - 1, MIDDIAG_ERR_MISSING_PAREN));
+            midgen_dynpush(diags, middiag_expected_token_err("','", i - 1));
         }
     }
 }
@@ -162,8 +160,7 @@ static void parse_func_call_args(struct midpar_Expr *f_call,
 
     auto rparen = midpar_find_twin_paren(lparen, nullptr);
     if (rparen == nullptr) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "')'", lparen, MIDDIAG_ERR_MISSING_PAREN));
+        midgen_dynpush(diags, middiag_expected_token_err("')'", lparen));
         rparen = lparen;
     }
 
@@ -185,8 +182,7 @@ static void parse_functional_cast_args(struct midpar_Expr *cast,
 
     auto rcurly = midpar_find_twin_curly(lcurly, nullptr);
     if (rcurly == nullptr) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "'}'", lcurly, MIDDIAG_ERR_MISSING_CURLY));
+        midgen_dynpush(diags, middiag_expected_token_err("'}'", lcurly));
         rcurly = lcurly;
     }
 
@@ -206,8 +202,7 @@ static struct midpar_Expr parse_sub_expr(midlex_TokenIter l_paren,
         parse_expr_impl(l_paren + 1, out_end, false, scope, allocs, diags);
 
     if ((*out_end)->type != MIDLEX_TOKENTYPE_R_PAREN)
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "')'", l_paren, MIDDIAG_ERR_MISSING_PAREN));
+        midgen_dynpush(diags, middiag_expected_token_err("')'", l_paren));
     else
         ++*out_end;
 
@@ -261,9 +256,7 @@ static struct midpar_Expr parse_identifier(midlex_TokenIter start,
         midlex_TokenIter op = cur++;
 
         if (cur->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
-            midgen_dynpush(
-                diags, middiag_expected_token_err(
-                           "identifier", op, MIDDIAG_ERR_MISSING_IDENTIFIER));
+            midgen_dynpush(diags, middiag_expected_token_err("identifier", op));
             break;
         }
 
@@ -283,9 +276,7 @@ static struct midpar_Expr parse_unary_scope_res(midlex_TokenIter start,
 
     midlex_TokenIter ident = start + 1;
     if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
-        midgen_dynpush(
-            diags, middiag_expected_token_err("identifier", start,
-                                              MIDDIAG_ERR_MISSING_IDENTIFIER));
+        midgen_dynpush(diags, middiag_expected_token_err("identifier", start));
 
         *out_end = ident;
         return (struct midpar_Expr){};
@@ -318,18 +309,6 @@ parse_functional_cast(struct midpar_Type *type, midlex_TokenIter lcurly,
     return cast;
 }
 
-static struct mid_Diag
-expected_functional_cast_err(const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("expected '(' or '{' for a functional cast"),
-        .err = MIDDIAG_ERR_MISSING_PAREN,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
 static struct midpar_Expr parse_type(midlex_TokenIter start,
                                      midlex_TokenIter *out_end,
                                      struct midsema_Scope *scope,
@@ -344,7 +323,9 @@ static struct midpar_Expr parse_type(midlex_TokenIter start,
         return parse_functional_cast(&type, *out_end, out_end, scope, allocs,
                                      diags);
     } else {
-        midgen_dynpush(diags, expected_functional_cast_err(start));
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, start,
+                                  "expected '(' or '{' for a functional cast"));
         return (struct midpar_Expr){};
     }
 }
@@ -361,8 +342,7 @@ static struct midpar_Expr parse_init_list(midlex_TokenIter start,
 
     *out_end = midpar_find_twin_curly(start, nullptr);
     if (!*out_end) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "'}'", start, MIDDIAG_ERR_MISSING_CURLY));
+        midgen_dynpush(diags, middiag_expected_token_err("'}'", start));
         *out_end = start + 1;
     } else {
         ++*out_end;
@@ -398,8 +378,7 @@ static struct midpar_Expr parse_primary(midlex_TokenIter start,
         return parse_unary_scope_res(start, out_end, diags);
     }
 
-    midgen_dynpush(diags, middiag_expected_token_err(
-                              "expression", start, MIDDIAG_ERR_MISSING_TOKEN));
+    midgen_dynpush(diags, middiag_expected_token_err("expression", start));
 
     return (struct midpar_Expr){.tok = start};
 }
@@ -415,8 +394,7 @@ static struct midpar_Expr parse_memb_sel(struct midpar_Expr *lhs,
     *out_end = rhs_start + 1;
 
     if (rhs_start->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "identifier", op, MIDDIAG_ERR_MISSING_TOKEN));
+        midgen_dynpush(diags, middiag_expected_token_err("identifier", op));
         *out_end = rhs_start;
         return (struct midpar_Expr){.tok = op};
     }
@@ -461,9 +439,7 @@ parse_array_subscr(struct midpar_Expr *lhs, midlex_TokenIter l_bracket,
         parse_expr_impl(l_bracket + 1, out_end, false, scope, allocs, diags);
 
     if ((*out_end)->type != MIDLEX_TOKENTYPE_R_SQBRACKET) {
-        midgen_dynpush(
-            diags, middiag_expected_token_err("']'", l_bracket,
-                                              MIDDIAG_ERR_MISSING_SQBRACKET));
+        midgen_dynpush(diags, middiag_expected_token_err("']'", l_bracket));
     } else {
         ++*(out_end);
     }
@@ -883,27 +859,22 @@ midlex_TokenIter midpar_skip_expr(midlex_TokenIter start,
         if (i->type == MIDLEX_TOKENTYPE_L_PAREN) {
             auto rparen = midpar_find_twin_paren(i, nullptr);
             if (rparen == nullptr && diags)
-                midgen_dynpush(diags, middiag_expected_token_err(
-                                          "')'", i, MIDDIAG_ERR_MISSING_PAREN));
+                midgen_dynpush(diags, middiag_expected_token_err("')'", i));
             i = rparen == nullptr ? i : rparen;
         } else if (i->type == MIDLEX_TOKENTYPE_L_CURLY) {
             auto rcurly = midpar_find_twin_curly(i, nullptr);
             if (rcurly == nullptr && diags)
-                midgen_dynpush(diags, middiag_expected_token_err(
-                                          "'}'", i, MIDDIAG_ERR_MISSING_CURLY));
+                midgen_dynpush(diags, middiag_expected_token_err("'}'", i));
             i = rcurly == nullptr ? i : rcurly;
         } else if (i->type == MIDLEX_TOKENTYPE_L_SQBRACKET) {
             auto rsqbracket = midpar_find_twin_sqbracket(i, nullptr);
             if (rsqbracket == nullptr && diags)
-                midgen_dynpush(diags,
-                               middiag_expected_token_err(
-                                   "']'", i, MIDDIAG_ERR_MISSING_SQBRACKET));
+                midgen_dynpush(diags, middiag_expected_token_err("']'", i));
             i = rsqbracket == nullptr ? i : rsqbracket;
         } else if (i->type == MIDLEX_TOKENTYPE_LT) {
             auto rangle = midpar_find_twin_angle(i, nullptr);
             if (rangle == nullptr && diags)
-                midgen_dynpush(diags, middiag_expected_token_err(
-                                          "'>'", i, MIDDIAG_ERR_MISSING_ANGLE));
+                midgen_dynpush(diags, middiag_expected_token_err("'>'", i));
             i = rangle == nullptr ? i : rangle;
         }
     }

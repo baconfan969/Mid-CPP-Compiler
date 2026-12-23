@@ -1,5 +1,4 @@
 #include "parser/class.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -121,9 +120,7 @@ static midlex_TokenIter parse_class_inheritance(struct midpar_Class *self,
 {
     midlex_TokenIter ident = colon + 1;
     if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
-        midgen_dynpush(diags,
-                       middiag_expected_token_err("identifier", colon,
-                                                  MIDDIAG_ERR_MISSING_TOKEN));
+        midgen_dynpush(diags, middiag_expected_token_err("identifier", colon));
         return ident;
     }
 
@@ -132,24 +129,11 @@ static midlex_TokenIter parse_class_inheritance(struct midpar_Class *self,
         &midsema_find_ident(midpar_class_parent(self), super_name)->def->class_;
 
     if (!super)
-        midgen_dynpush(diags, ((struct mid_Diag){
-                                  .pos = ident->pos,
-                                  .line = ident->line,
-                                  .msg = midcmd_fmt_to_str("'%s' is undefined",
-                                                           super_name),
-                                  .err = MIDDIAG_ERR_BAD_SUPERCLASS,
-                                  .type = MIDDIAG_TYPE_ERROR,
-                              }));
+        midgen_dynpush(diags, middiag_ident_undeclared_err(super_name, ident));
     else if (MIDPAR_GET_TYPE(super) != MIDPAR_ASTNODETYPE_CLASS)
-        midgen_dynpush(
-            diags, ((struct mid_Diag){
-                       .pos = ident->pos,
-                       .line = ident->line,
-                       .msg = midcmd_fmt_to_str("'%s' is not a defined class",
-                                                super_name),
-                       .err = MIDDIAG_ERR_BAD_SUPERCLASS,
-                       .type = MIDDIAG_TYPE_ERROR,
-                   }));
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, ident,
+                                  "'%s' is not a defined class", super_name));
     else
         midgen_dynpush(&self->bases, super);
 
@@ -249,8 +233,7 @@ static midlex_TokenIter find_rcurly(midlex_TokenIter lcurly,
 {
     midlex_TokenIter rcurly = midpar_find_twin_curly(lcurly, nullptr);
     if (!rcurly)
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "'}'", lcurly, MIDDIAG_ERR_MISSING_CURLY));
+        midgen_dynpush(diags, middiag_expected_token_err("'}'", lcurly));
 
     return !rcurly ? lcurly : rcurly;
 }
@@ -285,8 +268,7 @@ static midlex_TokenIter parse_accessspec(midlex_TokenIter start,
 
     midlex_TokenIter colon = start + 1;
     if (colon->type != MIDLEX_TOKENTYPE_COLON) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "':'", start, MIDDIAG_ERR_MISSING_TOKEN));
+        midgen_dynpush(diags, middiag_expected_token_err("':'", start));
         return colon;
     }
     return colon + 1;
@@ -299,9 +281,8 @@ static void add_class_def(struct midpar_Class *self, struct mid_DiagVec *diags)
 
     auto ident = midsema_deref_identptr(&self->ident);
     if (ident->def) {
-        midgen_dynpush(diags,
-                       middiag_ident_redefined_err(self->name, self->def_start,
-                                                   MIDDIAG_ERR_BAD_IDENTIFIER));
+        midgen_dynpush(
+            diags, middiag_ident_redefined_err(self->name, self->def_start));
         midgen_dynpush(diags, middiag_ident_defined_here_note(
                                   self->name, ident->def->start));
     }
@@ -430,8 +411,7 @@ static midlex_TokenIter parse_class_till_instances(
     if (lcurly->type == MIDLEX_TOKENTYPE_SEMICOLON) {
         return lcurly;
     } else if (lcurly->type != MIDLEX_TOKENTYPE_L_CURLY) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "';'", start, MIDDIAG_ERR_MISSING_TOKEN));
+        midgen_dynpush(diags, middiag_expected_token_err("';'", start));
         return lcurly;
     }
 

@@ -167,21 +167,28 @@ void midcmd_prt_line(const char *line)
         putchar(line[i]);
 }
 
-char *midcmd_fmt_to_str(const char *fmt, ...)
+char *midcmd_fmt_to_str(const char *restrict fmt, ...)
 {
-    char *str = NULL;
-
     va_list args;
     va_start(args, fmt);
-    va_list argscpy;
-    va_start(argscpy, fmt);
 
+    char *str = midcmd_v_fmt_to_str(fmt, args);
+
+    va_end(args);
+    return str;
+}
+
+char *midcmd_v_fmt_to_str(const char *restrict fmt, va_list args)
+{
+    va_list argscpy;
+    va_copy(argscpy, args);
+
+    char *str = nullptr;
     int len = vsnprintf(str, 0, fmt, args);
     str = mid_malloc((len + 1) * sizeof(*str));
     vsnprintf(str, len + 1, fmt, argscpy);
 
     va_end(argscpy);
-    va_end(args);
 
     return str;
 }

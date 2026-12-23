@@ -1,5 +1,4 @@
 #include "sema/typecheck.h"
-#include "cmd.h"
 #include "diag.h"
 #include "dynstr.h"
 #include "generics/dynarray.h"
@@ -236,9 +235,8 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
 
     auto ident = midsema_find_ident(scope, expr->info.ident);
     if (!ident) {
-        midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                  expr->info.ident, expr->tok,
-                                  MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        midgen_dynpush(
+            diags, middiag_ident_undeclared_err(expr->info.ident, expr->tok));
         expr->ret = midpar_create_unknown_type();
         return;
     }
@@ -250,14 +248,9 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
 static struct mid_Diag
 this_outside_nonstatic_method_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "can't use 'this' outside a non-static member function"),
-        .err = MIDDIAG_ERR_BAD_THIS_USAGE,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can't use 'this' outside a non-static member function");
 }
 
 static void typecheck_this_expr(struct midpar_Expr *expr,
@@ -342,32 +335,11 @@ static char *scope_res_name(const struct midpar_Expr *expr)
     return ret.str;
 }
 
-/*
-static const char *scope_res_ident(const struct midpar_Expr *expr)
-{
-    if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
-        return expr->info.ident;
-    else if (expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES)
-        return scope_res_ident(&expr->info.args.arr[1]);
-    else if (expr->type == MIDPAR_EXPRTYPE_UNARY_SCOPE_RES)
-        return scope_res_ident(&expr->info.args.arr[0]);
-    else if (midpar_is_memb_sel(expr->type))
-        return scope_res_ident(&expr->info.args.arr[1]);
-    else
-        MID_CRASH("expr is not a scope resolution");
-}
-*/
-
 static struct mid_Diag bad_overload_call_err(const char *name,
                                              const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("call to nonexistent overload of '%s'", name),
-        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "call to nonexistent overload of '%s'", name);
 }
 
 static const struct midpar_TypeDataQual *
@@ -385,13 +357,8 @@ static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
 {
     char *str = midsema_type_to_str(type, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("no matching constructor for '%s'", str),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok, "no matching constructor for '%s'", str);
 
     free(str);
     return ret;
@@ -411,8 +378,9 @@ typecheck_class_type_ctor_call(const struct midpar_Type *type,
                           ident->class_info.def_scope, true, &ambiguous);
 
     if (ambiguous)
-        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "constructor", start));
+        midgen_dynpush(diags,
+                       middiag_create_simple(MIDDIAG_TYPE_ERROR, start,
+                                             "ambiguous constructor call"));
 
     return func;
 }
@@ -454,12 +422,8 @@ static bool typecheck_ctor_call(const struct midpar_Type *type,
 
 static struct mid_Diag note_func_candidate(const struct midpar_FuncDecl *func)
 {
-    return (struct mid_Diag){
-        .pos = MIDPAR_GET_START(func)->pos,
-        .line = MIDPAR_GET_START(func)->line,
-        .msg = midcmd_fmt_to_str("candidate not viable"),
-        .type = MIDDIAG_TYPE_NOTE,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_NOTE, MIDPAR_GET_START(func),
+                                 "candidate not viable");
 }
 
 static void note_func_candidates(const char *name,
@@ -467,14 +431,17 @@ static void note_func_candidates(const char *name,
                                  mid_isize n_args, struct midsema_Scope *scope,
                                  bool is_qualified, struct mid_DiagVec *diags)
 {
-    auto cands =
+    auto funcs =
         midsema_find_candidate_funcs(name, args, n_args, scope, is_qualified);
 
-    for (mid_isize i = 0; i < cands.len; ++i) {
-        midgen_dynpush(diags, note_func_candidate(cands.arr[i]));
+    for (mid_isize i = 0; i < funcs.len; ++i) {
+        midgen_dynpush(diags,
+                       middiag_create_simple(MIDDIAG_TYPE_NOTE,
+                                             MIDPAR_GET_START(funcs.arr[i]),
+                                             "candidate not viable"));
     }
 
-    midgen_dyndeinit(&cands);
+    midgen_dyndeinit(&funcs);
 }
 
 static void note_method_candidates(const char *name,
@@ -489,6 +456,16 @@ static void note_method_candidates(const char *name,
     }
 
     midgen_dyndeinit(&cands);
+}
+
+static struct mid_Diag ambiguous_func_call_err(const char *name,
+                                               const struct midlex_Token *tok)
+{
+    if (!name)
+        name = "(anonymous)";
+
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "ambiguous call to function '%s'", name);
 }
 
 static void set_func_call_node(struct midpar_Expr *expr,
@@ -520,8 +497,8 @@ static void set_func_call_node(struct midpar_Expr *expr,
                 expr->info.args.len - 1, res, qualified, &ambiguous));
 
         if (ambiguous)
-            midgen_dynpush(diags, middiag_ambiguous_func_call_err(
-                                      lhs->ret.func.name, expr->tok));
+            midgen_dynpush(
+                diags, ambiguous_func_call_err(lhs->ret.func.name, expr->tok));
 
         if (!expr->node) {
             midgen_dynpush(diags, bad_overload_call_err(qual_name, lhs->tok));
@@ -540,9 +517,8 @@ static void set_func_call_node(struct midpar_Expr *expr,
     } else if (lhs->ret.spec == MIDPAR_TYPESPEC_FPTR) {
         MID_CRASH("calling function ptrs not implemented");
     } else {
-        midgen_dynpush(diags, middiag_func_undeclared_err(
-                                  lhs->info.ident, lhs->tok,
-                                  MIDDIAG_ERR_UNDECLARED_FUNCTION));
+        midgen_dynpush(diags,
+                       middiag_ident_undeclared_err(lhs->info.ident, lhs->tok));
     }
 
     free(qual_name);
@@ -625,17 +601,10 @@ static void typecheck_assignment_expr(struct midpar_Expr *expr,
 
     if (lhs->valtype != MIDPAR_EXPRVALUE_LVALUE)
         midgen_dynpush(
-            diags,
-            ((struct mid_Diag){
-                .pos = expr->tok->pos,
-                .line = expr->tok->line,
-                .msg = midcmd_fmt_to_str("can't assign to %s",
-                                         lhs->valtype == MIDPAR_EXPRVALUE_XVALUE
-                                             ? "an xvalue"
-                                             : "a prvalue"),
-                .err = MIDDIAG_ERR_BAD_ASSIGNMENT,
-                .type = MIDDIAG_TYPE_ERROR,
-            }));
+            diags, middiag_create_simple(
+                       MIDDIAG_TYPE_ERROR, expr->tok, "%s are unassignable",
+                       lhs->valtype == MIDPAR_EXPRVALUE_XVALUE ? "xvalues"
+                                                               : "prvalues"));
 
     expr->ret = midpar_copy_type(&lhs->ret);
 }
@@ -653,16 +622,10 @@ static void typecheck_inc_dec_expr(struct midpar_Expr *expr,
 
     if (expr->info.args.arr[0].valtype != MIDPAR_EXPRVALUE_LVALUE)
         midgen_dynpush(
-            diags,
-            ((struct mid_Diag){
-                .pos = expr->tok->pos,
-                .line = expr->tok->line,
-                .msg = midcmd_fmt_to_str("%s %s requires an lvalue",
+            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, expr->tok,
+                                         "%s %s requires an lvalue",
                                          is_prefix ? "prefix" : "postfix",
-                                         is_inc ? "increment" : "decrement"),
-                .err = MIDDIAG_ERR_BAD_ASSIGNMENT,
-                .type = MIDDIAG_TYPE_ERROR,
-            }));
+                                         is_inc ? "increment" : "decrement"));
 
     expr->ret = midpar_copy_type(&expr->info.args.arr[0].ret);
 }
@@ -676,15 +639,9 @@ static void typecheck_deref_expr(struct midpar_Expr *expr,
 
     if (midsema_n_indir(&arg->ret) == 0) {
         char *tname = midsema_type_to_str(&arg->ret, nullptr);
-        midgen_dynpush(
-            diags,
-            ((struct mid_Diag){
-                .pos = expr->tok->pos,
-                .line = expr->tok->line,
-                .msg = midcmd_fmt_to_str("cannot dereference type '%s'", tname),
-                .err = MIDDIAG_ERR_BAD_DEREF,
-                .type = MIDDIAG_TYPE_ERROR,
-            }));
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, expr->tok,
+                                  "cannot dereference type '%s'", tname));
         free(tname);
         expr->ret = midpar_copy_type(&arg->ret);
     } else {
@@ -701,13 +658,8 @@ static void typecheck_ref_expr(struct midpar_Expr *expr,
 
     if (expr->info.args.arr[0].valtype != MIDPAR_EXPRVALUE_LVALUE)
         midgen_dynpush(diags,
-                       ((struct mid_Diag){
-                           .pos = expr->tok->pos,
-                           .line = expr->tok->line,
-                           .msg = midcmd_fmt_to_str("cannot reference rvalue"),
-                           .err = MIDDIAG_ERR_BAD_REF,
-                           .type = MIDDIAG_TYPE_ERROR,
-                       }));
+                       middiag_create_simple(MIDDIAG_TYPE_ERROR, expr->tok,
+                                             "cannot reference an rvalue"));
 
     bool failed;
     expr->ret = midsema_ref_type(&expr->info.args.arr[0].ret, &failed);
@@ -732,15 +684,9 @@ static void typecheck_arr_subscr_expr(struct midpar_Expr *expr,
         char *lhs_tname = midsema_type_to_str(&lhs->ret, nullptr);
         char *rhs_tname = midsema_type_to_str(&rhs->ret, nullptr);
         midgen_dynpush(
-            diags,
-            ((struct mid_Diag){
-                .pos = expr->tok->pos,
-                .line = expr->tok->line,
-                .msg = midcmd_fmt_to_str("cannot subscript types '%s' and '%s'",
-                                         lhs_tname, rhs_tname),
-                .err = MIDDIAG_ERR_BAD_ARRAY_SUBSCRIPT,
-                .type = MIDDIAG_TYPE_ERROR,
-            }));
+            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, expr->tok,
+                                         "cannot subscript types '%s' and '%s'",
+                                         lhs_tname, rhs_tname));
         free(lhs_tname);
         free(rhs_tname);
         return;
@@ -772,23 +718,11 @@ static void typecheck_comma_expr(struct midpar_Expr *expr)
     expr->ret = midpar_copy_type(&rhs->ret);
 }
 
-static struct mid_Diag cond_one_result_void_err(const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = strdup("only one result of conditional '?' expression is void"),
-        .err = MIDDIAG_ERR_BAD_CONDITIONAL,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
 static void typecheck_conditional_expr(struct midpar_Expr *expr,
                                        struct mid_DiagVec *diags)
 {
     // e1 ? e2 : e3
 
-    (void)cond_one_result_void_err(expr->tok);
     (void)expr;
     (void)diags;
     MID_CRASH("haven't implemented typechecking the conditional operator");
@@ -819,9 +753,8 @@ static void typecheck_conditional_expr(struct midpar_Expr *expr,
 #endif
 }
 
-static struct mid_Diag bad_operands(const struct midpar_Expr *expr,
-                                    const char *type,
-                                    enum middiag_ErrT err_type)
+static struct mid_Diag bad_operands_err(const struct midpar_Expr *expr,
+                                        const char *type)
 {
     bool unary = expr->info.args.len == 1;
 
@@ -830,30 +763,21 @@ static struct mid_Diag bad_operands(const struct midpar_Expr *expr,
 
     char *lhs_tname = midsema_type_to_str(&lhs->ret, nullptr);
     char *rhs_tname = unary ? NULL : midsema_type_to_str(&rhs->ret, nullptr);
+
     struct mid_Diag ret;
     if (unary) {
-        ret = (struct mid_Diag){
-            .pos = expr->tok->pos,
-            .line = expr->tok->line,
-            .msg = midcmd_fmt_to_str("%s operator can not operate on '%s'",
-                                     type, lhs_tname),
-            .err = err_type,
-            .type = MIDDIAG_TYPE_ERROR,
-        };
+        ret = middiag_create_simple(MIDDIAG_TYPE_ERROR, expr->tok,
+                                    "%s operator can not operate on '%s'", type,
+                                    lhs_tname);
     } else {
-        ret = (struct mid_Diag){
-            .pos = expr->tok->pos,
-            .line = expr->tok->line,
-            .msg = midcmd_fmt_to_str(
-                "%s operator can not operate on '%s' and '%s'", type, lhs_tname,
-                rhs_tname),
-            .err = err_type,
-            .type = MIDDIAG_TYPE_ERROR,
-        };
+        ret = middiag_create_simple(
+            MIDDIAG_TYPE_ERROR, expr->tok,
+            "%s operator can not operate on '%s' and '%s'", type, lhs_tname,
+            rhs_tname);
     }
+
     free(lhs_tname);
     free(rhs_tname);
-
     return ret;
 }
 
@@ -937,8 +861,7 @@ static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
     bool rhs_flt = !rhs_ptr && midsema_typespec_is_floating(rhs->ret.spec);
 
     if (bad_op_types) {
-        midgen_dynpush(diags, bad_operands(expr, "arithmetic",
-                                           MIDDIAG_ERR_BAD_ARITHMETIC_OP));
+        midgen_dynpush(diags, bad_operands_err(expr, "arithmetic"));
         expr->ret = midpar_create_unknown_type();
     } else if (lhs_ptr) {
         expr->ret = midpar_copy_type(&lhs->ret);
@@ -947,8 +870,7 @@ static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
     } else if ((lhs_flt || rhs_flt) && !is_flt_arith_op(expr->type)) {
         const char *name =
             expr->type == MIDPAR_EXPRTYPE_MOD ? "module" : "bitwise";
-        midgen_dynpush(diags,
-                       bad_operands(expr, name, MIDDIAG_ERR_BAD_ARITHMETIC_OP));
+        midgen_dynpush(diags, bad_operands_err(expr, name));
         expr->ret = midpar_create_unknown_type();
     } else {
         int32_t lhs_rank =
@@ -972,8 +894,7 @@ static void typecheck_arith_unary_op_expr(struct midpar_Expr *expr,
     bool bad_op_types = arg_ptr;
 
     if (bad_op_types) {
-        midgen_dynpush(diags, bad_operands(expr, "arithmetic",
-                                           MIDDIAG_ERR_BAD_ARITHMETIC_OP));
+        midgen_dynpush(diags, bad_operands_err(expr, "arithmetic"));
     }
 }
 
@@ -1043,23 +964,16 @@ static void typecheck_comp_op_expr(struct midpar_Expr *expr,
         (lhs_ptr || rhs_ptr) && (!eq && (!lhs_void_ptr && !rhs_void_ptr));
 
     if (bad_op_types) {
-        midgen_dynpush(
-            diags, bad_operands(expr, "comp", MIDDIAG_ERR_BAD_COMPARISON_OP));
+        midgen_dynpush(diags, bad_operands_err(expr, "comp"));
     }
 }
 
 static struct mid_Diag ident_not_nce_err(const char *ident,
                                          const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "identifier '%s' does not refer to a namespace, class or enum",
-            ident),
-        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "'%s' does not refer to a namespace, class or enum", ident);
 }
 
 static void bin_scope_res_scope(struct midpar_Expr *expr,
@@ -1076,9 +990,8 @@ static struct midsema_IdentPtr bin_scope_get_lhs(struct midpar_Expr *lhs,
         struct midsema_Ident *raw = midsema_find_ident(scope, lhs->info.ident);
 
         if (!raw) {
-            midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                      lhs->info.ident, lhs->tok,
-                                      MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+            midgen_dynpush(
+                diags, middiag_ident_undeclared_err(lhs->info.ident, lhs->tok));
         } else if (!midsema_is_nce_ident(raw->type)) {
             midgen_dynpush(diags, ident_not_nce_err(lhs->info.ident, lhs->tok));
         } else {
@@ -1112,9 +1025,8 @@ static void bin_scope_res_scope(struct midpar_Expr *expr,
     struct midsema_Ident *raw =
         midsema_find_local_ident(lhs_scope, rhs->info.ident);
     if (!raw) {
-        midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                  rhs->info.ident, rhs->tok,
-                                  MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        midgen_dynpush(diags,
+                       middiag_ident_undeclared_err(rhs->info.ident, rhs->tok));
         return;
     }
 
@@ -1131,9 +1043,8 @@ static void unary_scope_res_scope(struct midpar_Expr *expr,
     struct midsema_Ident *raw =
         midsema_find_local_ident(scope->parent, child->info.ident);
     if (!raw) {
-        midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                  child->info.ident, child->tok,
-                                  MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        midgen_dynpush(
+            diags, middiag_ident_undeclared_err(child->info.ident, child->tok));
         return;
     }
 
@@ -1164,13 +1075,9 @@ memb_sel_lhs_not_class_err(const struct midpar_Expr *memb_sel)
     char *lhs_type =
         midsema_type_to_str(&memb_sel->info.args.arr[0].ret, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = memb_sel->tok->pos,
-        .line = memb_sel->tok->line,
-        .msg = midcmd_fmt_to_str(
-            "member select lhs '%s' is not a class or union", lhs_type),
-        .err = MIDDIAG_ERR_BAD_MEMB_SEL,
-        .type = MIDDIAG_TYPE_ERROR};
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, memb_sel->tok,
+        "member select lhs '%s' is not a class or union", lhs_type);
 
     free(lhs_type);
     return ret;
@@ -1182,13 +1089,9 @@ memb_sel_expects_ptr_err(const struct midpar_Expr *memb_sel)
     char *lhs_type =
         midsema_type_to_str(&memb_sel->info.args.arr[0].ret, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = memb_sel->tok->pos,
-        .line = memb_sel->tok->line,
-        .msg = midcmd_fmt_to_str("member select lhs '%s' is not a pointer",
-                                 lhs_type),
-        .err = MIDDIAG_ERR_BAD_MEMB_SEL,
-        .type = MIDDIAG_TYPE_ERROR};
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, memb_sel->tok,
+        "member select lhs '%s' is not a pointer", lhs_type);
 
     free(lhs_type);
     return ret;
@@ -1200,12 +1103,9 @@ memb_sel_expects_non_ptr_err(const struct midpar_Expr *memb_sel)
     char *lhs_type =
         midsema_type_to_str(&memb_sel->info.args.arr[0].ret, nullptr);
 
-    struct mid_Diag ret = {.pos = memb_sel->tok->pos,
-                           .line = memb_sel->tok->line,
-                           .msg = midcmd_fmt_to_str(
-                               "member select lhs '%s' is a pointer", lhs_type),
-                           .err = MIDDIAG_ERR_BAD_MEMB_SEL,
-                           .type = MIDDIAG_TYPE_ERROR};
+    struct mid_Diag ret =
+        middiag_create_simple(MIDDIAG_TYPE_ERROR, memb_sel->tok,
+                              "member select lhs '%s' is a pointer", lhs_type);
 
     free(lhs_type);
     return ret;
@@ -1221,14 +1121,9 @@ static struct mid_Diag unknown_field_err(const char *field, const char *class_,
                                          bool is_union,
                                          const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("unknown field '%s' in %s '%s'", field,
-                                 is_union ? "union" : "class", class_),
-        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "unknown field '%s' in %s '%s'", field,
+                                 is_union ? "union" : "class", class_);
 }
 
 static void typecheck_memb_sel(struct midpar_Expr *expr,
@@ -1255,9 +1150,8 @@ static void typecheck_memb_sel(struct midpar_Expr *expr,
                midsema_n_indir(&lhs->ret) != 0) {
         midgen_dynpush(diags, memb_sel_expects_non_ptr_err(expr));
     } else if (rhs->type != MIDPAR_EXPRTYPE_IDENTIFIER) {
-        midgen_dynpush(
-            diags, middiag_expected_token_err("identifier", expr->tok,
-                                              MIDDIAG_ERR_MISSING_IDENTIFIER));
+        midgen_dynpush(diags,
+                       middiag_expected_token_err("identifier", expr->tok));
         return;
     }
 
@@ -1418,9 +1312,11 @@ static void typecheck_expr(struct midpar_Expr *expr,
         struct midpar_FuncDecl *overload =
             midsema_find_op_overload(expr->type, expr->info.args.arr,
                                      expr->info.args.len, scope, &ambiguous);
-        if (ambiguous)
-            midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                      "operator overload", expr->tok));
+        if (ambiguous) {
+            midgen_dynpush(diags, middiag_create_simple(
+                                      MIDDIAG_TYPE_ERROR, expr->tok,
+                                      "ambiguous operator overload call"));
+        }
 
         if (!overload)
             typecheck_op_expr(expr, scope, diags);
@@ -1447,18 +1343,13 @@ var_not_initable_err(const struct midpar_VarDeclInst *inst,
 {
     const char *name = inst->name ? inst->name : "(anonymous)";
 
-    return (struct mid_Diag){
-        .pos = MIDPAR_GET_START(inst)->pos,
-        .line = MIDPAR_GET_START(inst)->line,
-        .msg = midcmd_fmt_to_str("%svariable '%s' is not %s initializable",
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(inst),
+                                 "%svariable '%s' is not %s initializable",
                                  midsema_type_is_ref(&inst->type) ? ""
                                  : midsema_var_is_constexpr(inst) ? "constexpr "
                                  : midsema_var_is_const(inst)     ? "const "
                                                                   : "",
-                                 name, init_kind),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+                                 name, init_kind);
 }
 
 static struct midpar_FuncDecl *get_default_ctor(const struct midpar_Type *type)
@@ -1549,16 +1440,11 @@ excess_elements_in_aggr_init(mid_isize init_list_len, mid_isize n_expected,
 {
     char *type_str = midsema_type_to_str(type, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "aggregate initializer for type '%s' expects %" MID_PRIdsz
-            " elements, got %" MID_PRIdsz,
-            type_str, n_expected, init_list_len),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "aggregate initializer for type '%s' expects %" MID_PRIdsz
+        " elements, got %" MID_PRIdsz,
+        type_str, n_expected, init_list_len);
 
     free(type_str);
     return ret;
@@ -1572,16 +1458,11 @@ non_narrowing_conv_failed_err(const struct midpar_Type *dest,
     char *dest_str = midsema_type_to_str(dest, nullptr);
     char *src_str = midsema_type_to_str(src, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("can not do a non-narrowing%s type "
-                                 "conversion from '%s' to '%s'",
-                                 is_implicit ? " implicit" : "", src_str,
-                                 dest_str),
-        .err = MIDDIAG_ERR_BAD_TYPE,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can not do a non-narrowing%s type "
+        "conversion from '%s' to '%s'",
+        is_implicit ? " implicit" : "", src_str, dest_str);
 
     free(src_str);
     free(dest_str);
@@ -1594,14 +1475,9 @@ can_not_default_init_remaining_fields_err(const struct midpar_Type *type,
 {
     char *type_str = midsema_type_to_str(type, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "can't default initialize the remaining fields of '%s'", type_str),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can't default initialize the remaining fields of type '%s'", type_str);
 
     free(type_str);
     return ret;
@@ -1613,15 +1489,10 @@ missing_init_list_for_sub_object_err(const struct midpar_Type *sub_obj,
 {
     char *sub_obj_str = midsema_type_to_str(sub_obj, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "expected an initializer list around sub object of type '%s'",
-            sub_obj_str),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "expected an initializer list around sub object of type '%s'",
+        sub_obj_str);
 
     free(sub_obj_str);
     return ret;
@@ -1629,13 +1500,8 @@ missing_init_list_for_sub_object_err(const struct midpar_Type *sub_obj,
 
 static struct mid_Diag unexpected_init_list_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("unexpected initializer list"),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "unexpected initializer list");
 }
 
 static bool typecheck_aggregate_init(const struct midpar_Type *type,
@@ -1938,14 +1804,9 @@ excess_elements_in_scalar_init_err(const struct midpar_Type *scalar,
 {
     char *type_str = midsema_type_to_str(scalar, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "excess elements in the scalar initializer of '%s'", type_str),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "excess elements in the scalar initializer of type '%s'", type_str);
 
     free(type_str);
     return ret;
@@ -2244,28 +2105,18 @@ static void set_vdecl_init_kind(struct midpar_VarDeclInst *inst,
     if (check_ref_copy_direct_list_init(inst, scope, diags))
         return;
 
-    midgen_dynpush(diags,
-                   ((struct mid_Diag){
-                       .pos = MIDPAR_GET_START(inst)->pos,
-                       .line = MIDPAR_GET_START(inst)->line,
-                       .msg = midcmd_fmt_to_str("invalid initialization"),
-                       .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-                       .type = MIDDIAG_TYPE_ERROR,
-                   }));
+    midgen_dynpush(diags, middiag_create_simple(MIDDIAG_TYPE_ERROR,
+                                                MIDPAR_GET_START(inst),
+                                                "invalid initialization"));
 }
 
 static struct mid_Diag
 constexpr_var_init_not_constexpr_err(const char *name,
                                      const struct midlex_Token *tok)
 {
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "constexpr variable '%s' must have a constexpr initializer", name),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "constexpr variable '%s' must have a constexpr initializer", name);
 
     return ret;
 }
@@ -2277,15 +2128,10 @@ constexpr_var_not_literal_type_err(const char *name,
 {
     char *type_str = midsema_type_to_str(type, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("constexpr variable '%s' is of type '%s' "
-                                 "which is not a literal type",
-                                 name, type_str),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "constexpr variable '%s' has type '%s' which is not a literal type",
+        name, type_str);
 
     free(type_str);
     return ret;
@@ -2334,14 +2180,9 @@ static struct mid_Diag
 invalid_param_init_kind_err(enum midsema_InitKind kind,
                             const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("can not %s initialize a function parameter",
-                                 midsema_init_kind_to_pretty_str(kind)),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "can not %s initialize a function parameter",
+                                 midsema_init_kind_to_pretty_str(kind));
 }
 
 static void set_vdecl_storage(struct midpar_VarDeclInst *inst)
@@ -2447,28 +2288,21 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
 static struct mid_Diag
 ctor_memb_init_not_in_ctor_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("constructor member initializer lists can "
-                                 "only appear in constructors"),
-        .err = MIDDIAG_ERR_BAD_CTOR_MEMB_INIT_LIST,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "constructor member initializer lists can only appear in constructors");
 }
 
 static struct mid_Diag
 ctor_field_isnt_nonstatic_dmemb_err(const char *name,
                                     const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("field '%s' is not a non-static data member",
-                                 name),
-        .err = MIDDIAG_ERR_BAD_CTOR_MEMB_INIT_LIST,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    if (!name)
+        name = "(anonymous)";
+
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "field '%s' is not a non-static data member",
+                                 name);
 }
 
 static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
@@ -2533,17 +2367,18 @@ static struct mid_Diag constexpr_unsuitable_err(const char *name,
                                                 const char *reason,
                                                 const struct midlex_Token *tok)
 {
-    const char *fmt = reason
-                          ? "function '%s' is not constexpr suitable because %s"
-                          : "function '%s' is not constexpr suitable";
+    if (!name)
+        name = "(anonymous)";
 
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(fmt, name, reason),
-        .err = MIDDIAG_ERR_BAD_CONSTEXPR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    if (reason) {
+        return middiag_create_simple(
+            MIDDIAG_TYPE_ERROR, tok,
+            "function '%s' is not constexpr suitable because %s", name, reason);
+    } else {
+        return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                     "function '%s' is not constexpr suitable",
+                                     name);
+    }
 }
 
 // check_body       - if false, only the declaration is checked for constexpr
@@ -2608,25 +2443,16 @@ static void verify_constexpr_suitability(const struct midpar_FuncDecl *self,
 
 static struct mid_Diag out_of_line_wo_def_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "an out of line declaration of a member must be its definition"),
-        .err = MIDDIAG_ERR_MISSING_DEFINITION,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "an out of line declaration of a member must be its definition");
 }
 
 static struct mid_Diag tor_outside_class_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg =
-            midcmd_fmt_to_str("a constructor cant be declared outside a class"),
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "a constructor cant be declared outside a class");
 }
 
 void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
@@ -2645,27 +2471,17 @@ void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
 static struct mid_Diag func_can_not_use_def_spec(const char *spec,
                                                  const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("can not explicitly %s this function", spec),
-        .err = MIDDIAG_ERR_BAD_DEFINITION_SPECIFIER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "can not explicitly %s this function", spec);
 }
 
 static struct mid_Diag
 defaulted_func_is_deleted_warn(const char *func_kind,
                                const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "explicitly defaulted %s is implicitly deleted", func_kind),
-        .warn = MIDDIAG_WARN_DEFAULTED_FUNC_IS_DELETED,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_WARNING, tok,
+        "explicitly defaulted %s is implicitly deleted", func_kind);
 }
 
 static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
@@ -2734,26 +2550,15 @@ invalid_return_stmt_type_err(const struct midpar_Type *func_type,
     if (ret_type) {
         char *ret_type_str = midsema_type_to_str(ret_type, nullptr);
 
-        ret = (struct mid_Diag){
-            .pos = tok->pos,
-            .line = tok->line,
-            .msg = midcmd_fmt_to_str("returning '%s' in function of type '%s'",
-                                     ret_type_str, func_type_str),
-            .err = MIDDIAG_ERR_BAD_RETURN_STMT_TYPE,
-            .type = MIDDIAG_TYPE_ERROR,
-        };
+        ret = middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                    "returning '%s' in function of type '%s'",
+                                    ret_type_str, func_type_str);
 
         free(ret_type_str);
     } else {
-        ret = (struct mid_Diag){
-            .pos = tok->pos,
-            .line = tok->line,
-            .msg = midcmd_fmt_to_str(
-                "expected a return value in function of type '%s'",
-                func_type_str),
-            .err = MIDDIAG_ERR_BAD_RETURN_STMT_TYPE,
-            .type = MIDDIAG_TYPE_ERROR,
-        };
+        ret = middiag_create_simple(
+            MIDDIAG_TYPE_ERROR, tok,
+            "expected a return value in function of type '%s'", func_type_str);
     }
 
     free(func_type_str);
@@ -2763,13 +2568,8 @@ invalid_return_stmt_type_err(const struct midpar_Type *func_type,
 
 static struct mid_Diag return_outside_func_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("return statement outside a function"),
-        .err = MIDDIAG_ERR_RETURN_OUTSIDE_FUNC,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "return statement outside a function");
 }
 
 void midsema_typecheck_return(struct midpar_Return *self,

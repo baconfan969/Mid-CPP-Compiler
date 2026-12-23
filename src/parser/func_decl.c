@@ -1,5 +1,4 @@
 #include "parser/func_decl.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -24,20 +23,6 @@
 #include "sema/type.h"
 #include "sema/typecheck.h"
 #include <string.h>
-
-static struct mid_Diag missing_default_arg_err(const char *func,
-                                               const struct midlex_Token *tok,
-                                               enum middiag_ErrT err_type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg =
-            midcmd_fmt_to_str("function '%s' missing default argument", func),
-        .err = err_type,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
 
 void midpar_ctor_member_init_deinit(struct midpar_CtorMemberInit *self)
 {
@@ -142,8 +127,7 @@ midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
         *out_rparen = rparen;
 
     if (!rparen) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "')'", lparen, MIDDIAG_ERR_MISSING_PAREN));
+        midgen_dynpush(diags, middiag_expected_token_err("')'", lparen));
         return params;
     }
 
@@ -156,8 +140,7 @@ midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
                 *out_variadic = true;
             if (i + 1 < rparen)
                 midgen_dynpush(diags,
-                               middiag_expected_token_err(
-                                   "')'", lparen, MIDDIAG_ERR_MISSING_PAREN));
+                               middiag_expected_token_err("')'", lparen));
             break;
         } else {
             struct midpar_ASTNode *child;
@@ -222,9 +205,7 @@ static void set_quals_flag(const struct midlex_Token *tok,
         quals->is_explicit = true;
 
     default:
-        midgen_dynpush(
-            diags, middiag_expected_token_err("qualifier", tok,
-                                              MIDDIAG_ERR_UNEXPECTED_TOKEN));
+        midgen_dynpush(diags, middiag_expected_token_err("qualifier", tok));
         break;
     }
 }
@@ -264,9 +245,9 @@ parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
         if (i->type == MIDLEX_TOKENTYPE_COMMA)
             continue;
         else if (i->type != end_type)
-            midgen_dynpush(diags, middiag_expected_token_err(
-                                      init->uses_curlies ? "'}'" : "')'", i - 1,
-                                      MIDDIAG_ERR_MISSING_PAREN));
+            midgen_dynpush(diags,
+                           middiag_expected_token_err(
+                               init->uses_curlies ? "'}'" : "')'", i - 1));
         break;
     }
 
@@ -294,8 +275,7 @@ static midlex_TokenIter parse_ctor_init(struct midpar_FuncDecl *self,
     if (lparen->type == MIDLEX_TOKENTYPE_L_CURLY) {
         uses_curlies = true;
     } else if (lparen->type != MIDLEX_TOKENTYPE_L_PAREN) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "(", start, MIDDIAG_ERR_MISSING_PAREN));
+        midgen_dynpush(diags, middiag_expected_token_err("(", start));
         return lparen;
     }
 
@@ -344,8 +324,7 @@ static midlex_TokenIter parse_ctor_init_list(struct midpar_FuncDecl *self,
         else if (i->type != MIDLEX_TOKENTYPE_L_CURLY &&
                  i->type != MIDLEX_TOKENTYPE_SEMICOLON &&
                  i->type != MIDLEX_TOKENTYPE_ASSIGN && diags)
-            midgen_dynpush(diags, middiag_expected_token_err(
-                                      "{", i - 1, MIDDIAG_ERR_MISSING_PAREN));
+            midgen_dynpush(diags, middiag_expected_token_err("{", i - 1));
         break;
     }
 
@@ -398,8 +377,7 @@ static void add_func_def(struct midpar_FuncDecl *func,
 
     if (ident->def) {
         midgen_dynpush(diags, middiag_ident_redefined_err(
-                                  func->name, MIDPAR_GET_START(func),
-                                  MIDDIAG_ERR_BAD_IDENTIFIER));
+                                  func->name, MIDPAR_GET_START(func)));
         midgen_dynpush(diags, middiag_ident_defined_here_note(
                                   func->name, ident->def->start));
     }
@@ -454,17 +432,14 @@ static midlex_TokenIter parse_def_spec(struct midpar_FuncDecl *self,
     } else {
         if (diags) {
             midgen_dynpush(diags, middiag_expected_token_err(
-                                      "definition specifier", spec,
-                                      MIDDIAG_ERR_UNEXPECTED_TOKEN));
+                                      "definition specifier", spec));
         }
         --end;
     }
 
     if (end->type != MIDLEX_TOKENTYPE_SEMICOLON) {
         if (diags) {
-            midgen_dynpush(diags,
-                           middiag_expected_token_err(
-                               "';'", spec, MIDDIAG_ERR_MISSING_SEMICOLON));
+            midgen_dynpush(diags, middiag_expected_token_err("';'", spec));
         }
         --end;
     }
@@ -492,8 +467,7 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
     auto lcurly = start;
     auto rcurly = midpar_find_twin_curly(lcurly, nullptr);
     if (!rcurly) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "'}'", lcurly, MIDDIAG_ERR_MISSING_CURLY));
+        midgen_dynpush(diags, middiag_expected_token_err("'}'", lcurly));
         return lcurly + 1;
     }
 
@@ -629,8 +603,7 @@ static enum midpar_ExprType parse_operator_overload(midlex_TokenIter op,
 
     case MIDLEX_TOKENTYPE_L_SQBRACKET:
         if (next->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
-            midgen_dynpush(diags, middiag_expected_token_err(
-                                      "]", op, MIDDIAG_ERR_BAD_OP_OVERLOAD));
+            midgen_dynpush(diags, middiag_expected_token_err("']'", op));
         else if (out_end)
             ++*out_end;
         return MIDPAR_EXPRTYPE_ARRAY_SUBSCR;
@@ -643,8 +616,7 @@ static enum midpar_ExprType parse_operator_overload(midlex_TokenIter op,
 
     case MIDLEX_TOKENTYPE_L_PAREN:
         if (next->type != MIDLEX_TOKENTYPE_R_PAREN)
-            midgen_dynpush(diags, middiag_expected_token_err(
-                                      ")", op, MIDDIAG_ERR_BAD_OP_OVERLOAD));
+            midgen_dynpush(diags, middiag_expected_token_err("')'", op));
         else if (out_end)
             ++*out_end;
         return MIDPAR_EXPRTYPE_FUNC_CALL;
@@ -658,9 +630,7 @@ static enum midpar_ExprType parse_operator_overload(midlex_TokenIter op,
                 ++*out_end;
 
             if (next2->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
-                midgen_dynpush(diags,
-                               middiag_expected_token_err(
-                                   "]", next, MIDDIAG_ERR_BAD_OP_OVERLOAD));
+                midgen_dynpush(diags, middiag_expected_token_err("']'", next));
             else if (out_end)
                 ++*out_end;
             return MIDPAR_EXPRTYPE_NEW_ARR;
@@ -674,9 +644,7 @@ static enum midpar_ExprType parse_operator_overload(midlex_TokenIter op,
                 ++*out_end;
 
             if (next2->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
-                midgen_dynpush(diags,
-                               middiag_expected_token_err(
-                                   "]", next, MIDDIAG_ERR_BAD_OP_OVERLOAD));
+                midgen_dynpush(diags, middiag_expected_token_err("']'", next));
             else if (out_end)
                 ++*out_end;
             return MIDPAR_EXPRTYPE_DELETE_ARR;
@@ -685,13 +653,8 @@ static enum midpar_ExprType parse_operator_overload(midlex_TokenIter op,
         }
 
     default:
-        midgen_dynpush(diags, ((struct mid_Diag){
-                                  .pos = op->pos,
-                                  .line = op->line,
-                                  .msg = strdup("can't overload operator"),
-                                  .err = MIDDIAG_ERR_BAD_OP_OVERLOAD,
-                                  .type = MIDDIAG_TYPE_ERROR,
-                              }));
+        midgen_dynpush(diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, op,
+                                                    "can't overload operator"));
         if (out_end)
             --*out_end;
         // just default to add for now
@@ -729,9 +692,7 @@ static midlex_TokenIter parse_func_type(struct midpar_FuncDecl *self,
         assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
         self->name = name_start->ident;
     } else {
-        midgen_dynpush(diags,
-                       middiag_expected_token_err("identifier", start,
-                                                  MIDDIAG_ERR_MISSING_TOKEN));
+        midgen_dynpush(diags, middiag_expected_token_err("identifier", start));
     }
 
     if (self->name && !strcmp(self->name, "operator")) {
@@ -746,15 +707,9 @@ static struct mid_Diag bad_tor_name_err(const char *name,
                                         const char *class_name, bool is_dtor,
                                         const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("%s name '%s' does not match class name '%s'",
-                                 is_dtor ? "destructor" : "constructor", name,
-                                 class_name),
-        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok, "%s name '%s' does not match class name '%s'",
+        is_dtor ? "destructor" : "constructor", name, class_name);
 }
 
 static midlex_TokenIter parse_tor_type(struct midpar_FuncDecl *self,
@@ -884,9 +839,8 @@ static void register_default_args(struct midpar_FuncDecl *decl,
             continue;
 
         if (arg) {
-            midgen_dynpush(diags, middiag_ident_redefined_err(
-                                      param->name, node->start,
-                                      MIDDIAG_ERR_BAD_DEFAULT_ARGUMENT));
+            midgen_dynpush(
+                diags, middiag_ident_redefined_err(param->name, node->start));
             continue;
         }
 
@@ -895,10 +849,11 @@ static void register_default_args(struct midpar_FuncDecl *decl,
 
     mid_isize bad;
     if (missing_default_args(default_args, decl->params.len, &bad))
-        midgen_dynpush(diags,
-                       missing_default_arg_err(
-                           decl->name, MIDPAR_GET_START(decl->params.arr[bad]),
-                           MIDDIAG_ERR_BAD_DEFAULT_ARGUMENT));
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR,
+                                  MIDPAR_GET_START(decl->params.arr[bad]),
+                                  "function '%s' missing default argument",
+                                  decl->name));
 }
 
 static midlex_TokenIter skip_till_body_end(midlex_TokenIter tok)

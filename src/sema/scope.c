@@ -389,8 +389,7 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
         // qualified names have to refer to an existing identifier
         if (func->has_qualified_name && diags)
             midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                      func->name, MIDPAR_GET_START(func),
-                                      MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+                                      func->name, MIDPAR_GET_START(func)));
         func->ident_idx = scope->idents.len - 1;
 
         struct midsema_Ident *new = &scope->idents.arr[func->ident_idx];

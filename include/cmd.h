@@ -39,8 +39,12 @@ void midcmd_prt_line(const char *line);
 // like printf but returns the string that would have been printed to the
 // console.
 // NOTE: returned string must be free'd
-char *midcmd_fmt_to_str(const char *fmt, ...)
+char *midcmd_fmt_to_str(const char *restrict fmt, ...)
     MID_ATTRIBUTE((format(printf, 1, 2)));
+// like vprintf but returns the string that would have been printed to the
+// console.
+// NOTE: returned string must be free'd
+char *midcmd_v_fmt_to_str(const char *restrict fmt, va_list args);
 // prints a line with an arrow at the specified column
 // NOTE: doesn't account for unicode stuff
 void midcmd_prt_column_arrow(int32_t column);

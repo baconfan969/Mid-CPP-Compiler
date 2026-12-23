@@ -1,6 +1,5 @@
 #include "parser/type.h"
 #include "apint.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "ints.h"
@@ -74,49 +73,23 @@ static bool is_rv_ref_tok(enum midlex_TokenType type)
 static struct mid_Diag unnecessary_qual_warn(const char *qual,
                                              const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("unnecessary '%s' qualifier", qual),
-        .warn = MIDDIAG_WARN_UNNECESSARY_QUALIFIER,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
-}
-
-static struct mid_Diag expected_paren(bool left, const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("expected '%c'", left ? '(' : ')'),
-        .err = MIDDIAG_ERR_MISSING_PAREN,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_WARNING, tok,
+                                 "unnecessary '%s' qualifier", qual);
 }
 
 static struct mid_Diag spec_unsignable_err(const char *type_name,
                                            const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("type '%s' cannot be made signed or unsigned",
-                                 type_name),
-        .err = MIDDIAG_ERR_TYPE_UNSIGNABLE,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_WARNING, tok,
+                                 "type '%s' can not be made signed or unsigned",
+                                 type_name);
 }
 
 static struct mid_Diag bad_qual_err(const char *type_name,
                                     const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("bad qualifier '%s'", type_name),
-        .err = MIDDIAG_ERR_TYPE_UNSIGNABLE,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok, "bad qualifier '%s'",
+                                 type_name);
 }
 
 static enum midpar_TypeSpec make_spec_signed(enum midpar_TypeSpec spec,
@@ -405,10 +378,8 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
                 const struct midsema_Ident *ident =
                     midsema_find_ident(scope, i->ident);
                 if (!ident) {
-                    midgen_dynpush(
-                        diags,
-                        middiag_ident_undeclared_err(
-                            i->ident, i, MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+                    midgen_dynpush(diags,
+                                   middiag_ident_undeclared_err(i->ident, i));
                     ret = midpar_create_unknown_type();
                 } else {
                     ++i;
@@ -434,13 +405,9 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
         missing_spec = false;
         ret.spec = MIDPAR_TYPESPEC_INT;
     } else if (missing_spec) {
-        struct mid_Diag err = {.pos = start->pos,
-                               .line = start->line,
-                               .msg = strdup("expected a type specifier"),
-                               .err = MIDDIAG_ERR_MISSING_TYPESPEC,
-                               .type = MIDDIAG_TYPE_ERROR};
-        midgen_dynpush(diags, err);
-        ret.spec = MIDPAR_TYPESPEC_INT; // default to int
+        midgen_dynpush(diags,
+                       middiag_expected_token_err("type specifier", start));
+        ret.spec = MIDPAR_TYPESPEC_INVALID;
     }
 
     if (is_signed)
@@ -460,38 +427,6 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
     return ret;
 }
 
-static struct mid_Diag nonconstexpr_arr_len_err(const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "the length of an array must be a constant expression"),
-        .err = MIDDIAG_ERR_BAD_ARRAY_LENGTH,
-        .type = MIDDIAG_TYPE_ERROR};
-}
-
-static struct mid_Diag nonint_arr_len_err(const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg =
-            midcmd_fmt_to_str("the length of an array must be an integer type"),
-        .err = MIDDIAG_ERR_BAD_ARRAY_LENGTH,
-        .type = MIDDIAG_TYPE_ERROR};
-}
-
-static struct mid_Diag negative_arr_len_err(const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("the length of an array can't be negative"),
-        .err = MIDDIAG_ERR_BAD_ARRAY_LENGTH,
-        .type = MIDDIAG_TYPE_ERROR};
-}
-
 static void set_array_len(struct midpar_TypeArray *arr,
                           const struct midsema_Scope *scope,
                           struct mid_DiagVec *diags)
@@ -503,9 +438,14 @@ static void set_array_len(struct midpar_TypeArray *arr,
     arr->len = 0;
 
     if (!midsema_type_is_integral(&arr->len_expr->ret))
-        midgen_dynpush(diags, nonint_arr_len_err(arr->len_expr->tok));
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, arr->len_expr->tok,
+                                  "the length of an array must be integral"));
     else if (!arr->len_expr->constant)
-        midgen_dynpush(diags, nonconstexpr_arr_len_err(arr->len_expr->tok));
+        midgen_dynpush(
+            diags, middiag_create_simple(
+                       MIDDIAG_TYPE_ERROR, arr->len_expr->tok,
+                       "the length of an array must be a constant expression"));
     else {
         bool failed;
         struct midlit_Value val =
@@ -514,7 +454,10 @@ static void set_array_len(struct midpar_TypeArray *arr,
 
         if (midlit_kind(&val) == MIDLIT_VALUE_SIGNED_INT &&
             midint_is_negative(&midlit_v(&val)->i))
-            midgen_dynpush(diags, negative_arr_len_err(arr->len_expr->tok));
+            midgen_dynpush(diags,
+                           middiag_create_simple(
+                               MIDDIAG_TYPE_ERROR, arr->len_expr->tok,
+                               "the length of an array can't be negative"));
         else
             arr->len = midint_to_uint(&midlit_v(&val)->i);
     }
@@ -570,9 +513,7 @@ static void parse_array_brackets(midlex_TokenIter lbracket,
     }
 
     if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
-        midgen_dynpush(
-            diags, middiag_expected_token_err("']'", lbracket,
-                                              MIDDIAG_ERR_MISSING_SQBRACKET));
+        midgen_dynpush(diags, middiag_expected_token_err("']'", lbracket));
 
     if (out_end)
         *out_end = rbracket + 1;
@@ -608,13 +549,8 @@ array_of_incomplete_type_err(const struct midpar_Type *elem,
 {
     char *elem_str = midsema_type_to_str(elem, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("array of incomplete type '%s'", elem_str),
-        .err = MIDDIAG_ERR_BAD_TYPE,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok, "array of incomplete type '%s'", elem_str);
 
     free(elem_str);
     return ret;
@@ -694,13 +630,8 @@ static void parse_array(midlex_TokenIter lparen, midlex_TokenIter lbracket,
 
 static struct mid_Diag expected_param_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("expected a parameter type"),
-        .err = MIDDIAG_ERR_MISSING_PARAMETER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "expected a parameter type");
 }
 
 static void
@@ -711,9 +642,7 @@ parse_fptr_params(midlex_TokenIter param_lparen, midlex_TokenIter *out_end,
     midlex_TokenIter param_rparen =
         midpar_find_twin_paren(param_lparen, nullptr);
     if (!param_rparen) {
-        midgen_dynpush(diags,
-                       middiag_expected_token_err("')'", param_lparen,
-                                                  MIDDIAG_ERR_MISSING_PAREN));
+        midgen_dynpush(diags, middiag_expected_token_err("')'", param_lparen));
         param_rparen = param_lparen;
     }
 
@@ -726,7 +655,7 @@ parse_fptr_params(midlex_TokenIter param_lparen, midlex_TokenIter *out_end,
             if ((++i)->type == MIDLEX_TOKENTYPE_R_PAREN)
                 continue;
 
-            midgen_dynpush(diags, expected_paren(false, i));
+            midgen_dynpush(diags, middiag_expected_token_err("')'", i));
             if (i->type == MIDLEX_TOKENTYPE_COMMA)
                 ++i;
         }
@@ -742,7 +671,7 @@ parse_fptr_params(midlex_TokenIter param_lparen, midlex_TokenIter *out_end,
 
         if (i->type != MIDLEX_TOKENTYPE_COMMA &&
             i->type != MIDLEX_TOKENTYPE_R_PAREN) {
-            midgen_dynpush(diags, expected_paren(false, i));
+            midgen_dynpush(diags, middiag_expected_token_err("')'", i));
         } else {
             ++i;
         }
@@ -834,8 +763,7 @@ static void parse_decl_part_loop(midlex_TokenIter start,
     if (!in_expr && i->type == MIDLEX_TOKENTYPE_L_PAREN) {
         midlex_TokenIter rparen = midpar_find_twin_paren(i, nullptr);
         if (!rparen) {
-            midgen_dynpush(diags, middiag_expected_token_err(
-                                      "')'", i, MIDDIAG_ERR_MISSING_PAREN));
+            midgen_dynpush(diags, middiag_expected_token_err("')'", i));
             return;
         }
 
@@ -908,8 +836,9 @@ static struct midpar_Type parse_type_no_base_impl(
                                               in_expr, scope, allocs, diags);
 
     if (declname && is_type_id)
-        midgen_dynpush(
-            diags, middiag_type_id_w_name_err(declname, MIDDIAG_ERR_BAD_TYPE));
+        midgen_dynpush(diags,
+                       middiag_create_simple(MIDDIAG_TYPE_ERROR, declname,
+                                             "a type-id can't have a name"));
 
     if (out_declname)
         *out_declname = declname;

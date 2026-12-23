@@ -10,18 +10,6 @@
 #include "sema/ident.h"
 #include "sema/scope.h"
 
-static struct mid_Diag dtor_of_non_class_err(const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg =
-            midcmd_fmt_to_str("cant get the destructor of a non-class scope"),
-        .err = MIDDIAG_ERR_UNDECLARED_FUNCTION,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
 static struct mid_Diag bad_dtor_name_err(const char *dtor_name,
                                          const char *class_name,
                                          const struct midlex_Token *tok)
@@ -35,7 +23,6 @@ static struct mid_Diag bad_dtor_name_err(const char *dtor_name,
         .msg = midcmd_fmt_to_str(
             "destructor's name '%s' does not match the name of its class '%s'",
             dtor_name, class_name),
-        .err = MIDDIAG_ERR_UNDECLARED_FUNCTION,
         .type = MIDDIAG_TYPE_ERROR,
     };
 }
@@ -52,7 +39,6 @@ dtor_not_user_provided_err(const char *class_name,
         .line = tok->line,
         .msg = midcmd_fmt_to_str(
             "class '%s' does not have a user provided destructor", class_name),
-        .err = MIDDIAG_ERR_UNDECLARED_FUNCTION,
         .type = MIDDIAG_TYPE_ERROR,
     };
 }
@@ -62,7 +48,10 @@ static struct midsema_Ident *find_dtor(const struct midlex_Token *ident_tok,
                                        struct mid_DiagVec *diags)
 {
     if (scope->type != MIDSEMA_SCOPETYPE_CLASS) {
-        midgen_dynpush(diags, dtor_of_non_class_err(ident_tok));
+        midgen_dynpush(diags,
+                       middiag_create_simple(
+                           MIDDIAG_TYPE_ERROR, ident_tok,
+                           "can't get the destructor of a non-class scope"));
         return nullptr;
     }
 
@@ -98,9 +87,8 @@ static struct midsema_Ident *unary_scope_res(midlex_TokenIter start,
     }
 
     if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
-        midgen_dynpush(
-            diags, middiag_expected_token_err("identifier", ident - 1,
-                                              MIDDIAG_ERR_MISSING_IDENTIFIER));
+        midgen_dynpush(diags,
+                       middiag_expected_token_err("identifier", ident - 1));
 
         if (out_end)
             *out_end = start + 1;
@@ -115,24 +103,10 @@ static struct midsema_Ident *unary_scope_res(midlex_TokenIter start,
 
     struct midsema_Ident *ret = midsema_find_local_ident(scope, ident->ident);
     if (!ret)
-        midgen_dynpush(
-            diags, middiag_ident_undeclared_err(
-                       ident->ident, ident, MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        midgen_dynpush(diags,
+                       middiag_ident_undeclared_err(ident->ident, ident));
 
     return ret;
-}
-
-static struct mid_Diag ident_not_nce_err(const char *ident,
-                                         const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "'%s' does not refer to a namespace, class or an enum", ident),
-        .err = MIDDIAG_ERR_BAD_IDENTIFIER,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
 }
 
 static const struct midsema_Scope *
@@ -150,9 +124,8 @@ get_bin_scope_res_scope(midlex_TokenIter start, midlex_TokenIter *out_end,
         auto ident = i - 1;
 
         if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER)
-            midgen_dynpush(
-                diags, middiag_expected_token_err("identifier", ident,
-                                                  MIDDIAG_ERR_MISSING_TOKEN));
+            midgen_dynpush(diags,
+                           middiag_expected_token_err("identifier", ident));
         const char *name = ident->ident;
 
         // only search above the current scope on the first iteration
@@ -162,12 +135,16 @@ get_bin_scope_res_scope(midlex_TokenIter start, midlex_TokenIter *out_end,
 
         if (!next) {
             if (!name_err)
-                midgen_dynpush(
-                    diags, middiag_ident_undeclared_err(
-                               name, ident, MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+                midgen_dynpush(diags,
+                               middiag_ident_undeclared_err(name, ident));
         } else if (!midsema_is_nce_ident(next->type)) {
             if (!name_err)
-                midgen_dynpush(diags, ident_not_nce_err(name, ident));
+                midgen_dynpush(
+                    diags,
+                    middiag_create_simple(
+                        MIDDIAG_TYPE_ERROR, ident,
+                        "'%s' does not refer to a namespace, class or an enum",
+                        name));
         } else {
             scope = midsema_ident_child_scope(next);
         }
@@ -193,9 +170,8 @@ static struct midsema_Ident *bin_scope_res(midlex_TokenIter start,
     }
 
     if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
-        midgen_dynpush(
-            diags, middiag_expected_token_err("identifier", ident - 1,
-                                              MIDDIAG_ERR_MISSING_IDENTIFIER));
+        midgen_dynpush(diags,
+                       middiag_expected_token_err("identifier", ident - 1));
 
         if (out_end)
             *out_end = ident;
@@ -210,9 +186,8 @@ static struct midsema_Ident *bin_scope_res(midlex_TokenIter start,
 
     struct midsema_Ident *ret = midsema_find_local_ident(scope, ident->ident);
     if (!ret)
-        midgen_dynpush(
-            diags, middiag_ident_undeclared_err(
-                       ident->ident, ident, MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        midgen_dynpush(diags,
+                       middiag_ident_undeclared_err(ident->ident, ident));
 
     return ret;
 }
@@ -233,15 +208,12 @@ struct midsema_Ident *midpar_parse_scope_res(midlex_TokenIter start,
         struct midsema_Ident *ident = midsema_find_ident(scope, start->ident);
 
         if (!ident)
-            midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                      start->ident, start,
-                                      MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+            midgen_dynpush(diags,
+                           middiag_ident_undeclared_err(start->ident, start));
 
         return ident;
     } else {
-        midgen_dynpush(
-            diags, middiag_expected_token_err("identifier", start,
-                                              MIDDIAG_ERR_MISSING_IDENTIFIER));
+        midgen_dynpush(diags, middiag_expected_token_err("identifier", start));
         return nullptr;
     }
 }

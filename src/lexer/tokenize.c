@@ -141,7 +141,6 @@ static struct mid_Diag intlit_too_big_err(struct mid_Position pos,
         .pos = pos,
         .line = line,
         .msg = midcmd_fmt_to_str("integer literal too big"),
-        .err = MIDDIAG_ERR_BAD_LITERAL,
         .type = MIDDIAG_TYPE_ERROR,
     };
 }
@@ -526,23 +525,19 @@ enum midlit_StringType charlit_type(const char *src, mid_isize start,
                            .line = line,
                            .msg = midcmd_fmt_to_str(
                                "unknown char literal prefix '%c'", src[start]),
-                           .err = MIDDIAG_ERR_BAD_LITERAL,
                            .type = MIDDIAG_TYPE_ERROR,
                        }));
         return MIDLIT_STRINGTYPE_CHAR;
     }
 }
 
-static struct mid_Diag expected_tok_err(const char *name,
-                                        struct mid_Position pos,
-                                        const char *line,
-                                        enum middiag_ErrT type)
+static struct mid_Diag
+expected_tok_err(const char *name, struct mid_Position pos, const char *line)
 {
     return (struct mid_Diag){
         .pos = pos,
         .line = line,
         .msg = midcmd_fmt_to_str("expected %s", name),
-        .err = type,
         .type = MIDDIAG_TYPE_ERROR,
     };
 }
@@ -613,7 +608,6 @@ bool verify_charlit_value(uint32_t val, enum midlit_StringType type,
                            .line = line,
                            .msg = midcmd_fmt_to_str(
                                "character to big to fit in character literal"),
-                           .err = MIDDIAG_ERR_BAD_LITERAL,
                            .type = MIDDIAG_TYPE_ERROR,
                        }));
 
@@ -644,8 +638,7 @@ static struct midlex_Token create_charlit_tok(const char *src, mid_isize start,
         midint_assign_uimm(&ret.val.i, 0);
 
     if (src[rquote] != '\'') {
-        midgen_dynpush(
-            diags, expected_tok_err("'", pos, line, MIDDIAG_ERR_MISSING_QUOTE));
+        midgen_dynpush(diags, expected_tok_err("'", pos, line));
         if (out_end)
             *out_end = rquote;
     } else if (out_end) {
@@ -724,8 +717,7 @@ struct midlit_String read_strlit(const char *src, mid_isize lquote,
     midlit_setup_string_nums(&str);
 
     if (src[i] != '"')
-        midgen_dynpush(
-            diags, expected_tok_err("\"", pos, line, MIDDIAG_ERR_BAD_LITERAL));
+        midgen_dynpush(diags, expected_tok_err("\"", pos, line));
 
     if (out_end)
         *out_end = i + (src[i] == '"');
@@ -1431,7 +1423,6 @@ static struct midlex_Tokenize read_tokens(const char *src, const char *file)
             --i;
             struct mid_Diag err = {
                 .type = MIDDIAG_TYPE_ERROR,
-                .err = MIDDIAG_ERR_UNKNOWN_SYMBOL,
                 .msg = midcmd_fmt_to_str("unknown symbol '%s'", c),
                 .pos = pos,
                 .line = line_start};

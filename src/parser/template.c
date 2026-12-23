@@ -1,5 +1,4 @@
 #include "parser/template.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -275,9 +274,8 @@ static void parse_tmplt_nontype_param(struct midpar_TmpltNonTypeParam *self,
         self->name = name_idx->ident;
         if (add_ident(self->name, MIDPAR_GET_NODE(self), scope,
                       MIDSEMA_IDENTTYPE_VAR))
-            midgen_dynpush(
-                diags, middiag_ident_redefined_err(self->name, name_idx,
-                                                   MIDDIAG_ERR_BAD_IDENTIFIER));
+            midgen_dynpush(diags,
+                           middiag_ident_redefined_err(self->name, name_idx));
     }
 
     // default argument
@@ -307,9 +305,8 @@ static void parse_tmplt_type_param(struct midpar_TmpltTypeParam *self,
         self->name = name_idx->ident;
         if (add_ident(self->name, MIDPAR_GET_NODE(self), scope,
                       MIDSEMA_IDENTTYPE_TYPEDEF))
-            midgen_dynpush(
-                diags, middiag_ident_redefined_err(self->name, name_idx,
-                                                   MIDDIAG_ERR_BAD_IDENTIFIER));
+            midgen_dynpush(diags,
+                           middiag_ident_redefined_err(self->name, name_idx));
     }
 
     // default argument
@@ -347,9 +344,8 @@ static void parse_tmplt_tmplt_param(struct midpar_TmpltTmpltParam *self,
         self->name = name_idx->ident;
         if (add_ident(self->name, MIDPAR_GET_NODE(self), scope,
                       MIDSEMA_IDENTTYPE_TMPLT_CLASS))
-            midgen_dynpush(
-                diags, middiag_ident_redefined_err(self->name, name_idx,
-                                                   MIDDIAG_ERR_BAD_IDENTIFIER));
+            midgen_dynpush(diags,
+                           middiag_ident_redefined_err(self->name, name_idx));
     }
 
     // no default argument
@@ -400,8 +396,7 @@ static struct midpar_TmpltParamPVec parse_tmplt_param_list(
         *out_r_angle = !r_angle ? l_angle : r_angle;
 
     if (!r_angle) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  ">", l_angle, MIDDIAG_ERR_MISSING_ANGLE));
+        midgen_dynpush(diags, middiag_expected_token_err(">", l_angle));
         return params;
     }
 
@@ -445,8 +440,7 @@ parse_tmplt_impl(struct midpar_Tmplt *self, struct midsema_Scope *parent_scope,
 
     midlex_TokenIter l_angle = start + 1;
     if (l_angle->type != MIDLEX_TTALIAS_L_ANGLE) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "<", start, MIDDIAG_ERR_MISSING_ANGLE));
+        midgen_dynpush(diags, middiag_expected_token_err("<", start));
         return start;
     }
 
@@ -458,9 +452,8 @@ parse_tmplt_impl(struct midpar_Tmplt *self, struct midsema_Scope *parent_scope,
 
     if (is_param) {
         if ((r_angle + 1)->type != MIDLEX_TOKENTYPE_CLASS) {
-            midgen_dynpush(
-                diags, middiag_expected_token_err("class", r_angle + 1,
-                                                  MIDDIAG_ERR_MISSING_TOKEN));
+            midgen_dynpush(diags,
+                           middiag_expected_token_err("class", r_angle + 1));
             return r_angle + 1;
         } else {
             return r_angle + 2;
@@ -475,13 +468,9 @@ static void check_child_valid(const struct midpar_Tmplt *tmplt,
 {
     if (tmplt->child->type != MIDPAR_ASTNODETYPE_FUNC_DECL &&
         tmplt->child->type != MIDPAR_ASTNODETYPE_CLASS) {
-        midgen_dynpush(
-            diags, ((struct mid_Diag){.pos = tmplt->child->start->pos,
-                                      .line = tmplt->child->start->line,
-                                      .msg = midcmd_fmt_to_str(
-                                          "statement can not be a template"),
-                                      .err = MIDDIAG_ERR_BAD_TEMPLATE,
-                                      .type = MIDDIAG_TYPE_ERROR}));
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, tmplt->child->start,
+                                  "statement can not be a template"));
     }
 }
 
@@ -570,8 +559,7 @@ midpar_parse_tmplt_args(midlex_TokenIter l_angle, midlex_TokenIter *out_r_angle,
     struct midpar_TmpltArgVec args = {};
 
     if (l_angle->type != MIDLEX_TTALIAS_L_ANGLE) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "'<'", l_angle, MIDDIAG_ERR_MISSING_ANGLE));
+        midgen_dynpush(diags, middiag_expected_token_err("'<'", l_angle));
         if (out_r_angle)
             *out_r_angle = l_angle;
         return args;
@@ -579,8 +567,7 @@ midpar_parse_tmplt_args(midlex_TokenIter l_angle, midlex_TokenIter *out_r_angle,
 
     midlex_TokenIter r_angle = midpar_find_twin_angle(l_angle, nullptr);
     if (!r_angle) {
-        midgen_dynpush(diags, middiag_expected_token_err(
-                                  "'<'", l_angle, MIDDIAG_ERR_MISSING_ANGLE));
+        midgen_dynpush(diags, middiag_expected_token_err("'<'", l_angle));
         if (out_r_angle)
             *out_r_angle = l_angle;
         return args;
@@ -592,8 +579,7 @@ midpar_parse_tmplt_args(midlex_TokenIter l_angle, midlex_TokenIter *out_r_angle,
     for (midlex_TokenIter i = l_angle + 1; i < r_angle; ++i) {
         auto arg = parse_tmplt_arg(i, &i, scope, allocs, diags);
         if (i < r_angle && i->type != MIDLEX_TOKENTYPE_COMMA)
-            midgen_dynpush(diags, middiag_expected_token_err(
-                                      "','", i, MIDDIAG_ERR_MISSING_COMMA));
+            midgen_dynpush(diags, middiag_expected_token_err("','", i));
 
         midgen_dynpush(&args, arg);
     }

@@ -44,36 +44,9 @@ static char *read_file(const char *path)
     return str;
 }
 
-// removes duplicate diags
-static void clean_diags(struct mid_DiagVec *diags)
-{
-    for (mid_isize i = diags->len - 1; i >= 1; --i) {
-        auto cur = &diags->arr[i];
-        auto prev = &diags->arr[i - 1];
-
-        if (!mid_position_equal(&cur->pos, &prev->pos))
-            continue;
-
-        bool remove = false;
-
-        if (cur->type == MIDDIAG_TYPE_ERROR) {
-            if (prev->type == MIDDIAG_TYPE_NOTE && cur->err == prev->err)
-                remove = true;
-        } else if (cur->type == MIDDIAG_TYPE_WARNING) {
-            if (prev->type == MIDDIAG_TYPE_WARNING && cur->warn == prev->warn)
-                remove = true;
-        }
-
-        if (remove)
-            midgen_dynremove(diags, i, middiag_deinit);
-    }
-}
-
 // returns true if at least one of them was an error
 static bool print_diags(struct mid_DiagVec *diags)
 {
-    clean_diags(diags);
-
     bool err = false;
     for (mid_isize i = 0; i < diags->len; ++i) {
         if (diags->arr[i].type == MIDDIAG_TYPE_ERROR)

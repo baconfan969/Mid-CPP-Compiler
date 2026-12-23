@@ -7,6 +7,7 @@
 #include "parser/class.h"
 #include "sema/func.h"
 #include <math.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 
@@ -49,184 +50,54 @@ void middiag_print(const struct mid_Diag *diag)
     midcmd_prt_column_arrow(diag->pos.column);
 }
 
-struct mid_Diag middiag_expected_token_err(const char *name,
-                                           const struct midlex_Token *tok,
-                                           enum middiag_ErrT type)
+struct mid_Diag middiag_create_simple(enum middiag_Type type,
+                                      const struct midlex_Token *tok,
+                                      const char *restrict fmt, ...)
 {
-    return (struct mid_Diag){
+    va_list args;
+    va_start(args, fmt);
+
+    struct mid_Diag diag = {
         .pos = tok->pos,
         .line = tok->line,
-        .msg = midcmd_fmt_to_str("expected %s", name),
-        .err = type,
-        .type = MIDDIAG_TYPE_ERROR,
+        .msg = midcmd_v_fmt_to_str(fmt, args),
+        .type = type,
     };
+
+    va_end(args);
+    return diag;
 }
 
-struct mid_Diag middiag_expected_token_warn(const char *name,
-                                            const struct midlex_Token *tok,
-                                            enum middiag_WarnT type)
+struct mid_Diag middiag_missing_semicolon_err(const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("expected %s", name),
-        .warn = type,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok, "missing semicolon");
+}
+
+struct mid_Diag middiag_expected_token_err(const char *name,
+                                           const struct midlex_Token *tok)
+{
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok, "expected %s", name);
 }
 
 struct mid_Diag middiag_unexpected_token_err(const char *name,
-                                             const struct midlex_Token *tok,
-                                             enum middiag_ErrT type)
+                                             const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("unexpected %s", name),
-        .err = type,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
-struct mid_Diag middiag_unexpected_token_warn(const char *name,
-                                              const struct midlex_Token *tok,
-                                              enum middiag_WarnT type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("unexpected %s", name),
-        .warn = type,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok, "unexpected %s",
+                                 name);
 }
 
 struct mid_Diag middiag_ident_redefined_err(const char *name,
-                                            const struct midlex_Token *tok,
-                                            enum middiag_ErrT type)
+                                            const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("'%s' redefined", name),
-        .err = type,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
-struct mid_Diag middiag_ident_redefined_warn(const char *name,
-                                             const struct midlex_Token *tok,
-                                             enum middiag_WarnT type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("'%s' redefined", name),
-        .warn = type,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok, "'%s' redefined",
+                                 name);
 }
 
 struct mid_Diag middiag_ident_undeclared_err(const char *name,
-                                             const struct midlex_Token *tok,
-                                             enum middiag_ErrT type)
+                                             const struct midlex_Token *tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("undeclared identifier '%s'", name),
-        .err = type,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
-struct mid_Diag middiag_ident_undeclared_warn(const char *name,
-                                              const struct midlex_Token *tok,
-                                              enum middiag_WarnT type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("undeclared identifier '%s'", name),
-        .warn = type,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
-}
-
-struct mid_Diag middiag_func_undeclared_err(const char *name,
-                                            const struct midlex_Token *tok,
-                                            enum middiag_ErrT type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("undeclared function '%s'", name),
-        .err = type,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
-struct mid_Diag middiag_func_undeclared_warn(const char *name,
-                                             const struct midlex_Token *tok,
-                                             enum middiag_WarnT type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("undeclared function '%s'", name),
-        .warn = type,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
-}
-
-struct mid_Diag middiag_type_id_w_name_err(const struct midlex_Token *tok,
-                                           enum middiag_ErrT type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("type-id can't be named"),
-        .err = type,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
-struct mid_Diag middiag_type_id_w_name_warn(const struct midlex_Token *tok,
-                                            enum middiag_WarnT type)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("type-id can't be named"),
-        .warn = type,
-        .type = MIDDIAG_TYPE_WARNING,
-    };
-}
-
-struct mid_Diag middiag_ambiguous_func_call_err(const char *name,
-                                                const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg =
-            midcmd_fmt_to_str("can not resolve ambiguous call to '%s'", name),
-        .err = MIDDIAG_ERR_AMBIGIUOUS_CALL,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
-}
-
-struct mid_Diag
-middiag_ambiguous_special_func_call_err(const char *kind,
-                                        const struct midlex_Token *tok)
-{
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("can not resolve ambiguous %s call", kind),
-        .err = MIDDIAG_ERR_AMBIGIUOUS_CALL,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "undeclared identifier '%s'", name);
 }
 
 struct mid_Diag middiag_field_not_visible_err(int raw_access,
@@ -242,7 +113,6 @@ struct mid_Diag middiag_field_not_visible_err(int raw_access,
             access == MIDPAR_CLASSACCESS_PRIVATE     ? "private"
             : access == MIDPAR_CLASSACCESS_PROTECTED ? "protected"
                                                      : "public"),
-        .err = MIDDIAG_ERR_AMBIGIUOUS_CALL,
         .type = MIDDIAG_TYPE_ERROR,
     };
 }

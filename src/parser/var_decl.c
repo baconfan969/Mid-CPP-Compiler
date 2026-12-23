@@ -1,5 +1,4 @@
 #include "parser/var_decl.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -145,15 +144,10 @@ static struct mid_Diag uninited_deduced_type_err(const char *name,
                                                  const char *type,
                                                  midlex_TokenIter tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "declaration of '%s' as a deduced type '%s' needs an initializer",
-            name, type),
-        .err = MIDDIAG_ERR_BAD_VAR_DECLARATION,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "declaration of '%s' as a deduced type '%s' needs an initializer", name,
+        type);
 }
 
 static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
@@ -168,9 +162,7 @@ static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
     if (!rparen) {
         midgen_dynpush(diags,
                        middiag_expected_token_err(
-                           inst->init_list.braced ? "'}'" : "')'", lparen,
-                           inst->init_list.braced ? MIDDIAG_ERR_MISSING_CURLY
-                                                  : MIDDIAG_ERR_MISSING_PAREN));
+                           inst->init_list.braced ? "'}'" : "')'", lparen));
         rparen = lparen;
     }
 
@@ -184,9 +176,7 @@ static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
         midgen_dynpush(&inst->init_list.args, arg);
 
         if (i->type != end_type && i->type != MIDLEX_TOKENTYPE_COMMA) {
-            midgen_dynpush(
-                diags, middiag_expected_token_err("','", lparen,
-                                                  MIDDIAG_ERR_MISSING_PAREN));
+            midgen_dynpush(diags, middiag_expected_token_err("','", lparen));
         }
     }
 
@@ -206,16 +196,10 @@ parse_inst_init(midlex_TokenIter start, const enum midlex_TokenType *end_types,
     return midpar_parse_var_decl_inst_def(inst, false, scope, allocs, diags);
 }
 
-static struct mid_Diag void_var_err(const char *name, midlex_TokenIter tok,
-                                    enum middiag_ErrT type)
+static struct mid_Diag void_var_err(const char *name, midlex_TokenIter tok)
 {
-    return (struct mid_Diag){
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("'%s' has incomplete type 'void'", name),
-        .err = type,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "'%s' has incomplete type 'void'", name);
 }
 
 static bool ident_matches_type(const struct midsema_Ident *ident,
@@ -242,15 +226,11 @@ var_redeclared_w_type_mismatch_err(const char *name,
 {
     char *new_str = midsema_type_to_str(new_type, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str("'%s' declared with type '%s' which does not "
-                                 "match the previous declaration",
-                                 name, new_str),
-        .err = MIDDIAG_ERR_BAD_TYPE,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret =
+        middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                              "'%s' declared with type '%s' which does not "
+                              "match the previous declaration",
+                              name, new_str);
 
     free(new_str);
     return ret;
@@ -282,8 +262,7 @@ static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
                                       ident->name, ident->decl->start));
         } else if (ident && var_is_initialized(&ident->def->var_inst)) {
             midgen_dynpush(diags, middiag_ident_redefined_err(
-                                      self->name, MIDPAR_GET_START(self),
-                                      MIDDIAG_ERR_REDEFINED_IDENTIFIER));
+                                      self->name, MIDPAR_GET_START(self)));
             midgen_dynpush(diags, middiag_ident_declared_here_note(
                                       ident->name, ident->decl->start));
         }
@@ -294,8 +273,7 @@ static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
         struct midsema_Ident *prev;
         if (add_to_scope && (prev = midsema_add_var_to_scope(self, scope))) {
             midgen_dynpush(diags, middiag_ident_redefined_err(
-                                      self->name, MIDPAR_GET_START(self),
-                                      MIDDIAG_ERR_REDEFINED_IDENTIFIER));
+                                      self->name, MIDPAR_GET_START(self)));
             midgen_dynpush(diags, middiag_ident_declared_here_note(
                                       self->name, prev->decl->start));
         }
@@ -306,8 +284,7 @@ static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
     }
 
     if (midsema_type_is_void(&self->type) && self->name)
-        midgen_dynpush(diags, void_var_err(self->name, MIDPAR_GET_START(self),
-                                           MIDDIAG_ERR_BAD_VAR_DECLARATION));
+        midgen_dynpush(diags, void_var_err(self->name, MIDPAR_GET_START(self)));
 }
 
 midlex_TokenIter midpar_parse_var_decl_inst(

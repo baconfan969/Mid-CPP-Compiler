@@ -1,5 +1,4 @@
 #include "sema/class.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -1236,8 +1235,9 @@ static bool can_convert_from(const struct midpar_Class *self,
     midgen_dyndeinit(&ctors);
 
     if (ambiguous)
-        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "converting constructor", src->tok));
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, src->tok,
+                                  "ambiguous converting constructor call"));
 
     if (!best)
         return false;
@@ -1291,8 +1291,9 @@ bool midsema_class_can_copy_init(const struct midpar_Class *self,
     midgen_dyndeinit(&ctors);
 
     if (ambiguous)
-        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "copy constructor", src->tok));
+        midgen_dynpush(
+            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, src->tok,
+                                         "ambiguous copy constructor call"));
 
     if (!best)
         return false;
@@ -1313,15 +1314,10 @@ can_not_narrow_type_in_list_init_err(const struct midpar_Type *dest,
     char *dest_str = midsema_type_to_str(dest, nullptr);
     char *src_str = midsema_type_to_str(src, nullptr);
 
-    struct mid_Diag ret = {
-        .pos = tok->pos,
-        .line = tok->line,
-        .msg = midcmd_fmt_to_str(
-            "can't narrow type '%s' to '%s' in an initializer list", src_str,
-            dest_str),
-        .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
-        .type = MIDDIAG_TYPE_ERROR,
-    };
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can't narrow type '%s' to '%s' in an initializer list", src_str,
+        dest_str);
 
     free(src_str);
     free(dest_str);
@@ -1381,8 +1377,9 @@ static bool can_direct_init(const struct midpar_Class *self,
     midgen_dyndeinit(&ctors);
 
     if (ambiguous)
-        midgen_dynpush(diags, middiag_ambiguous_special_func_call_err(
-                                  "direct constructor", start));
+        midgen_dynpush(
+            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, start,
+                                         "ambiguous direct constructor call"));
 
     if (!best)
         return false;
