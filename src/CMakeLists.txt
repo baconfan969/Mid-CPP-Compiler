@@ -64,8 +64,6 @@ add_dependencies(mcppc mcppc-lib)
 target_compile_options(mcppc-lib PUBLIC -Wall -Wextra -Wpedantic -std=c23 -ggdb3 -fsanitize=address -fno-strict-aliasing)
 target_link_options(mcppc-lib PUBLIC -fsanitize=address)
 
-# Find the libraries that correspond to the LLVM components
-# that we wish to use
 llvm_map_components_to_libnames(llvm_libs core analysis target x86info x86targetmca x86disassembler x86desc x86codegen x86asmparser)
 
 target_link_libraries(mcppc PRIVATE mcppc-lib)
