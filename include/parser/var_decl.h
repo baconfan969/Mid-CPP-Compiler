@@ -9,7 +9,7 @@
 #include "parser/expr.h"
 #include "sema/init_kind.h"
 #include "sema/scope.h"
-#include "sema/storage_class.h"
+#include "sema/storage_duration.h"
 #include "type.h"
 
 #ifdef __cplusplus
@@ -19,7 +19,7 @@ extern "C" {
 struct midpar_VarDecl;
 
 struct midpar_VarDeclInstFlags {
-    enum midsema_StorageClass storage;
+    enum midsema_StorageDuration storage;
 };
 
 struct midpar_VarDeclInst {

@@ -26,7 +26,7 @@
 #include "sema/init_kind.h"
 #include "sema/lookup.h"
 #include "sema/scope.h"
-#include "sema/storage_class.h"
+#include "sema/storage_duration.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
 #include "sema/var.h"
@@ -2330,15 +2330,10 @@ invalid_param_init_kind_err(enum midsema_InitKind kind,
 static void set_vdecl_storage(struct midpar_VarDeclInst *inst)
 {
     if (midsema_var_is_in_nmspace_scope(inst)) {
-        if (inst->type.squals.is_static)
-            inst->flags.storage = MIDSEMA_STORAGE_CLASS_STATIC;
-        else
-            inst->flags.storage = MIDSEMA_STORAGE_CLASS_EXTERN;
+        inst->flags.storage = MIDSEMA_STORAGE_CLASS_STATIC;
     } else {
-        if (inst->type.squals.is_static)
+        if (inst->type.squals.is_static || inst->type.squals.is_extern)
             inst->flags.storage = MIDSEMA_STORAGE_CLASS_STATIC;
-        else if (inst->type.squals.is_extern)
-            inst->flags.storage = MIDSEMA_STORAGE_CLASS_EXTERN;
         else
             inst->flags.storage = MIDSEMA_STORAGE_CLASS_AUTO;
     }
