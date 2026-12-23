@@ -886,7 +886,25 @@ static bool is_flt_arith_op(enum midpar_ExprType op)
            op == MIDPAR_EXPRTYPE_UNARY_MINUS;
 }
 
+// implicitly converts all of expr's children to expr's return type
+static void implicit_conv_children(struct midpar_Expr *expr,
+                                   const struct midsema_Scope *scope,
+                                   struct mid_DiagVec *diags)
+{
+    for (mid_isize i = 0; i < expr->info.args.len; ++i) {
+        struct midpar_Expr *child = &expr->info.args.arr[i];
+
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            &expr->ret, child, true, true, &conv, scope, diags);
+        if (rank != MIDSEMA_TYPE_CONV_FAILURE &&
+            rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
+            midsema_add_implicit_cast(&expr->ret, child, conv, rank, scope);
+    }
+}
+
 static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
+                                        const struct midsema_Scope *scope,
                                         struct mid_DiagVec *diags)
 {
     auto lhs = &expr->info.args.arr[0];
@@ -935,6 +953,7 @@ static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
             midsema_typespec_conv_rank(op_prom_typespec(rhs->ret.spec));
         expr->ret = lhs_rank > rhs_rank ? op_prom_type(&lhs->ret)
                                         : op_prom_type(&rhs->ret);
+        implicit_conv_children(expr, scope, diags);
     }
 }
 
@@ -955,6 +974,7 @@ static void typecheck_arith_unary_op_expr(struct midpar_Expr *expr,
 }
 
 static void typecheck_arith_op_expr(struct midpar_Expr *expr,
+                                    const struct midsema_Scope *scope,
                                     struct mid_DiagVec *diags)
 {
     expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
@@ -962,7 +982,7 @@ static void typecheck_arith_op_expr(struct midpar_Expr *expr,
     if (midsema_is_unaryop(expr->type))
         typecheck_arith_unary_op_expr(expr, diags);
     else
-        typecheck_arith_bin_op_expr(expr, diags);
+        typecheck_arith_bin_op_expr(expr, scope, diags);
 }
 
 // TODO: implement these
@@ -1294,7 +1314,7 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
     else if (expr->type == MIDPAR_EXPRTYPE_CONDITIONAL)
         typecheck_conditional_expr(expr, diags);
     else if (midsema_is_arith_op(expr->type))
-        typecheck_arith_op_expr(expr, diags);
+        typecheck_arith_op_expr(expr, scope, diags);
     else if (midsema_is_logical_op(expr->type))
         typecheck_logical_op_expr(expr, diags);
     else if (midsema_is_comp_op(expr->type))

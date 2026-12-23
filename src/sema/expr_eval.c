@@ -616,9 +616,6 @@ eval_arith_binop(const struct midpar_Expr *expr, struct midlit_Value *lhs,
     if (res_kind == MIDLIT_VALUE_STR)
         MID_CRASH("can't const fold arithmetic operations on strings");
 
-    midlit_convert_value_deinit_queue(lhs, &expr->ret, deinit_queue);
-    midlit_convert_value_deinit_queue(rhs, &expr->ret, deinit_queue);
-
     struct midlit_Value res = {.raw_kind = res_kind};
 
     switch (expr->type) {
