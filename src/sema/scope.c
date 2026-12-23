@@ -368,7 +368,7 @@ const char *midsema_scope_name(const struct midsema_Scope *scope)
 }
 
 void midsema_add_func_to_scope(struct midsema_Scope *scope,
-                               struct midpar_FuncDecl *func,
+                               struct midpar_FuncDecl *func, bool is_definition,
                                struct mid_DiagVec *diags)
 {
     bool is_tmplt = midpar_node_is_templated(MIDPAR_GET_NODE(func));
@@ -376,9 +376,11 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
         is_tmplt ? MIDSEMA_IDENTTYPE_TMPLT_FUNC : MIDSEMA_IDENTTYPE_FUNC;
 
     const struct midsema_Ident *old = midsema_add_ident(
-        scope, &(struct midsema_Ident){.name = func->name,
-                                       .decl = MIDPAR_GET_NODE(func),
-                                       .type = type});
+        scope, &(struct midsema_Ident){
+                   .name = func->name,
+                   .decl = MIDPAR_GET_NODE(func),
+                   .def = is_definition ? MIDPAR_GET_NODE(func) : nullptr,
+                   .type = type});
 
     if (old) {
         func->ident_idx = old - scope->idents.arr;
@@ -390,6 +392,24 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
                                       MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
         func->ident_idx = scope->idents.len - 1;
     }
+}
+
+struct midsema_Ident *midsema_add_var_to_scope(struct midpar_VarDeclInst *var,
+                                               struct midsema_Scope *scope)
+{
+    struct midsema_Ident *old = midsema_add_ident(
+        scope, &(struct midsema_Ident){.name = var->name,
+                                       .decl = MIDPAR_GET_NODE(var),
+                                       .def = NULL,
+                                       .type = var->type.squals.is_typedef
+                                                   ? MIDSEMA_IDENTTYPE_TYPEDEF
+                                                   : MIDSEMA_IDENTTYPE_VAR});
+
+    if (!old)
+        var->ident =
+            midsema_create_identptr(&scope->idents.arr[scope->idents.len - 1]);
+
+    return old;
 }
 
 void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,

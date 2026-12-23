@@ -94,9 +94,15 @@ int32_t midsema_add_ident_def(struct midsema_Scope *scope, const char *name,
 const char *midsema_scope_name(const struct midsema_Scope *scope);
 
 // diags                    - optional
+// is_definition            - if true, func is marked as holding the definition
+//                            of the identifier.
 void midsema_add_func_to_scope(struct midsema_Scope *scope,
-                               struct midpar_FuncDecl *func,
+                               struct midpar_FuncDecl *func, bool is_definition,
                                struct mid_DiagVec *diags);
+// if an identifier of the same name already exists, a pointer to it is
+// returned, otherwise returns NULL.
+struct midsema_Ident *midsema_add_var_to_scope(struct midpar_VarDeclInst *var,
+                                               struct midsema_Scope *scope);
 void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,
                                        const struct midsema_Scope *tmplt);
 

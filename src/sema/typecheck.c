@@ -2304,7 +2304,7 @@ static void typecheck_constexpr_var(struct midpar_VarDeclInst *inst,
     //        whether the type is an rvalue ref. also just fix all the bugs
     //        with constexpr references in general.
     if (inst->type.rv_ref &&
-        inst->flags.storage != MIDSEMA_STORAGE_CLASS_STATIC)
+        inst->flags.storage != MIDSEMA_STORAGE_DURATION_STATIC)
         midgen_dynpush(diags, constexpr_var_init_not_constexpr_err(
                                   inst->name, MIDPAR_GET_START(inst)));
 
@@ -2345,12 +2345,12 @@ invalid_param_init_kind_err(enum midsema_InitKind kind,
 static void set_vdecl_storage(struct midpar_VarDeclInst *inst)
 {
     if (midsema_var_is_in_nmspace_scope(inst)) {
-        inst->flags.storage = MIDSEMA_STORAGE_CLASS_STATIC;
+        inst->flags.storage = MIDSEMA_STORAGE_DURATION_STATIC;
     } else {
         if (inst->type.squals.is_static || inst->type.squals.is_extern)
-            inst->flags.storage = MIDSEMA_STORAGE_CLASS_STATIC;
+            inst->flags.storage = MIDSEMA_STORAGE_DURATION_STATIC;
         else
-            inst->flags.storage = MIDSEMA_STORAGE_CLASS_AUTO;
+            inst->flags.storage = MIDSEMA_STORAGE_DURATION_AUTO;
     }
 }
 
@@ -2622,7 +2622,7 @@ void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
     if (func->quals.is_constexpr)
         verify_constexpr_suitability(func, false, diags);
 
-    if (func->has_qualified_name && !midsema_func_is_definition(func)) {
+    if (func->has_qualified_name && func->has_def) {
         midgen_dynpush(diags, out_of_method_wo_def(MIDPAR_GET_START(func)));
     }
 }

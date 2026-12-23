@@ -939,7 +939,7 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
 
     if (self->is_op_overload)
         disambig_operator_overload(self);
-    midsema_add_func_to_scope(res, self, diags);
+    midsema_add_func_to_scope(res, self, false, diags);
     register_default_args(self, diags);
 
     if (!skip_def)
@@ -983,7 +983,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
 
     midlex_TokenIter body_start =
         parse_func_body_quals(rparen + 1, &self->quals, diags);
-    midsema_add_func_to_scope(c_scope, self, diags);
+    midsema_add_func_to_scope(c_scope, self, false, diags);
     register_default_args(self, diags);
 
     if (!skip_def)

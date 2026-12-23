@@ -486,7 +486,7 @@ bool midsema_class_is_default_constructible(const struct midpar_Class *self,
                                             enum midpar_ClassAccess priviledge)
 {
     struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
-    if (!ctor)
+    if (!ctor || ctor->quals.is_delete)
         return false;
 
     enum midpar_ClassAccess access =
@@ -1117,9 +1117,7 @@ bool midsema_class_field_default_value(const struct midpar_Class *self,
 bool midsema_class_has_constexpr_default_ctor(const struct midpar_Class *self)
 {
     const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
-    if (!ctor)
-        return false;
-    return ctor && ctor->quals.is_constexpr;
+    return ctor && !ctor->quals.is_delete && ctor->quals.is_constexpr;
 }
 
 bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
@@ -1427,16 +1425,43 @@ static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
     return ret;
 }
 
+static bool can_implicitly_decl_copy_ctor(const struct midpar_Class *self)
+{
+    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+
+    bool ret = true;
+    for (mid_isize i = 0; i < ctors.len; ++i) {
+        if (!ctors.arr[i]->implicitly_declared &&
+            midsema_func_is_copy_ctor(ctors.arr[i])) {
+            ret = false;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&ctors);
+    return ret;
+}
+
+static struct midpar_FuncDecl *
+create_method_node(struct midpar_Class *self, struct midpar_Allocators *allocs)
+{
+    struct midpar_ASTNode *node;
+    midgen_bumpmalloc(&allocs->ast, &node);
+
+    *node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(self),
+                                    .start = MIDPAR_GET_START(self),
+                                    .type = MIDPAR_ASTNODETYPE_FUNC_DECL};
+
+    midgen_dynpush(&self->childs, node);
+    midgen_dynpush(&self->pub_childs, node);
+
+    return &node->func_decl;
+}
+
 static void implicitly_decl_default_ctor(struct midpar_Class *self,
                                          struct midpar_Allocators *allocs)
 {
-    struct midpar_ASTNode *ctor_node;
-    midgen_bumpmalloc(&allocs->ast, &ctor_node);
-
-    *ctor_node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(self),
-                                         .start = MIDPAR_GET_START(self),
-                                         .type = MIDPAR_ASTNODETYPE_FUNC_DECL};
-    struct midpar_FuncDecl *ctor = &ctor_node->func_decl;
+    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
 
     struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
@@ -1444,25 +1469,132 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
     *ctor = (struct midpar_FuncDecl){
         .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
         .quals = {.is_default = true},
-        .param_scope = midsema_create_scope(scope, ctor_node, allocs,
-                                            MIDSEMA_SCOPETYPE_FUNC_PARAMS),
+        .param_scope =
+            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
+                                 MIDSEMA_SCOPETYPE_FUNC_PARAMS),
         .def_start = MIDPAR_GET_START(self),
         .has_def = true,
         .is_tor = true,
         .implicitly_declared = true};
 
-    midsema_add_func_to_scope(scope, ctor, nullptr);
+    struct mid_DiagVec diags_mask = {};
+    midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
+    midsema_typecheck_func_decl(ctor, &diags_mask);
 
     if (midsema_func_decl_constexpr_suitability(ctor) ==
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
         ctor->quals.is_constexpr = true;
 
+    assert(diags_mask.len == 0); // no errors or warnings should have occurred
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
+}
+
+static bool implicitly_decl_copy_is_deleted(struct midpar_Class *self)
+{
+    struct midpar_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
+
+    bool is_deleted = false;
+    for (mid_isize i = 0; i < methods.len; ++i) {
+        if (methods.arr[i]->implicitly_declared)
+            continue;
+
+        if (midsema_func_is_move_ctor(methods.arr[i]) ||
+            midsema_func_is_move_assign(methods.arr[i])) {
+            is_deleted = true;
+            break;
+        }
+    }
+
+    return is_deleted;
+}
+
+static void create_func_param_inst(const struct midpar_Type *type,
+                                   const char *name,
+                                   struct midpar_VarDecl *vdecl,
+                                   struct midsema_Scope *param_scope,
+                                   struct midpar_Allocators *allocs)
+{
+    struct midpar_ASTNode *node;
+    midgen_bumpmalloc(&allocs->ast, &node);
+
+    *node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(vdecl),
+                                    .start = MIDPAR_GET_START(vdecl),
+                                    .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST};
+
+    struct midpar_VarDeclInst *var = &node->var_inst;
+    midgen_dynpush(&vdecl->insts, var);
+
+    *var = (struct midpar_VarDeclInst){.type = midpar_copy_type(type),
+                                       .name = name};
+
+    midsema_add_var_to_scope(var, param_scope);
+
     struct mid_DiagVec diags_mask = {};
+    midsema_typecheck_var_decl_inst(var, param_scope, &diags_mask);
+
+    assert(diags_mask.len == 0); // no errors or warnings should have occurred
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
+}
+
+static void create_func_param(const struct midpar_Type *type, const char *name,
+                              struct midpar_FuncDecl *func,
+                              struct midpar_Allocators *allocs)
+{
+    struct midpar_ASTNode *node;
+    midgen_bumpmalloc(&allocs->ast, &node);
+
+    *node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(func),
+                                    .start = MIDPAR_GET_START(func),
+                                    .type = MIDPAR_ASTNODETYPE_VAR_DECL};
+
+    create_func_param_inst(type, name, &node->var_decl, func->param_scope,
+                           allocs);
+
+    midgen_dynpush(&func->params, &node->var_decl);
+}
+
+static void implicitly_decl_copy_ctor(struct midpar_Class *self,
+                                      struct midpar_Allocators *allocs)
+{
+    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
+
+    struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
+
+    *ctor = (struct midpar_FuncDecl){
+        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+        .param_scope =
+            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
+                                 MIDSEMA_SCOPETYPE_FUNC_PARAMS),
+        .def_start = MIDPAR_GET_START(self),
+        .has_def = true,
+        .is_tor = true,
+        .implicitly_declared = true};
+
+    if (implicitly_decl_copy_is_deleted(self))
+        ctor->quals.is_delete = true;
+    else
+        ctor->quals.is_default = true;
+
+    struct midpar_Type param_type = midpar_create_named_type(
+        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
+                         ? MIDPAR_TYPESPEC_UNION
+                         : MIDPAR_TYPESPEC_STRUCT);
+    param_type.lv_ref = true;
+    // FIXME: check if the parameter should actually be const or not
+    param_type.dquals.arr[0].is_const = true;
+
+    create_func_param(&param_type, nullptr, ctor, allocs);
+
+    struct mid_DiagVec diags_mask = {};
+    midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
     midsema_typecheck_func_decl(ctor, &diags_mask);
 
-    midgen_dynpush(&self->childs, ctor_node);
-    midgen_dynpush(&self->pub_childs, ctor_node);
+    if (midsema_func_decl_constexpr_suitability(ctor) ==
+        MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
+        ctor->quals.is_constexpr = true;
 
+    midpar_type_deinit(&param_type);
     assert(diags_mask.len == 0); // no errors or warnings should have occurred
     midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
@@ -1472,4 +1604,22 @@ void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
 {
     if (can_implicitly_decl_default_ctor(self))
         implicitly_decl_default_ctor(self, allocs);
+    if (can_implicitly_decl_copy_ctor(self))
+        implicitly_decl_copy_ctor(self, allocs);
+}
+
+struct midpar_FuncDeclPVec
+midsema_class_nonstatic_methods(const struct midpar_Class *self)
+{
+    struct midpar_FuncDeclPVec methods = {};
+
+    for (mid_isize i = 0; i < self->childs.len; ++i) {
+        struct midpar_ASTNode *child = self->childs.arr[i];
+        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+            continue;
+
+        midgen_dynpush(&methods, &child->func_decl);
+    }
+
+    return methods;
 }

@@ -316,10 +316,15 @@ static void log_func_node(const struct midpar_FuncDecl *func, FILE *out,
                           int indent)
 {
     log_func_entry(func, out, indent);
-    if (!midsema_func_is_definition(func)) {
+    if (!func->has_def) {
         fprintf(out, ";\n\n");
         return;
     }
+
+    if (func->quals.is_default)
+        fprintf(out, " = default ");
+    else if (func->quals.is_delete)
+        fprintf(out, " = delete ");
 
     log_ctor_memb_init_list(&func->memb_inits, out);
 

@@ -47,6 +47,8 @@ midsema_class_nonstatic_dfields(const struct midpar_Class *self);
 struct midpar_VarDeclInstPVec
 midsema_class_noninherited_nonstatic_dfields(const struct midpar_Class *self);
 mid_isize midsema_class_n_nonstatic_dfields(const struct midpar_Class *self);
+struct midpar_FuncDeclPVec
+midsema_class_nonstatic_methods(const struct midpar_Class *self);
 struct midpar_FuncDecl *
 midsema_class_default_ctor(const struct midpar_Class *self);
 struct midpar_FuncDecl *

@@ -125,12 +125,10 @@ bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self)
     if (!can_take_one_arg(self))
         return false;
 
-    const struct midpar_ASTNode *class_node = MIDPAR_GET_PARENT(self);
-    assert(class_node->type == MIDPAR_ASTNODETYPE_CLASS);
-    const struct midpar_Class *class = &class_node->class_;
+    const struct midpar_Class *class = midsema_get_method_class(self);
 
     // copy constructors have the signature
-    // ClassName(ClassName &)
+    // Class(Class &)
     // with optional cv qualifiers
 
     const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
@@ -149,12 +147,59 @@ bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self)
     if (!can_take_one_arg(self))
         return false;
 
-    const struct midpar_ASTNode *class_node = MIDPAR_GET_PARENT(self);
-    assert(class_node->type == MIDPAR_ASTNODETYPE_CLASS);
-    const struct midpar_Class *class = &class_node->class_;
+    const struct midpar_Class *class = midsema_get_method_class(self);
 
     // move constructors have the signature
-    // ClassName(ClassName &&)
+    // Class(Class &&)
+    // with optional cv qualifiers
+
+    const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
+    if (!midsema_type_is_class(param))
+        return false;
+    if (!param->rv_ref)
+        return false;
+
+    return midsema_are_identptrs_eq(&param->named, &class->ident);
+}
+
+bool midsema_func_is_copy_assign(const struct midpar_FuncDecl *self)
+{
+    if (!midsema_func_is_method(self))
+        return false;
+    if (!self->is_op_overload || self->op_overload != MIDPAR_EXPRTYPE_ASSIGN)
+        return false;
+    if (self->params.len != 1)
+        return false;
+
+    const struct midpar_Class *class = midsema_get_method_class(self);
+
+    // copy assignment overloads have the signature
+    // <return-type> operator=(Class)
+    // with optional cvref qualifiers so long as its not an rvalue ref
+
+    const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
+    if (!midsema_type_is_class(param))
+        return false;
+    if (param->rv_ref)
+        return false;
+
+    return midsema_are_identptrs_eq(&param->named, &class->ident);
+}
+
+bool midsema_func_is_move_assign(const struct midpar_FuncDecl *self)
+{
+    if (!midsema_func_is_method(self))
+        return false;
+    if (!self->is_op_overload || self->op_overload != MIDPAR_EXPRTYPE_ASSIGN)
+        return false;
+    if (self->params.len != 1)
+        return false;
+
+    const struct midpar_Class *class = midsema_get_method_class(self);
+
+    // move assignment overloads have the signature
+    // <return-type> operator=(Class &&)
+    // with optional cv qualifiers
 
     const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
     if (!midsema_type_is_class(param))
@@ -190,13 +235,17 @@ bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self)
            !self->quals.is_delete;
 }
 
-bool midsema_func_is_definition(const struct midpar_FuncDecl *self)
-{
-    return midsema_get_func_definition(self) == self;
-}
-
 struct midpar_FuncDecl *
 midsema_get_func_definition(const struct midpar_FuncDecl *self)
 {
     return &midpar_func_ident(self)->def->func_decl;
+}
+
+struct midpar_Class *
+midsema_get_method_class(const struct midpar_FuncDecl *self)
+{
+    struct midsema_Scope *parent = midpar_func_parent(self);
+    assert(parent->node->type == MIDPAR_ASTNODETYPE_CLASS);
+
+    return &parent->node->class_;
 }

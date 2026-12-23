@@ -23,20 +23,22 @@ midsema_func_decl_constexpr_suitability(const struct midpar_FuncDecl *self);
 enum midsema_FuncConstexprSuitability
 midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self);
 
+struct midpar_Class *
+midsema_get_method_class(const struct midpar_FuncDecl *self);
 bool midsema_func_is_method(const struct midpar_FuncDecl *self);
 bool midsema_func_is_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_dtor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_default_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self);
 bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self);
+bool midsema_func_is_copy_assign(const struct midpar_FuncDecl *self);
+bool midsema_func_is_move_assign(const struct midpar_FuncDecl *self);
 // ctors dont count
 bool midsema_func_takes_implicit_this(const struct midpar_FuncDecl *self);
 struct midpar_Type
 midsema_func_implicit_this_type(const struct midpar_FuncDecl *self);
 bool midsema_func_is_main(const struct midpar_FuncDecl *self);
 bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self);
-// does self hold the definition of the function
-bool midsema_func_is_definition(const struct midpar_FuncDecl *self);
 // returns NULL if there isnt one
 struct midpar_FuncDecl *
 midsema_get_func_definition(const struct midpar_FuncDecl *self);
