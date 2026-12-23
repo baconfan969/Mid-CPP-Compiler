@@ -13,7 +13,6 @@
 #include "parser/var_decl.h"
 #include "position.h"
 #include "sema/expr.h"
-#include "sema/func.h"
 #include "sema/init_kind.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
@@ -276,6 +275,9 @@ static void log_func_entry(const struct midpar_FuncDecl *func, FILE *out,
                            int indent)
 {
     log_w_indent(out, indent, "");
+
+    if (func->implicitly_declared)
+        fprintf(out, "(implicitly declared) ");
 
     if (func->quals.is_constexpr)
         fprintf(out, "constexpr ");

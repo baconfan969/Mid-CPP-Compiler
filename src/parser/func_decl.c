@@ -849,13 +849,11 @@ static bool missing_default_args(struct midpar_VarDeclInst **default_args,
 static void register_default_args(struct midpar_FuncDecl *decl,
                                   struct mid_DiagVec *diags)
 {
-    struct midpar_VarDeclInst ***default_args =
-        &midpar_func_ident(decl)->func_info.default_args;
-    if (!*default_args)
-        *default_args = mid_calloc(decl->params.len, sizeof(**default_args));
+    struct midpar_VarDeclInst **default_args =
+        midpar_func_ident(decl)->func_info.default_args;
 
     for (mid_isize i = 0; i < decl->params.len; ++i) {
-        auto default_arg = (*default_args)[i];
+        struct midpar_VarDeclInst *arg = default_args[i];
 
         auto node = (struct midpar_ASTNode *)decl->params.arr[i];
         auto param = node->var_decl.insts.arr[0];
@@ -863,18 +861,18 @@ static void register_default_args(struct midpar_FuncDecl *decl,
             param->init_kind == MIDSEMA_INIT_ERROR) // not a default arg
             continue;
 
-        if (default_arg) {
+        if (arg) {
             midgen_dynpush(diags, middiag_ident_redefined_err(
                                       param->name, node->start,
                                       MIDDIAG_ERR_BAD_DEFAULT_ARGUMENT));
             continue;
         }
 
-        (*default_args)[i] = param;
+        arg = param;
     }
 
     mid_isize bad;
-    if (missing_default_args(*default_args, decl->params.len, &bad))
+    if (missing_default_args(default_args, decl->params.len, &bad))
         midgen_dynpush(diags,
                        missing_default_arg_err(
                            decl->name, MIDPAR_GET_START(decl->params.arr[bad]),

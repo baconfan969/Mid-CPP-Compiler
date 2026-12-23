@@ -1224,35 +1224,6 @@ static bool is_move_or_copy_ctor(const struct midpar_FuncDecl *func)
     return midsema_func_is_copy_ctor(func) || midsema_func_is_move_ctor(func);
 }
 
-static bool can_implicitly_decl_copy_or_move_from(
-    const struct midpar_Class *self, const struct midpar_Expr *src,
-    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
-{
-    // assumes both the implicit copy and move ctors exist for now
-
-    if (midsema_type_is_class(&src->ret)) {
-        const struct midpar_Class *src_class =
-            &midsema_deref_identptr(&src->ret.named)->def->class_;
-        if (!src_class)
-            return false;
-
-        if (midsema_are_identptrs_eq(&self->ident, &src_class->ident) ||
-            midsema_class_inherits_from_base(src_class, self))
-            return true;
-    }
-
-    struct midpar_Type dest = midpar_create_named_type(
-        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
-                         ? MIDPAR_TYPESPEC_UNION
-                         : MIDPAR_TYPESPEC_STRUCT);
-
-    enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-        &dest, src, true, true, nullptr, scope, diags);
-
-    midpar_type_deinit(&dest);
-    return rank != MIDSEMA_TYPE_CONV_FAILURE;
-}
-
 bool midsema_class_can_copy_init(const struct midpar_Class *self,
                                  const struct midpar_Expr *src,
                                  struct midpar_FuncDecl **out_ctor,
@@ -1264,9 +1235,6 @@ bool midsema_class_can_copy_init(const struct midpar_Class *self,
 
     struct midpar_FuncDeclPVec ctors =
         get_class_ctors(self, false, is_move_or_copy_ctor);
-
-    if (ctors.len == 0)
-        return can_implicitly_decl_copy_or_move_from(self, src, scope, diags);
 
     bool ambiguous;
     struct midpar_FuncDecl *best = midsema_best_viable_func(

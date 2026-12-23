@@ -299,6 +299,10 @@ static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
             midgen_dynpush(diags, middiag_ident_declared_here_note(
                                       self->name, prev->decl->start));
         }
+    } else {
+        self->name = nullptr;
+        if (add_to_scope)
+            assert(!midsema_add_var_to_scope(self, scope));
     }
 
     if (midsema_type_is_void(&self->type) && self->name)

@@ -1445,6 +1445,8 @@ static struct mid_Diag
 var_not_initable_err(const struct midpar_VarDeclInst *inst,
                      const char *init_kind)
 {
+    const char *name = inst->name ? inst->name : "(anonymous)";
+
     return (struct mid_Diag){
         .pos = MIDPAR_GET_START(inst)->pos,
         .line = MIDPAR_GET_START(inst)->line,
@@ -1453,7 +1455,7 @@ var_not_initable_err(const struct midpar_VarDeclInst *inst,
                                  : midsema_var_is_constexpr(inst) ? "constexpr "
                                  : midsema_var_is_const(inst)     ? "const "
                                                                   : "",
-                                 inst->name, init_kind),
+                                 name, init_kind),
         .err = MIDDIAG_ERR_NO_MATCHING_CTOR,
         .type = MIDDIAG_TYPE_ERROR,
     };

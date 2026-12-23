@@ -3,6 +3,7 @@
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "lexer/token.h"
+#include "mid_alloc.h"
 #include "parser/ast.h"
 #include "parser/class.h"
 #include "parser/func_decl.h"
@@ -391,6 +392,10 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
                                       func->name, MIDPAR_GET_START(func),
                                       MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
         func->ident_idx = scope->idents.len - 1;
+
+        struct midsema_Ident *new = &scope->idents.arr[func->ident_idx];
+        new->func_info.default_args =
+            mid_calloc(func->params.len, sizeof(*new->func_info.default_args));
     }
 }
 
