@@ -1490,6 +1490,12 @@ static bool can_implicitly_decl_move_ctor(const struct midpar_Class *self)
     return ret;
 }
 
+static bool can_implicitly_decl_dtor(const struct midpar_Class *self)
+{
+    const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
+    return !dtor || dtor->implicitly_declared;
+}
+
 static struct midpar_FuncDecl *
 create_method_node(struct midpar_Class *self, struct midpar_Allocators *allocs)
 {
@@ -1630,6 +1636,79 @@ get_class_from_n_dim_arr(const struct midpar_Type *type)
 
     assert(midsema_type_is_array(type));
     return get_class_from_n_dim_arr(&type->array->elem);
+}
+
+static bool implicit_dtor_is_deleted(const struct midpar_Class *self)
+{
+    for (mid_isize i = 0; i < self->bases.len; ++i) {
+        if (!midsema_class_is_destructible(self->bases.arr[i],
+                                           MIDPAR_CLASSACCESS_PROTECTED))
+            return true;
+    }
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    bool deleted = false;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        bool variant = field_is_variant(dfields.arr[i]);
+        const struct midpar_Type *field = &dfields.arr[i]->type;
+
+        if (!midsema_type_is_class(field) &&
+            !midsema_type_is_n_dim_array_of_class(field))
+            continue;
+
+        const struct midpar_Class *subobj = get_class_from_n_dim_arr(field);
+        enum midpar_ClassAccess priviledge = midsema_class_get_priviledge(
+            subobj, midsema_deref_identptr(&self->ident)->class_info.def_scope);
+
+        if (!subobj || !midsema_class_is_destructible(subobj, priviledge)) {
+            deleted = true;
+            break;
+        } else if (variant && !midsema_class_has_trivial_default_ctor(subobj)) {
+            deleted = true;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&dfields);
+    return deleted;
+}
+
+static void implicitly_decl_dtor(struct midpar_Class *self,
+                                 struct midpar_Allocators *allocs)
+{
+    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
+
+    struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
+
+    *ctor = (struct midpar_FuncDecl){
+        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+        .param_scope =
+            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
+                                 MIDSEMA_SCOPETYPE_FUNC_PARAMS),
+        .def_start = MIDPAR_GET_START(self),
+        .has_def = true,
+        .is_tor = true,
+        .is_dtor = true,
+        .implicitly_declared = true};
+
+    if (implicit_dtor_is_deleted(self))
+        ctor->quals.is_delete = true;
+    else
+        ctor->quals.is_default = true;
+
+    struct mid_DiagVec diags_mask = {};
+    midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
+    midsema_typecheck_func_decl(ctor, &diags_mask);
+
+    if (midsema_func_decl_constexpr_suitability(ctor) ==
+        MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
+        ctor->quals.is_constexpr = true;
+
+    assert(diags_mask.len == 0); // no errors or warnings should have occurred
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
 
 // can the implicit copy ctor copy a sub object of the given class.
@@ -1965,6 +2044,8 @@ void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
         implicitly_decl_copy_ctor(self, allocs);
     if (can_implicitly_decl_move_ctor(self))
         implicitly_decl_move_ctor(self, allocs);
+    if (can_implicitly_decl_dtor(self))
+        implicitly_decl_dtor(self, allocs);
 }
 
 struct midpar_FuncDeclPVec
@@ -2017,13 +2098,9 @@ bool midsema_class_is_anonymous_union(const struct midpar_Class *self)
 bool midsema_class_is_destructible(const struct midpar_Class *self,
                                    enum midpar_ClassAccess priviledge)
 {
-    // FIXME: account for the implicitly declared destructor when i add that
-
     const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
-    // for now just assume the implicitly declared one exists if one hasnt been
-    // user declared
     if (!dtor)
-        return true;
+        return false;
 
     return !dtor->quals.is_delete &&
            can_access_field(self, MIDPAR_GET_NODE(dtor), priviledge);
