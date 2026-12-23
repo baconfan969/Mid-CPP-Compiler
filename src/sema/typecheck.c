@@ -576,6 +576,10 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
                                     struct mid_DiagVec *diags)
 {
     for (mid_isize i = 0; i < n_args; ++i) {
+        // FIXME: add implicit casts for default argument promotions
+        if (i >= callee->params.len)
+            continue;
+
         const struct midpar_Type *param =
             &callee->params.arr[i]->insts.arr[0]->type;
 

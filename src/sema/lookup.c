@@ -422,7 +422,8 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
     auto b = *(const struct midpar_FuncDecl **)b_raw;
     const struct CmpViableFuncsInfo *info = info_raw;
 
-    bool has_better = false;
+    bool b_has_better = false;
+    bool a_has_better = false;
     for (mid_isize i = 0; i < info->n_args; ++i) {
         // keep in mind that variadic params have the lowest conversion rank
         bool in_a_variadic = i >= a->params.len;
@@ -430,9 +431,10 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
         if (in_a_variadic && in_b_variadic) {
             break;
         } else if (in_b_variadic) {
-            return -1;
+            a_has_better = true;
+            continue;
         } else if (in_a_variadic) {
-            has_better = true;
+            b_has_better = true;
             continue;
         }
 
@@ -448,12 +450,17 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
                                      info->allow_user_defined_conv);
 
         if (a_rank < b_rank)
-            return -1;
+            b_has_better = true;
         else if (a_rank > b_rank)
-            has_better = true;
+            a_has_better = true;
     }
 
-    return has_better;
+    if (a_has_better == b_has_better)
+        return 0;
+    else if (a_has_better)
+        return 1;
+    else
+        return -1;
 }
 
 struct midpar_FuncDecl *
