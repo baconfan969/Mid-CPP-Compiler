@@ -58,6 +58,20 @@ struct midsema_Scope midsema_create_empty_scope(enum midsema_ScopeType type,
     };
 }
 
+struct midsema_Scope *midsema_create_scope(struct midsema_Scope *parent,
+                                           struct midpar_ASTNode *node,
+                                           struct midpar_Allocators *allocs,
+                                           enum midsema_ScopeType type)
+{
+    struct midsema_Scope *child;
+    midgen_bumpmalloc(&allocs->scope, &child);
+    *child =
+        (struct midsema_Scope){.parent = parent, .node = node, .type = type};
+    midgen_dynpush(&parent->childs, child);
+
+    return child;
+}
+
 bool midsema_is_rnce_scope(enum midsema_ScopeType type)
 {
     return type == MIDSEMA_SCOPETYPE_ROOT ||
@@ -351,6 +365,31 @@ const char *midsema_scope_name(const struct midsema_Scope *scope)
                                                      : NULL;
 
     return name;
+}
+
+void midsema_add_func_to_scope(struct midsema_Scope *scope,
+                               struct midpar_FuncDecl *func,
+                               struct mid_DiagVec *diags)
+{
+    bool is_tmplt = midpar_node_is_templated(MIDPAR_GET_NODE(func));
+    enum midsema_IdentType type =
+        is_tmplt ? MIDSEMA_IDENTTYPE_TMPLT_FUNC : MIDSEMA_IDENTTYPE_FUNC;
+
+    const struct midsema_Ident *old = midsema_add_ident(
+        scope, &(struct midsema_Ident){.name = func->name,
+                                       .decl = MIDPAR_GET_NODE(func),
+                                       .type = type});
+
+    if (old) {
+        func->ident_idx = old - scope->idents.arr;
+    } else {
+        // qualified names have to refer to an existing identifier
+        if (func->has_qualified_name && diags)
+            midgen_dynpush(diags, middiag_ident_undeclared_err(
+                                      func->name, MIDPAR_GET_START(func),
+                                      MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
+        func->ident_idx = scope->idents.len - 1;
+    }
 }
 
 void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,

@@ -243,15 +243,13 @@ static void log_func_params(const struct midpar_FuncDecl *func, FILE *out)
     }
 }
 
-static void log_tor_entry(const struct midpar_FuncDecl *func, FILE *out,
-                          int indent, bool is_dtor)
+static void log_tor_entry(const struct midpar_FuncDecl *func, FILE *out)
 {
     const char *type = midpar_func_parent(func)->node->class_.name;
-    if (is_dtor)
-        log_w_indent(out, indent, "~%s", type);
+    if (func->is_dtor)
+        fprintf(out, "~%s", type);
     else
-        log_w_indent(out, indent, "%s", type);
-    type = NULL;
+        fprintf(out, "%s", type);
 
     fprintf(out, "(");
     log_func_params(func, out);
@@ -259,12 +257,10 @@ static void log_tor_entry(const struct midpar_FuncDecl *func, FILE *out,
 }
 
 static void log_generic_func_entry(const struct midpar_FuncDecl *func,
-                                   FILE *out, int indent)
+                                   FILE *out)
 {
     char *type = midsema_type_to_str(&func->ret, func->name);
-    log_w_indent(out, indent, "%s", type);
-    free(type);
-    type = NULL;
+    fprintf(out, "%s", type);
 
     if (func->is_op_overload)
         fprintf(out, "#%s", midpar_exprtype_name(func->op_overload));
@@ -272,15 +268,22 @@ static void log_generic_func_entry(const struct midpar_FuncDecl *func,
     fprintf(out, "(");
     log_func_params(func, out);
     fprintf(out, ")");
+
+    free(type);
 }
 
 static void log_func_entry(const struct midpar_FuncDecl *func, FILE *out,
                            int indent)
 {
+    log_w_indent(out, indent, "");
+
+    if (func->quals.is_constexpr)
+        fprintf(out, "constexpr ");
+
     if (func->is_tor)
-        log_tor_entry(func, out, indent, func->is_dtor);
+        log_tor_entry(func, out);
     else
-        log_generic_func_entry(func, out, indent);
+        log_generic_func_entry(func, out);
 }
 
 static void log_ctor_memb_init(const struct midpar_CtorMemberInit *init,
@@ -432,9 +435,7 @@ static void log_class_node(const struct midpar_Class *class_, FILE *out,
 {
     log_class_entry(class_, out, indent);
 
-    bool empty = class_->pub_childs.len == 0 && class_->priv_childs.len == 0 &&
-                 class_->prot_childs.len == 0;
-    if (empty) {
+    if (!class_->has_def) {
         fprintf(out, ";\n\n");
         return;
     }

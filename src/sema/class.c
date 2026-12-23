@@ -1,10 +1,12 @@
 #include "sema/class.h"
 #include "cmd.h"
 #include "diag.h"
+#include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "literal.h"
 #include "macros.h"
+#include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
 #include "parser/class.h"
@@ -20,6 +22,7 @@
 #include "sema/lookup.h"
 #include "sema/scope.h"
 #include "sema/type.h"
+#include "sema/typecheck.h"
 #include "sema/var.h"
 #include <string.h>
 
@@ -482,13 +485,9 @@ all_fields_are_constexpr_in_class_inited(const struct midpar_Class *self)
 bool midsema_class_is_default_constructible(const struct midpar_Class *self,
                                             enum midpar_ClassAccess priviledge)
 {
-    if (!midsema_class_has_default_ctor(self))
-        return false;
-
     struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
-    // the implicitly defined default ctor is always public
     if (!ctor)
-        return true;
+        return false;
 
     enum midpar_ClassAccess access =
         midsema_class_field_access(self, MIDPAR_GET_NODE(ctor));
@@ -1117,10 +1116,9 @@ bool midsema_class_field_default_value(const struct midpar_Class *self,
 
 bool midsema_class_has_constexpr_default_ctor(const struct midpar_Class *self)
 {
-    if (!midsema_class_has_default_ctor(self))
-        return false;
-
     const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+    if (!ctor)
+        return false;
     return ctor && ctor->quals.is_constexpr;
 }
 
@@ -1133,30 +1131,6 @@ bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
 
     return !node->var_inst.type.squals.is_static;
 }
-
-/*
-bool midsema_class_can_implicit_convert_from(const struct midpar_Class *self,
-                                             const struct midpar_Type *src,
-                                             enum midpar_ClassAccess priviledge)
-{
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
-
-    for (mid_isize i = 0; i < ctors.len; ++i) {
-        const struct midpar_FuncDecl *ctor = ctors.arr[i];
-        if (ctor->params.len != 1)
-            continue;
-
-        const struct midpar_Type *param_type =
-            &ctor->params.arr[i]->insts.arr[0]->type;
-
-        if (!midsema_can_implicit_conv_type(param_type, src))
-            continue;
-
-        if (ctor->quals.is_delete || ctor->quals.is_explicit)
-            return false;
-    }
-}
-*/
 
 static bool type_is_of_class(const struct midpar_Type *type,
                              const struct midpar_Class *class_)
@@ -1434,36 +1408,62 @@ bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
                            true);
 }
 
-/*
-// returns 1 if lhs is better, -1 if rhs is better, 0 if they're equal
-// assumes both parameters are valid
-static int cmp_param_quals(const struct midpar_TypeDataQual *lhs,
-                           const struct midpar_TypeDataQual *rhs,
-                           const struct midpar_TypeDataQual *target)
+static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
 {
-    int const_cmp = 0;
-    if (!target->is_const) {
-        if (!lhs->is_const && rhs->is_const)
-            const_cmp = 1;
-        else if (lhs->is_const && !rhs->is_const)
-            const_cmp = -1;
+    // if there are any user declared ctors then we cant implicitly declare a
+    // default ctor
+
+    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+
+    bool ret = true;
+    for (mid_isize i = 0; i < ctors.len; ++i) {
+        if (!ctors.arr[i]->implicitly_declared) {
+            ret = false;
+            break;
+        }
     }
 
-    int volatile_cmp = 0;
-    if (!target->is_volatile) {
-        if (!lhs->is_volatile && rhs->is_volatile)
-            volatile_cmp = 1;
-        else if (lhs->is_volatile && !rhs->is_volatile)
-            volatile_cmp = -1;
-    }
-
-    // are both ambiguous?
-    if (const_cmp == 0 && volatile_cmp == 0)
-        return 0;
-    // do they disagree?
-    else if (const_cmp == -volatile_cmp)
-        return 0;
-    else
-        return const_cmp;
+    midgen_dyndeinit(&ctors);
+    return ret;
 }
-*/
+
+static void implicitly_decl_default_ctor(struct midpar_Class *self,
+                                         struct midpar_Allocators *allocs)
+{
+    struct midpar_ASTNode *ctor_node;
+    midgen_bumpmalloc(&allocs->ast, &ctor_node);
+
+    *ctor_node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(self),
+                                         .start = MIDPAR_GET_START(self),
+                                         .type = MIDPAR_ASTNODETYPE_FUNC_DECL};
+    struct midpar_FuncDecl *ctor = &ctor_node->func_decl;
+
+    struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
+
+    *ctor = (struct midpar_FuncDecl){
+        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+        .quals = {.is_default = true},
+        .param_scope = midsema_create_scope(scope, ctor_node, allocs,
+                                            MIDSEMA_SCOPETYPE_FUNC_PARAMS),
+        .def_start = MIDPAR_GET_START(self),
+        .has_def = true,
+        .is_tor = true,
+        .implicitly_declared = true};
+
+    midsema_add_func_to_scope(scope, ctor, nullptr);
+
+    if (midsema_func_decl_constexpr_suitability(ctor) ==
+        MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
+        ctor->quals.is_constexpr = true;
+
+    midgen_dynpush(&self->childs, ctor_node);
+    midgen_dynpush(&self->pub_childs, ctor_node);
+}
+
+void midsema_class_implicitly_decl_ctors(struct midpar_Class *self,
+                                         struct midpar_Allocators *allocs)
+{
+    if (can_implicitly_decl_default_ctor(self))
+        implicitly_decl_default_ctor(self, allocs);
+}

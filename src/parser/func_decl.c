@@ -393,20 +393,6 @@ static midlex_TokenIter parse_func_body_quals(midlex_TokenIter start,
     return i + 1;
 }
 
-static struct midsema_Scope *create_scope(struct midsema_Scope *scope,
-                                          struct midpar_ASTNode *node,
-                                          struct midpar_Allocators *allocs,
-                                          enum midsema_ScopeType type)
-{
-    struct midsema_Scope *child;
-    midgen_bumpmalloc(&allocs->scope, &child);
-    *child =
-        (struct midsema_Scope){.parent = scope, .node = node, .type = type};
-    midgen_dynpush(&scope->childs, child);
-
-    return child;
-}
-
 static void add_func_def(struct midpar_FuncDecl *func,
                          struct mid_DiagVec *diags)
 {
@@ -442,8 +428,8 @@ static struct midsema_Scope *setup_def_scope(struct midpar_FuncDecl *self,
     if (*def)
         return *def;
 
-    *def = create_scope(midpar_func_parent(self), MIDPAR_GET_NODE(self), allocs,
-                        MIDSEMA_SCOPETYPE_FUNC);
+    *def = midsema_create_scope(midpar_func_parent(self), MIDPAR_GET_NODE(self),
+                                allocs, MIDSEMA_SCOPETYPE_FUNC);
     // necessary to make the function parameters visible in the func body
     copy_params_to_scope(self, *def);
 
@@ -839,32 +825,6 @@ static void disambig_operator_overload(struct midpar_FuncDecl *self)
     }
 }
 
-// is_qualified             - is the function name a qualified identifier
-static void add_func_to_scope(struct midsema_Scope *scope,
-                              struct midpar_FuncDecl *self,
-                              struct mid_DiagVec *diags)
-{
-    bool is_tmplt = midpar_node_is_templated(MIDPAR_GET_NODE(self));
-    enum midsema_IdentType type =
-        is_tmplt ? MIDSEMA_IDENTTYPE_TMPLT_FUNC : MIDSEMA_IDENTTYPE_FUNC;
-
-    const struct midsema_Ident *old = midsema_add_ident(
-        scope, &(struct midsema_Ident){.name = self->name,
-                                       .decl = MIDPAR_GET_NODE(self),
-                                       .type = type});
-
-    if (old) {
-        self->ident_idx = old - scope->idents.arr;
-    } else {
-        // qualified names have to refer to an existing identifier
-        if (self->has_qualified_name)
-            midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                      self->name, MIDPAR_GET_START(self),
-                                      MIDDIAG_ERR_UNDECLARED_IDENTIFIER));
-        self->ident_idx = scope->idents.len - 1;
-    }
-}
-
 // default_args can't be const cuz of sum discarding qualifiers in nested ptrs
 // stuff idk.
 // returns true if there's a missing default argument
@@ -965,8 +925,8 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
     if (type_end->type != MIDLEX_TOKENTYPE_L_PAREN)
         MID_CRASH("function missing left paren");
 
-    self->param_scope = create_scope(res, MIDPAR_GET_NODE(self), allocs,
-                                     MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+    self->param_scope = midsema_create_scope(res, MIDPAR_GET_NODE(self), allocs,
+                                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
 
     auto lparen = type_end;
     midlex_TokenIter rparen;
@@ -979,8 +939,7 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
 
     if (self->is_op_overload)
         disambig_operator_overload(self);
-    if (self->name)
-        add_func_to_scope(res, self, diags);
+    midsema_add_func_to_scope(res, self, diags);
     register_default_args(self, diags);
 
     if (!skip_def)
@@ -1014,8 +973,8 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
         parse_tor_type(self, type_start, &class_, parent_scope, diags);
 
     auto c_scope = midsema_deref_identptr(&class_->ident)->class_info.def_scope;
-    self->param_scope = create_scope(c_scope, MIDPAR_GET_NODE(self), allocs,
-                                     MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+    self->param_scope = midsema_create_scope(
+        c_scope, MIDPAR_GET_NODE(self), allocs, MIDSEMA_SCOPETYPE_FUNC_PARAMS);
 
     midlex_TokenIter rparen;
     self->params = midpar_parse_func_params(
@@ -1024,7 +983,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
 
     midlex_TokenIter body_start =
         parse_func_body_quals(rparen + 1, &self->quals, diags);
-    add_func_to_scope(c_scope, self, diags);
+    midsema_add_func_to_scope(c_scope, self, diags);
     register_default_args(self, diags);
 
     if (!skip_def)

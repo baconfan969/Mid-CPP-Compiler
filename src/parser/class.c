@@ -16,6 +16,7 @@
 #include "parser/scope.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
+#include "sema/class.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/typecheck.h"
@@ -398,6 +399,8 @@ static midlex_TokenIter parse_class_body(struct midpar_Class *self,
 #endif
 
     parse_defs(self, allocs, diags);
+
+    midsema_class_implicitly_decl_ctors(self, allocs);
 
     return rcurly + 1;
 }

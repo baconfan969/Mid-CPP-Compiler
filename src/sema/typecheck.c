@@ -1459,6 +1459,19 @@ var_not_initable_err(const struct midpar_VarDeclInst *inst,
     };
 }
 
+static struct midpar_FuncDecl *get_default_ctor(const struct midpar_Type *type)
+{
+    if (!midsema_type_is_class(type))
+        return nullptr;
+
+    const struct midpar_Class *class_ =
+        &midsema_deref_identptr(&type->named)->def->class_;
+    if (!class_)
+        return nullptr;
+
+    return midsema_class_default_ctor(class_);
+}
+
 // returns true if the var uses default initialization
 static bool check_default_init(struct midpar_VarDeclInst *inst,
                                const struct midsema_Scope *scope,
@@ -1481,11 +1494,13 @@ static bool check_default_init(struct midpar_VarDeclInst *inst,
     else
         is_ctorible = midsema_type_is_default_constructible(&inst->type, scope);
 
-    if (!is_ctorible)
+    if (!is_ctorible) {
         midgen_dynpush(diags, var_not_initable_err(inst, "default"));
-    else
-        inst->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
+        return true;
+    }
 
+    inst->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
+    inst->ctor = get_default_ctor(&inst->type);
     printf("default init\n");
     return true;
 }

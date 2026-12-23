@@ -186,7 +186,8 @@ bool midsema_func_is_main(const struct midpar_FuncDecl *self)
 
 bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self)
 {
-    return !self->quals.is_default && !self->quals.is_delete;
+    return !self->implicitly_declared && !self->quals.is_default &&
+           !self->quals.is_delete;
 }
 
 bool midsema_func_is_definition(const struct midpar_FuncDecl *self)

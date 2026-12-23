@@ -40,6 +40,11 @@ void midsema_copy_scope(struct midsema_Scope *dest,
 struct midsema_Scope midsema_create_empty_scope(enum midsema_ScopeType type,
                                                 struct midsema_Scope *parent,
                                                 struct midpar_ASTNode *node);
+// allocates and creates an empty scope
+struct midsema_Scope *midsema_create_scope(struct midsema_Scope *parent,
+                                           struct midpar_ASTNode *node,
+                                           struct midpar_Allocators *allocs,
+                                           enum midsema_ScopeType type);
 
 // RNCE - Root, Namespace, Class, or Enum
 bool midsema_is_rnce_scope(enum midsema_ScopeType type);
@@ -88,6 +93,10 @@ int32_t midsema_add_ident_def(struct midsema_Scope *scope, const char *name,
 // returns NULL if it doesn't have one
 const char *midsema_scope_name(const struct midsema_Scope *scope);
 
+// diags                    - optional
+void midsema_add_func_to_scope(struct midsema_Scope *scope,
+                               struct midpar_FuncDecl *func,
+                               struct mid_DiagVec *diags);
 void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,
                                        const struct midsema_Scope *tmplt);
 

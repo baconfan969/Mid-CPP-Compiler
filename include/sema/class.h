@@ -138,6 +138,9 @@ bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
 bool midsema_class_field_default_value(const struct midpar_Class *self,
                                        const char *name,
                                        struct midlit_Value *out_val);
+// generates the implicitly declared default, copy and move ctors as needed
+void midsema_class_implicitly_decl_ctors(struct midpar_Class *self,
+                                         struct midpar_Allocators *allocs);
 
 bool midsema_class_inherits_from_base(const struct midpar_Class *self,
                                       const struct midpar_Class *base);
