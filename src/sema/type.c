@@ -1440,18 +1440,15 @@ bool midsema_type_constexpr_copy_init(const struct midpar_Type *type,
     if (ctor) {
         bool failed;
         *out_val = midsema_eval_call_to_func(ctor, src, 1, scope, &failed);
-        if (!midsema_types_have_same_base(type, &ctor->ret, true))
-            midlit_convert_value(out_val, type);
         return !failed;
     }
 
     bool failed;
-    *out_val = midsema_eval_expr(src, scope, &failed, type->lv_ref);
+    *out_val =
+        midsema_eval_expr(src, scope, &failed, midsema_type_is_ref(type));
     if (failed)
         return false;
 
-    if (!midsema_types_have_same_base(type, &src->ret, true))
-        midlit_convert_value(out_val, type);
     return true;
 }
 
@@ -1466,8 +1463,6 @@ bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
         bool failed;
         *out_val =
             midsema_eval_call_to_func(ctor, args, n_args, scope, &failed);
-        if (!midsema_types_have_same_base(type, &ctor->ret, true))
-            midlit_convert_value(out_val, type);
         return !failed;
     }
 
@@ -1477,12 +1472,11 @@ bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
         return false;
 
     bool failed;
-    *out_val = midsema_eval_expr(&args[0], scope, &failed, type->lv_ref);
+    *out_val =
+        midsema_eval_expr(&args[0], scope, &failed, midsema_type_is_ref(type));
     if (failed)
         return false;
 
-    if (!midsema_types_have_same_base(type, &args[0].ret, true))
-        midlit_convert_value(out_val, type);
     return true;
 }
 

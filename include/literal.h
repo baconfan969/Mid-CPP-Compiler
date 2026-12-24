@@ -1,6 +1,6 @@
 #pragma once
 
-// TODO: move this into the sema module
+// TODO: maybe move this into the sema module
 
 #include "apfloat.h"
 #include "apint.h"
@@ -124,6 +124,16 @@ bool midlit_inc_ptr(struct midlit_Ptr *self, int_least64_t inc);
 // returns true on success, false on failure
 bool midlit_dec_ptr(struct midlit_Ptr *self, int_least64_t dec);
 
+struct midlit_Ref {
+    const struct midlit_Value *child; // must be non-NULL.
+                                      // NOTE: references cant be nested.
+    bool owns_child; // true if this reference owns the referenced value,
+                     // if so, remember to deinitialize and free the value when
+                     // deiniting
+};
+
+void midlit_ref_deinit(struct midlit_Ref *self);
+
 union midlit_ValueUnion {
     struct mid_APInt i;     // empty for runtime values
     struct mid_APFloat flt; // empty for runtime values
@@ -134,8 +144,7 @@ union midlit_ValueUnion {
 
     struct midlit_Ptr ptr; // empty for runtime values
 
-    const struct midlit_Value *ref; // must be non NULL.
-                                    // NOTE: references can not be nested.
+    struct midlit_Ref ref;
 
     struct midsema_StructLit struct_;
     struct midsema_UnionLit union_;
@@ -228,12 +237,6 @@ void midlit_fprint_expr_type(FILE *out, const union midlit_ValueUnion *val,
 // switches the union based on an expr type
 void midlit_print_expr_type(const union midlit_ValueUnion *val,
                             enum midpar_ExprType type);
-/*
-void midlit_fprint_toktype(FILE *out, const union midlit_Value *val,
-                           enum midlex_TokenType type);
-void midlit_print_toktype(const union midlit_Value *val,
-                          enum midlex_TokenType type);
-*/
 void midlit_convert_value(struct midlit_Value *val,
                           const struct midpar_Type *target);
 // any values to be deinit-ed will be pushed to the deinit queue instead of
@@ -244,8 +247,17 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
 bool midlit_can_convert_value(const struct midlit_Value *val,
                               const struct midpar_Type *target);
 
-// creates a reference to another value. not to be confused with a midlit_Ptr.
-struct midlit_Value midlit_create_ref(const struct midlit_Value *self);
+// creates a weak reference to another value. not to be confused with a
+// midlit_Ptr.
+// a weak reference doesn't own the value it references and just acts as a
+// pointer to it.
+struct midlit_Value midlit_create_weak_ref(const struct midlit_Value *self);
+// creates a strong reference to another value. not to be confused with a
+// midlit_Ptr.
+// a strong reference owns the value it references and its lifetime is tied to
+// the reference itself.
+// NOTE: shallow copies self.
+struct midlit_Value midlit_create_strong_ref(struct midlit_Value *self);
 
 struct midlit_ReadIntLitInfo {
     struct mid_APInt value;

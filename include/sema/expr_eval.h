@@ -49,6 +49,9 @@ struct midlit_Value midsema_eval_aggr_init(const struct midpar_Type *type,
                                            mid_isize n_args,
                                            const struct midsema_Scope *scope,
                                            bool *failed);
+struct midlit_Value
+midsema_eval_ctor_memb_init(const struct midpar_CtorMemberInit *init,
+                            const struct midsema_Scope *scope, bool *failed);
 
 // fold expr if it's constant, otherwise folds any constant sub-expressions if
 // recursive is set to true.

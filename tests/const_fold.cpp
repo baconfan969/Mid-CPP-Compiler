@@ -111,4 +111,6 @@ void func()
     };
 
     ClassWCtor class_w_ctor = ClassWCtor(x % 3);
+
+    constexpr static int &&var = 10;
 }

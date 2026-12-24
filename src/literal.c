@@ -66,6 +66,7 @@ void midlit_value_deinit(struct midlit_Value *self)
         break;
 
     case MIDLIT_VALUE_REF:
+        midlit_ref_deinit(&self->raw_v.ref);
         break;
     }
 }
@@ -497,7 +498,7 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val)
 
     case MIDLIT_VALUE_REF:
         fprintf(out, "ref to ");
-        midlit_fprint(out, val->raw_v.ref);
+        midlit_fprint(out, val->raw_v.ref.child);
         break;
 
     case MIDLIT_VALUE_SIGNED_INT:
@@ -996,11 +997,12 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
         }
         break;
 
-    case MIDLIT_VALUE_REF:
-        struct midlit_Value cpy = midlit_copy_value(val->raw_v.ref);
-        midlit_convert_value_deinit_queue(&cpy, target, deinit_queue);
+    case MIDLIT_VALUE_REF: {
+        midgen_dynpush(deinit_queue, *val);
+        struct midlit_Value cpy = midlit_copy_value(val);
+        midlit_convert_value(&cpy, target);
         *val = cpy;
-        break;
+    } break;
 
     case MIDLIT_VALUE_SIGNED_INT:
     case MIDLIT_VALUE_UNSIGNED_INT: {
@@ -1126,7 +1128,7 @@ bool midlit_can_convert_value(const struct midlit_Value *val,
         return false;
 
     case MIDLIT_VALUE_REF:
-        return midlit_can_convert_value(val->raw_v.ref, target);
+        return midlit_can_convert_value(val->raw_v.ref.child, target);
 
     case MIDLIT_VALUE_SIGNED_INT:
     case MIDLIT_VALUE_UNSIGNED_INT:
@@ -1297,20 +1299,34 @@ struct midlit_Value midlit_create_rtval(const struct midpar_Type *type)
     return ret;
 }
 
-struct midlit_Value midlit_create_ref(const struct midlit_Value *self)
+struct midlit_Value midlit_create_weak_ref(const struct midlit_Value *self)
 {
     while (self->raw_kind == MIDLIT_VALUE_REF)
-        self = self->raw_v.ref;
+        self = self->raw_v.ref.child;
 
     return (struct midlit_Value){.raw_kind = MIDLIT_VALUE_REF,
                                  .is_rtval = self->is_rtval,
-                                 .raw_v.ref = self};
+                                 .raw_v.ref.child = self};
+}
+
+struct midlit_Value midlit_create_strong_ref(struct midlit_Value *self)
+{
+    // can't create a strong reference to another reference (what if the
+    // referenced value is already owned by someone else?)
+    assert(self->raw_kind != MIDLIT_VALUE_REF);
+
+    struct midlit_Value *tmp = mid_malloc(sizeof(*tmp));
+    *tmp = *self;
+
+    struct midlit_Value val = midlit_create_weak_ref(tmp);
+    val.raw_v.ref.owns_child = true;
+    return val;
 }
 
 enum midlit_ValueKind midlit_kind(const struct midlit_Value *self)
 {
     if (self->raw_kind == MIDLIT_VALUE_REF)
-        return midlit_kind(self->raw_v.ref);
+        return midlit_kind(self->raw_v.ref.child);
 
     return self->raw_kind;
 }
@@ -1318,7 +1334,7 @@ enum midlit_ValueKind midlit_kind(const struct midlit_Value *self)
 union midlit_ValueUnion *midlit_v(const struct midlit_Value *self)
 {
     if (self->raw_kind == MIDLIT_VALUE_REF)
-        return midlit_v(self->raw_v.ref);
+        return midlit_v(self->raw_v.ref.child);
 
     return (union midlit_ValueUnion *)&self->raw_v;
 }
@@ -1326,7 +1342,7 @@ union midlit_ValueUnion *midlit_v(const struct midlit_Value *self)
 const struct midsema_IdentPtr *midlit_ident(const struct midlit_Value *self)
 {
     if (self->raw_kind == MIDLIT_VALUE_REF)
-        return midlit_ident(self->raw_v.ref);
+        return midlit_ident(self->raw_v.ref.child);
 
     return &self->raw_ident;
 }
@@ -1334,7 +1350,7 @@ const struct midsema_IdentPtr *midlit_ident(const struct midlit_Value *self)
 enum midlit_ValueInfoKind midlit_info_kind(const struct midlit_Value *self)
 {
     if (self->raw_kind == MIDLIT_VALUE_REF)
-        return midlit_info_kind(self->raw_v.ref);
+        return midlit_info_kind(self->raw_v.ref.child);
 
     return self->raw_info_kind;
 }
@@ -1342,7 +1358,7 @@ enum midlit_ValueInfoKind midlit_info_kind(const struct midlit_Value *self)
 union midlit_ValueInfo *midlit_info(const struct midlit_Value *self)
 {
     if (self->raw_kind == MIDLIT_VALUE_REF)
-        return midlit_info(self->raw_v.ref);
+        return midlit_info(self->raw_v.ref.child);
 
     return (union midlit_ValueInfo *)&self->raw_info;
 }
@@ -1353,4 +1369,13 @@ bool midlit_raw_is_rtval(const struct midlit_Value *self)
         return false;
 
     return self->is_rtval;
+}
+
+void midlit_ref_deinit(struct midlit_Ref *self)
+{
+    if (self->owns_child) {
+        struct midlit_Value *child = (struct midlit_Value *)self->child;
+        midlit_value_deinit(child);
+        free(child);
+    }
 }

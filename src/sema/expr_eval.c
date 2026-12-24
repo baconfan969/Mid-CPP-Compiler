@@ -7,6 +7,7 @@
 #include "ints.h"
 #include "literal.h"
 #include "macros.h"
+#include "mid_alloc.h"
 #include "parser/ast.h"
 #include "parser/class.h"
 #include "parser/expr.h"
@@ -51,6 +52,28 @@ static struct midlit_Value eval_call_to_func(
     mid_isize n_args, const struct midsema_Scope *scope,
     struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
     bool *failed, int recursion_depth);
+
+static void handle_refs_ex(struct midlit_Value *val, bool expects_ref,
+                           bool preserve_ref,
+                           struct midlit_ValueVec *deinit_queue)
+{
+    if (expects_ref) {
+        if (val->raw_kind != MIDLIT_VALUE_REF)
+            *val = midlit_create_strong_ref(val);
+    } else if (!preserve_ref && val->raw_kind == MIDLIT_VALUE_REF) {
+        midgen_dynpush(deinit_queue, *val);
+        *val = midlit_copy_value(val);
+    }
+}
+
+// automatically wraps val in a reference if target is a reference, and
+// unwraps any references around val if target isnt a reference.
+static void handle_refs(struct midlit_Value *val,
+                        const struct midpar_Type *target,
+                        struct midlit_ValueVec *deinit_queue)
+{
+    handle_refs_ex(val, midsema_type_is_ref(target), false, deinit_queue);
+}
 
 // returns a ptr to the subscripted element
 static struct midlit_Value eval_subscr_ref(const struct midlit_Value *lhs,
@@ -139,7 +162,7 @@ static struct midlit_Value get_ident_value(const struct midpar_Expr *expr,
     if (*failed)
         return (struct midlit_Value){};
 
-    return midlit_create_ref(raw);
+    return midlit_create_weak_ref(raw);
 }
 
 static struct midlit_Value create_nullptr_val()
@@ -159,7 +182,7 @@ static struct midlit_Value eval_leaf(const struct midpar_Expr *expr,
     else if (midsema_is_numlit(expr->type))
         return midlit_copy_value(&expr->info.val);
     else if (midsema_is_strlit(expr->type))
-        return midlit_create_ref(&expr->info.val);
+        return midlit_create_weak_ref(&expr->info.val);
     else if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
         return get_ident_value(expr, scope, f_args, failed);
 
@@ -239,7 +262,7 @@ static struct midlit_Value eval_memb_sel(const struct midpar_Expr *expr,
     if (*failed)
         return (struct midlit_Value){};
 
-    return midlit_create_ref(val);
+    return midlit_create_weak_ref(val);
 }
 
 static struct midlit_Value *ref_eval_memb_sel(
@@ -780,10 +803,6 @@ static struct FuncArgValVec get_func_arg_vals(
         if (*failed)
             goto failure;
 
-        if (!midsema_type_is_ref(&param->type))
-            midlit_convert_value_deinit_queue(&arg_val.val, &param->type,
-                                              deinit_queue);
-
         midgen_dynpush(&arg_vals, arg_val);
     }
 
@@ -800,9 +819,6 @@ static struct FuncArgValVec get_func_arg_vals(
         *failed = midsema_var_initialize(def_arg, &arg_val.val);
         if (*failed)
             goto failure;
-
-        midlit_convert_value_deinit_queue(&arg_val.val, &param->type,
-                                          deinit_queue);
 
         midgen_dynpush(&arg_vals, arg_val);
     }
@@ -847,8 +863,7 @@ static struct midlit_Value eval_regular_func_call(
     if (*failed)
         return (struct midlit_Value){};
 
-    if (!midsema_type_is_ref(&func->ret))
-        midlit_convert_value_deinit_queue(&val, &func->ret, deinit_queue);
+    handle_refs(&val, &func->ret, deinit_queue);
     return val;
 }
 
@@ -862,22 +877,40 @@ static struct midlit_Value eval_ctor_memb_init(
         return (struct midlit_Value){};
     }
 
-    if (init->ctor)
-        return eval_call_to_func(init->ctor, init->args, init->n_args, scope,
-                                 deinit_queue, f_args, failed,
-                                 recursion_depth + 1);
-
-    if (init->n_args == 0) {
-        struct midlit_Value val = {};
+    struct midlit_Value val = {};
+    if (init->ctor) {
+        val = eval_call_to_func(init->ctor, init->args, init->n_args, scope,
+                                deinit_queue, f_args, failed,
+                                recursion_depth + 1);
+    } else if (init->n_args == 0) {
         *failed = !midsema_type_constexpr_value_init(&init->field->type, &val);
-        return val;
     } else if (init->n_args == 1) {
-        return eval_expr(&init->args[0], scope, deinit_queue, f_args, failed,
-                         recursion_depth);
+        val = eval_expr(&init->args[0], scope, deinit_queue, f_args, failed,
+                        recursion_depth);
+    } else {
+        *failed = true;
     }
 
-    *failed = true;
-    return (struct midlit_Value){};
+    if (*failed)
+        return (struct midlit_Value){};
+
+    handle_refs(&val, &init->field->type, deinit_queue);
+    return val;
+}
+
+struct midlit_Value
+midsema_eval_ctor_memb_init(const struct midpar_CtorMemberInit *init,
+                            const struct midsema_Scope *scope, bool *failed)
+{
+    *failed = false;
+
+    struct midlit_ValueVec deinit_queue = {};
+
+    struct midlit_Value val =
+        eval_ctor_memb_init(init, nullptr, scope, &deinit_queue, failed, 0);
+
+    midgen_dyndeinit(&deinit_queue, midlit_value_deinit);
+    return val;
 }
 
 static const struct midpar_CtorMemberInit *
@@ -922,16 +955,6 @@ static struct midlit_Value eval_struct_ctor_call(
         if (*failed)
             goto failure;
 
-        if (midsema_type_is_ref(&dfields.arr[i]->type)) {
-            if (field->raw_kind != MIDLIT_VALUE_REF) {
-                *failed = true;
-                goto failure;
-            }
-        } else if (field->raw_kind == MIDLIT_VALUE_REF) {
-            midgen_dynpush(deinit_queue, *field);
-            *field = midlit_copy_value(field);
-        }
-
         field->raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
         field->raw_info.struct_ = midlit_get_struct_info(&val.raw_v.struct_);
     }
@@ -971,7 +994,7 @@ static struct midlit_Value eval_ctor_call(const struct midpar_FuncDecl *ctor,
         return (struct midlit_Value){};
     }
 
-    struct midpar_Class *class_ = &midpar_func_parent(ctor)->node->class_;
+    struct midpar_Class *class_ = midsema_get_method_class(ctor);
     if (class_->type == MIDPAR_CLASSTYPE_UNION)
         MID_CRASH("evaluating union ctor calls not implemented yet");
     else
@@ -1011,16 +1034,6 @@ static struct midlit_Value eval_call_to_func(
     } else {
         res = eval_regular_func_call(func, &arg_vals, deinit_queue, failed,
                                      recursion_depth);
-    }
-
-    if (midsema_type_is_ref(&func->ret)) {
-        if (res.raw_kind != MIDLIT_VALUE_REF) {
-            *failed = true;
-            res = (struct midlit_Value){};
-        }
-    } else if (res.raw_kind == MIDLIT_VALUE_REF) {
-        midgen_dynpush(deinit_queue, res);
-        res = midlit_copy_value(&res);
     }
 
     for (int i = 0; i < arg_vals.len; ++i)
@@ -1105,11 +1118,12 @@ static struct midlit_Value aggr_init_array(const struct midpar_Type *arr,
             *failed = !midsema_type_constexpr_value_init(&arr->array->elem,
                                                          &arr_val->elems[i]);
 
-        arr_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
-        arr_val->elems[i].raw_info.arr = midlit_get_arr_info(arr_val);
-
         if (*failed)
             goto failure;
+
+        handle_refs(&arr_val->elems[i], &arr->array->elem, deinit_queue);
+        arr_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+        arr_val->elems[i].raw_info.arr = midlit_get_arr_info(arr_val);
     }
 
     return val;
@@ -1149,12 +1163,14 @@ static struct midlit_Value aggr_init_struct(
             *failed = !midsema_type_constexpr_value_init(
                 &dfields.arr[i]->type, &struct_val->dfields[i]);
 
+        if (*failed)
+            goto failure;
+
+        handle_refs(&struct_val->dfields[i], &dfields.arr[i]->type,
+                    deinit_queue);
         struct_val->dfields[i].raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
         struct_val->dfields[i].raw_info.struct_ =
             midlit_get_struct_info(struct_val);
-
-        if (*failed)
-            goto failure;
     }
 
     midgen_dyndeinit(&dfields);
@@ -1205,11 +1221,12 @@ static struct midlit_Value aggr_init_union(const struct midpar_Type *union_,
             *ct->val = eval_expr(&args[0], scope, deinit_queue, f_args, failed,
                                  recursion_depth);
 
-        ct->val->raw_info_kind = MIDLIT_VALUE_INFO_UNION;
-        ct->val->raw_info.union_ = midlit_get_union_info(union_val);
-
         if (*failed)
             goto failure;
+
+        handle_refs(ct->val, &ct->active_field->type, deinit_queue);
+        ct->val->raw_info_kind = MIDLIT_VALUE_INFO_UNION;
+        ct->val->raw_info.union_ = midlit_get_union_info(union_val);
     }
 
     midgen_dyndeinit(&dfields);
@@ -1271,7 +1288,7 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
 
     if (expr->type == MIDPAR_EXPRTYPE_CONST_FOLD)
         return expr->valtype == MIDPAR_EXPRVALUE_LVALUE
-                   ? midlit_create_ref(&expr->info.val)
+                   ? midlit_create_weak_ref(&expr->info.val)
                    : midlit_copy_value(&expr->info.val);
 
     // TODO: add support for operator overloading
@@ -1318,31 +1335,12 @@ struct midlit_Value midsema_eval_expr_ex(const struct midpar_Expr *expr,
     struct midlit_Value res =
         eval_expr(expr, scope, &deinit_queue, nullptr, failed, 0);
 
+    if (!*failed)
+        handle_refs_ex(&res, return_ref, preserve_ref, &deinit_queue);
+    else
+        res = (struct midlit_Value){};
+
     midgen_dyndeinit(&deinit_queue, midlit_value_deinit);
-
-    if (*failed)
-        return (struct midlit_Value){};
-
-    if (return_ref) {
-        // res should already be a reference, cuz else it's a new value created
-        // within the scope of the current expression in which case it cant be
-        // referenced without pointer invalidation when this function ends.
-        if (res.raw_kind != MIDLIT_VALUE_REF) {
-            *failed = true;
-            midlit_value_deinit(&res);
-            res = (struct midlit_Value){};
-        }
-    } else {
-        if (!preserve_ref && res.raw_kind == MIDLIT_VALUE_REF)
-            res = midlit_copy_value(&res);
-
-        if (res.is_rtval && res.raw_kind != MIDLIT_VALUE_REF) {
-            *failed = true;
-            midlit_value_deinit(&res);
-            res = (struct midlit_Value){};
-        }
-    }
-
     return res;
 }
 
