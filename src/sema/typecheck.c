@@ -26,6 +26,7 @@
 #include "sema/lookup.h"
 #include "sema/scope.h"
 #include "sema/storage_duration.h"
+#include "sema/template.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
 #include "sema/var.h"
@@ -83,8 +84,14 @@ struct midpar_Type midsema_node_type(const struct midpar_ASTNode *node)
     } else if (node->type == MIDPAR_ASTNODETYPE_CLASS) {
         return class_node_type(node);
     } else if (node->type == MIDPAR_ASTNODETYPE_TMPLT_PARAM) {
-        assert(node->tmplt_param.kind == MIDPAR_TMPLTPARAM_NONTYPE);
-        return midpar_copy_type(&node->tmplt_param.non_type.type);
+        assert(node->tmplt_param.kind != MIDPAR_TMPLTPARAM_TMPLT);
+        if (node->tmplt_param.kind == MIDPAR_TMPLTPARAM_NONTYPE) {
+            return midpar_copy_type(&node->tmplt_param.non_type.type);
+        } else {
+            struct midsema_Ident *ident =
+                midsema_tmplt_param_ident(&node->tmplt_param);
+            return midpar_create_templated_type(midsema_create_identptr(ident));
+        }
     } else {
         MID_CRASH("fetching the data type of this type of node not supported");
     }

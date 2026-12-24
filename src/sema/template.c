@@ -23,6 +23,24 @@ struct midsema_Ident *midsema_tmplt_ident(const struct midpar_Tmplt *self)
     return &self->scope->idents.arr[self->scope->idents.len - 1];
 }
 
+struct midsema_Ident *
+midsema_tmplt_param_ident(const struct midpar_TmpltParam *self)
+{
+    const struct midpar_Tmplt *parent = &MIDPAR_GET_PARENT(self)->tmplt;
+    assert(MIDPAR_GET_TYPE(parent) == MIDPAR_ASTNODETYPE_TMPLT);
+
+    switch (self->kind) {
+    case MIDPAR_TMPLTPARAM_NONTYPE:
+        return &parent->scope->idents.arr[self->non_type.ident_idx];
+
+    case MIDPAR_TMPLTPARAM_TYPE:
+        return &parent->scope->idents.arr[self->type.ident_idx];
+
+    case MIDPAR_TMPLTPARAM_TMPLT:
+        return &parent->scope->idents.arr[self->tmplt.ident_idx];
+    }
+}
+
 static const char *tmplt_param_name(const struct midpar_TmpltParam *param)
 {
     switch (param->kind) {

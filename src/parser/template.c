@@ -368,6 +368,8 @@ void parse_tmplt_param(struct midpar_TmpltParam *self,
     MIDPAR_GET_START(self) = start;
     MIDPAR_GET_TYPE(self) = MIDPAR_ASTNODETYPE_TMPLT_PARAM;
 
+    printf("start at %d:%d\n", start->pos.line, start->pos.column);
+
     if (start->type == MIDLEX_TOKENTYPE_TEMPLATE) {
         self->kind = MIDPAR_TMPLTPARAM_TMPLT;
         parse_tmplt_tmplt_param(&self->tmplt, scope, start, out_end, allocs,
