@@ -36,15 +36,11 @@ bool midsema_var_is_constexpr(const struct midpar_VarDeclInst *self)
 
 bool midsema_var_is_const(const struct midpar_VarDeclInst *self)
 {
-    if (midsema_type_is_array(&self->type))
-        return self->type.array->elem.dquals.arr[0].is_const;
     return self->type.dquals.arr[0].is_const;
 }
 
 bool midsema_var_is_volatile(const struct midpar_VarDeclInst *self)
 {
-    if (midsema_type_is_array(&self->type))
-        return self->type.array->elem.dquals.arr[0].is_volatile;
     return self->type.dquals.arr[0].is_volatile;
 }
 

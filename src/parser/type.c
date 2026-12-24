@@ -526,8 +526,12 @@ static struct midpar_Type create_array(struct midpar_Type *elem)
 {
     struct midpar_Type type =
         midpar_create_simple_type(MIDPAR_TYPESPEC_ARRAY, 0);
+
     type.array = mid_calloc(1, sizeof(*type.array));
     type.array->elem = *elem;
+
+    type.squals = type.array->elem.squals;
+    type.dquals.arr[0] = type.array->elem.dquals.arr[0];
 
     return type;
 }
@@ -537,6 +541,7 @@ static struct midpar_Type create_fptr(struct midpar_Type *ret)
 {
     struct midpar_Type type =
         midpar_create_simple_type(MIDPAR_TYPESPEC_FPTR, 0);
+
     type.fptr = mid_calloc(1, sizeof(*type.fptr));
     type.fptr->ret = *ret;
 
