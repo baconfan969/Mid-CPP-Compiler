@@ -1192,6 +1192,7 @@ static void typecheck_memb_sel(struct midpar_Expr *expr,
 {
     auto lhs = &expr->info.args.arr[0];
     auto rhs = &expr->info.args.arr[1];
+    rhs->typechecked = true;
 
     typecheck_expr(lhs, scope, diags, false);
     if (!midsema_type_is_typecheckable(&lhs->ret)) {
