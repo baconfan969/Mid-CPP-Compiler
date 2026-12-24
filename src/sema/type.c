@@ -1678,9 +1678,10 @@ static bool int_can_hold_int(enum midpar_TypeSpec dest,
     return dest_signed == src_signed;
 }
 
-bool can_non_narrowing_implicit_conv_floats(enum midpar_TypeSpec dest,
-                                            enum midpar_TypeSpec src,
-                                            const struct midlit_Value *src_val)
+static bool
+can_non_narrowing_implicit_conv_floats(enum midpar_TypeSpec dest,
+                                       enum midpar_TypeSpec src,
+                                       const struct midlit_Value *src_val)
 {
     if (!float_is_smaller(dest, src))
         return true;
@@ -1692,9 +1693,10 @@ bool can_non_narrowing_implicit_conv_floats(enum midpar_TypeSpec dest,
         return false;
 }
 
-bool can_non_narrowing_implicit_conv_ints(enum midpar_TypeSpec dest,
-                                          enum midpar_TypeSpec src,
-                                          const struct midlit_Value *src_val)
+static bool
+can_non_narrowing_implicit_conv_ints(enum midpar_TypeSpec dest,
+                                     enum midpar_TypeSpec src,
+                                     const struct midlit_Value *src_val)
 {
     if (int_can_hold_int(dest, src))
         return true;
@@ -1718,9 +1720,10 @@ bool can_non_narrowing_implicit_conv_ints(enum midpar_TypeSpec dest,
         return dest_signed == src_signed;
 }
 
-bool can_non_narrowing_implicit_conv_int_to_float(
-    enum midpar_TypeSpec dest, enum midpar_TypeSpec src,
-    const struct midlit_Value *src_val)
+static bool
+can_non_narrowing_implicit_conv_int_to_float(enum midpar_TypeSpec dest,
+                                             enum midpar_TypeSpec src,
+                                             const struct midlit_Value *src_val)
 {
     if (!src_val)
         return false;
@@ -1877,25 +1880,6 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_conv_rank(
     return rank;
 }
 
-// out_conv_type            - the converted to type, can NOT be NULL.
-static bool can_do_lvalue_to_rvalue_conv(const struct midpar_Type *type,
-                                         struct midpar_Type *out_conv_type)
-{
-    if (!midsema_type_is_func(type) && !midsema_type_is_array(type)) {
-        if (midsema_type_is_incomplete(type))
-            return false;
-        else if (midsema_type_is_class(type))
-            *out_conv_type = midpar_copy_type(type);
-        else
-            *out_conv_type = midsema_cv_unqualify_type(type);
-    } else {
-        // FIXME: handle the rest of the cases
-        return false;
-    }
-
-    return true;
-}
-
 static struct midpar_Type arr_to_ptr_conv(const struct midpar_Type *arr)
 {
     struct midpar_Type ptr = midpar_copy_type(&arr->array->elem);
@@ -2000,31 +1984,54 @@ static bool can_do_qual_conversion(const struct midpar_Type *dest,
     return true;
 }
 
+// out_conv_type            - the converted to type, can NOT be NULL.
+// returns:
+// MIDSEMA_TYPE_CONV_EXACT_MATCH    - if the type was unchanged (excluding cv
+//                                    qualifiers).
+// MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH - if the type was modified (like array
+//                                        decay).
+// MIDSEMA_TYPE_CONV_FAILURE        - if the conversion failed.
+static enum midsema_TypeConvRank
+lvalue_to_rvalue_conv(const struct midpar_Type *type,
+                      struct midpar_Type *out_conv_type)
+{
+    *out_conv_type = (struct midpar_Type){};
+
+    if (midsema_type_is_func(type)) {
+        // FIXME: implement func to fptr conversion
+        return MIDSEMA_TYPE_CONV_FAILURE;
+    } else if (midsema_type_is_array(type)) {
+        *out_conv_type = arr_to_ptr_conv(type);
+        return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
+    } else {
+        if (midsema_type_is_incomplete(type))
+            return MIDSEMA_TYPE_CONV_FAILURE;
+        else if (midsema_type_is_class(type))
+            *out_conv_type = midpar_copy_type(type);
+        else
+            *out_conv_type = midsema_cv_unqualify_type(type);
+        return MIDSEMA_TYPE_CONV_EXACT_MATCH;
+    }
+}
+
 enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
 {
-    if (midsema_types_have_same_base(dest, src, true))
-        return MIDSEMA_TYPE_CONV_EXACT_MATCH;
-
     enum midsema_TypeConvRank rank = MIDSEMA_TYPE_CONV_FAILURE;
     struct midpar_Type cur = {};
 
-    if (midsema_type_is_func(src)) {
-        // FIXME: implement func to fptr conversion
-        goto end;
-    } else if (midsema_type_is_array(src)) {
-        cur = arr_to_ptr_conv(src);
-    } else if (midsema_is_glvalue(src_val_cat) && expects_prvalue) {
-        if (!can_do_lvalue_to_rvalue_conv(src, &cur))
+    if (expects_prvalue && midsema_is_glvalue(src_val_cat)) {
+        enum midsema_TypeConvRank cat_conv_rank =
+            lvalue_to_rvalue_conv(src, &cur);
+        if (cat_conv_rank == MIDSEMA_TYPE_CONV_FAILURE) {
             goto end;
+        } else if (midsema_types_have_same_base(dest, &cur, true)) {
+            rank = cat_conv_rank;
+            goto end;
+        }
     } else {
         cur = midpar_copy_type(src);
-    }
-
-    if (midsema_types_have_same_base(dest, &cur, true)) {
-        rank = MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
-        goto end;
     }
 
     bool did_prom = true;
