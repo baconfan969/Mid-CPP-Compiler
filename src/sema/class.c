@@ -1595,7 +1595,6 @@ bool midsema_class_implicit_default_ctor_is_deleted(
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
         struct midpar_VarDeclInst *field = dfields.arr[i];
-
         bool is_variant = field_is_variant(field);
 
         if (is_variant && !midsema_var_is_const(field))
@@ -1611,13 +1610,13 @@ bool midsema_class_implicit_default_ctor_is_deleted(
             is_deleted = true;
             break;
         } else if (!brace_or_eq && midsema_type_is_class(&field->type)) {
-            const struct midpar_Class *class_ =
+            const struct midpar_Class *subobj =
                 &midsema_deref_identptr(&field->type.named)->def->class_;
             enum midpar_ClassAccess priviledge = midsema_class_get_priviledge(
-                class_,
+                subobj,
                 midsema_deref_identptr(&self->ident)->class_info.def_scope);
-            if (!class_ ||
-                !midsema_class_is_default_constructible(class_, priviledge)) {
+            if (!subobj || !midsema_class_is_destructible(subobj, priviledge) ||
+                !midsema_class_is_default_constructible(subobj, priviledge)) {
                 is_deleted = true;
                 break;
             }
@@ -1631,7 +1630,7 @@ bool midsema_class_implicit_default_ctor_is_deleted(
 
     // if all variant members are const then the implicitly declared default
     // ctor is deleted
-    if (!found_nonconst_variant)
+    if (midsema_class_is_union_like(self) && !found_nonconst_variant)
         is_deleted = true;
 
     midgen_dyndeinit(&dfields);

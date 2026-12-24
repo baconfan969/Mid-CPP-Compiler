@@ -24,10 +24,18 @@ public:
     Test();
 };
 
+class Copyable {
+public:
+    int x, y, z;
+};
+
 int main()
 {
     NonMovable var, other;
     var = other;
+
+    Copyable cpyable, other_cpyable;
+    cpyable = other_cpyable;
 }
 
 // Base var;
