@@ -407,7 +407,7 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
     } else if (missing_spec) {
         midgen_dynpush(diags,
                        middiag_expected_token_err("type specifier", start));
-        ret.spec = MIDPAR_TYPESPEC_INVALID;
+        ret.spec = MIDPAR_TYPESPEC_UNKNOWN;
     }
 
     if (is_signed)
