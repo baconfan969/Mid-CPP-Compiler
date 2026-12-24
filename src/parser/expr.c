@@ -913,6 +913,8 @@ struct midpar_Expr midpar_copy_expr(const struct midpar_Expr *expr)
         for (mid_isize i = 0; i < expr->info.args.len; ++i)
             midgen_dynpush(&ret.info.args,
                            midpar_copy_expr(&expr->info.args.arr[i]));
+    } else if (midsema_expr_uses_val(expr->type)) {
+        ret.info.val = midlit_copy_value(&expr->info.val);
     }
 
     return ret;

@@ -122,7 +122,7 @@ struct midpar_TypeFPtr {
 struct midpar_TypeArray {
     struct midpar_Type elem;
     uint64_t len;
-    struct midpar_Expr *len_expr;
+    struct midpar_Expr *len_expr; // manually malloc'd
 };
 
 struct midpar_ASTNode;
@@ -154,9 +154,9 @@ struct midpar_Type midpar_parse_type_no_base(
     struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
 struct midpar_Type midpar_copy_type(const struct midpar_Type *type);
 struct midpar_TypeFPtr
-midpar_copy_fptr_type(const struct midpar_TypeFPtr *fptr);
+midpar_copy_fptr_type(const struct midpar_TypeFPtr *type);
 struct midpar_TypeArray
-midpar_copy_array_type(const struct midpar_TypeArray *array);
+midpar_copy_array_type(const struct midpar_TypeArray *type);
 // can the token be the start of a type?
 bool midpar_valid_type_start(midlex_TokenIter tok,
                              const struct midsema_Scope *scope);

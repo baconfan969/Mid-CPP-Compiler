@@ -9,10 +9,12 @@
 #include "parser/expr_type.h"
 #include "parser/func_decl.h"
 #include "parser/namespace.h"
+#include "parser/template.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
 #include "position.h"
 #include "sema/expr.h"
+#include "sema/ident.h"
 #include "sema/init_kind.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
@@ -510,6 +512,75 @@ static void log_expr_node(const struct midpar_Expr *expr, FILE *out, int indent)
     fprintf(out, "\n\n");
 }
 
+static void log_tmplt_base(const struct midpar_Tmplt *tmplt, FILE *out);
+
+static void log_tmplt_param(const struct midpar_TmpltParam *param, FILE *out)
+{
+    switch (param->kind) {
+    case MIDPAR_TMPLTPARAM_TYPE:
+        fprintf(out, "typename%s %s", param->type.variadic ? "..." : "",
+                param->type.name);
+        if (param->type.def_arg) {
+            char *def_arg = midsema_type_to_str(param->type.def_arg, nullptr);
+            fprintf(out, " = %s", def_arg);
+            free(def_arg);
+        }
+        break;
+
+    case MIDPAR_TMPLTPARAM_NONTYPE: {
+        char *type = midsema_type_to_str(&param->non_type.type, nullptr);
+        fprintf(out, "%s%s %s", type, param->non_type.variadic ? "..." : "",
+                param->non_type.name);
+
+        if (param->non_type.def_arg) {
+            fprintf(out, " = ");
+            log_expr(param->non_type.def_arg, out);
+        }
+        free(type);
+    } break;
+
+    case MIDPAR_TMPLTPARAM_TMPLT:
+        log_tmplt_base(param->tmplt.tmplt, out);
+        fprintf(out, "%s %s\n", param->tmplt.variadic ? "..." : "",
+                param->tmplt.name);
+
+        if (!midsema_is_identptr_null(&param->tmplt.def_arg)) {
+            fprintf(out, " = %s",
+                    midsema_deref_identptr(&param->tmplt.def_arg)->name);
+        }
+    }
+}
+
+static void log_tmplt_base(const struct midpar_Tmplt *tmplt, FILE *out)
+{
+    fprintf(out, "template <");
+
+    for (mid_isize i = 0; i < tmplt->params.len; ++i) {
+        if (i > 0)
+            fprintf(out, ", ");
+        log_tmplt_param(tmplt->params.arr[i], out);
+    }
+
+    fprintf(out, ">");
+}
+
+static void log_tmplt_node(const struct midpar_Tmplt *tmplt, FILE *out,
+                           int indent)
+{
+    log_w_indent(out, indent, "");
+    log_tmplt_base(tmplt, out);
+    fprintf(out, "\n");
+
+    if (tmplt->child)
+        midpar_log_node(tmplt->child, out, indent);
+
+    int next_indent = indent + 4;
+    for (mid_isize i = 0; i < tmplt->insts.len; ++i) {
+        log_w_indent(out, next_indent, "TEMPLATE INSTANCE:\n");
+        midpar_log_node(tmplt->insts.arr[i].inst, out, next_indent);
+    }
+}
+
 void midpar_log_node(const struct midpar_ASTNode *node, FILE *out, int indent)
 {
     if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL)
@@ -524,6 +595,8 @@ void midpar_log_node(const struct midpar_ASTNode *node, FILE *out, int indent)
         log_return_node(&node->ret, out, indent);
     else if (node->type == MIDPAR_ASTNODETYPE_EXPR)
         log_expr_node(&node->expr, out, indent);
+    else if (node->type == MIDPAR_ASTNODETYPE_TMPLT)
+        log_tmplt_node(&node->tmplt, out, indent);
     else if (node->type == MIDPAR_ASTNODETYPE_NULL)
         log_w_indent(out, indent, "(NULL EXPR)\n");
 }

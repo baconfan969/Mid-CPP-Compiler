@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ints.h"
 #include "parser/expr.h"
 #include "parser/expr_type.h"
 #include "parser/func_decl.h"
@@ -42,6 +41,7 @@ int32_t midsema_op_precedence(enum midpar_ExprType op);
 bool midsema_op_ltr_assoc(enum midpar_ExprType op);
 
 bool midsema_expr_uses_args(enum midpar_ExprType type);
+bool midsema_expr_uses_val(enum midpar_ExprType type);
 
 // replaces src with an implicit cast from src to (cvref unqualified if rank
 // is not MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH) dest.

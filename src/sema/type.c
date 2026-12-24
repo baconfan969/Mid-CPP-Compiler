@@ -137,12 +137,18 @@ const char *midsema_typespec_to_str(enum midpar_TypeSpec spec)
     case MIDPAR_TYPESPEC_ENUM:
         return "enum";
 
+    case MIDPAR_TYPESPEC_TEMPLATED:
+        return "<templated-type>";
+
+    case MIDPAR_TYPESPEC_UNKNOWN:
+        return "<unknown-type>";
+
     case MIDPAR_TYPESPEC_INVALID:
+        return "<invalid-type>";
+
     case MIDPAR_TYPESPEC_FUNC:
     case MIDPAR_TYPESPEC_FPTR:
     case MIDPAR_TYPESPEC_ARRAY:
-    case MIDPAR_TYPESPEC_TEMPLATED:
-    case MIDPAR_TYPESPEC_UNKNOWN:
         printf("spec = %d\n", spec);
         MID_CRASH("can't convert type spec to str");
         return "INVALID-TYPE";

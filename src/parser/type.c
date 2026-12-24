@@ -48,6 +48,10 @@ void midpar_type_deinit(struct midpar_Type *self)
         midpar_type_deinit(&self->fptr->ret);
         free(self->fptr);
     } else if (self->spec == MIDPAR_TYPESPEC_ARRAY) {
+        if (self->array->len_expr) {
+            midpar_expr_deinit(self->array->len_expr);
+            free(self->array->len_expr);
+        }
         midpar_type_deinit(&self->array->elem);
         free(self->array);
     }
@@ -480,6 +484,10 @@ midpar_copy_array_type(const struct midpar_TypeArray *arr)
     struct midpar_TypeArray ret = {};
     ret.elem = midpar_copy_type(&arr->elem);
     ret.len = arr->len;
+    if (arr->len_expr) {
+        ret.len_expr = mid_malloc(sizeof(*ret.len_expr));
+        *ret.len_expr = midpar_copy_expr(arr->len_expr);
+    }
     return ret;
 }
 
@@ -507,7 +515,7 @@ static void parse_array_brackets(midlex_TokenIter lbracket,
 {
     midlex_TokenIter rbracket = lbracket + 1;
     if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET) {
-        midgen_bumpmalloc(&allocs->expr, &res->array->len_expr);
+        res->array->len_expr = mid_malloc(sizeof(*res->array->len_expr));
         *res->array->len_expr = midpar_parse_assign_expr(
             lbracket + 1, &rbracket, scope, allocs, diags);
     }

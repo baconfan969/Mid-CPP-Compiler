@@ -12,9 +12,12 @@ template <typename T, typename U> class ClassTmplt {
 public:
     T memb;
     U &var_a, &&var_b;
+
+    ClassTmplt();
 };
 
 int main()
 {
     ClassTmplt<const char32_t *, unsigned long long> var;
+    ClassTmplt<int, char[10 - 2]> var_2;
 }
