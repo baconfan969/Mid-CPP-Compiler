@@ -18,6 +18,9 @@ static bool decl_is_typedef(const struct midpar_VarDecl *decl)
 enum midsema_FuncConstexprSuitability
 midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
 {
+    self = midsema_get_func_definition(self);
+    assert(self);
+
     if (self->quals.is_delete || self->quals.is_default)
         return MIDSEMA_FUNC_CONSTEXPR_SUITABLE;
 
@@ -234,13 +237,19 @@ midsema_func_implicit_this_type(const struct midpar_FuncDecl *self)
 bool midsema_func_is_main(const struct midpar_FuncDecl *self)
 {
     return self->param_scope->parent->type == MIDSEMA_SCOPETYPE_ROOT &&
-           !strcmp(self->name, "main");
+           self->name && !strcmp(self->name, "main");
 }
 
 bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self)
 {
-    return !self->implicitly_declared && !self->quals.is_default &&
-           !self->quals.is_delete;
+    if (self->implicitly_declared)
+        return false;
+
+    self = midsema_get_func_definition(self);
+    if (!self)
+        return true;
+
+    return !self->quals.is_default && !self->quals.is_delete;
 }
 
 struct midpar_FuncDecl *
