@@ -83,6 +83,7 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
         midsema_struct_lit_deinit(out_val);
         *out_val = (struct midsema_StructLit){};
     }
+
     midgen_dyndeinit(&dfields);
     return !failed;
 }

@@ -1277,8 +1277,13 @@ static bool constexpr_default_init_arr(const struct midpar_Type *type,
         return false;
     }
 
+    out_val->elems[0].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+    out_val->elems[0].raw_info.arr = midlit_get_arr_info(out_val);
+
     for (uint_least64_t i = 1; i < out_val->len; ++i) {
         out_val->elems[i] = midlit_copy_value(&out_val->elems[0]);
+        out_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+        out_val->elems[i].raw_info.arr = midlit_get_arr_info(out_val);
     }
 
     return true;
@@ -1299,8 +1304,13 @@ static bool constexpr_value_init_arr(const struct midpar_Type *type,
         return false;
     }
 
+    out_val->elems[0].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+    out_val->elems[0].raw_info.arr = midlit_get_arr_info(out_val);
+
     for (uint_least64_t i = 1; i < out_val->len; ++i) {
         out_val->elems[i] = midlit_copy_value(&out_val->elems[0]);
+        out_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+        out_val->elems[i].raw_info.arr = midlit_get_arr_info(out_val);
     }
 
     return true;
@@ -1309,6 +1319,8 @@ static bool constexpr_value_init_arr(const struct midpar_Type *type,
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_Value *out_val)
 {
+    *out_val = (struct midlit_Value){};
+
     if (midsema_type_is_ref(type)) {
         return false;
     } else if (midsema_n_indir(type) > 0) {
@@ -1337,6 +1349,8 @@ bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
 bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
                                        struct midlit_Value *out_val)
 {
+    *out_val = (struct midlit_Value){};
+
     if (midsema_type_is_ref(type)) {
         return false;
     } else if (midsema_n_indir(type) > 0) {

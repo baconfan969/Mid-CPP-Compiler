@@ -73,6 +73,6 @@ target_include_directories(mcppc-lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../incl
 target_compile_definitions(mcppc-lib PUBLIC
     MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE=mid_isize
     MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE=mid_isize
-    #MIDPAR_DEBUG_LOG_NODES    # enable to print basic info about AST nodes
+    #MIDPAR_DEBUG_LOG_NODES     # enable to print basic info about AST nodes
     #MIDPAR_DEBUG_LOG_CALLS     # enable to print basic info about func calls
 )

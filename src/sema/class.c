@@ -1139,7 +1139,8 @@ static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
 
     const struct midsema_Scope *scope =
         midpar_func_ident(ctor)->func_info.def_scope;
-    assert(scope);
+    if (!scope)
+        return false;
 
     for (mid_isize i = 0; i < ctor->memb_inits.len; ++i) {
         const struct midpar_CtorMemberInit *init = ctor->memb_inits.arr[i];
