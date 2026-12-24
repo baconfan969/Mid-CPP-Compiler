@@ -1,5 +1,8 @@
 class NonMovable {
     NonMovable(NonMovable &&) = delete;
+
+public:
+    NonMovable();
 };
 
 class Base {
@@ -9,11 +12,23 @@ class Base {
     int &&ref;
 
     Base(Base &) = default;
+
+public:
+    Base();
 };
 
 class Test : Base {
     NonMovable field;
+
+public:
+    Test();
 };
+
+int main()
+{
+    NonMovable var, other;
+    var = other;
+}
 
 // Base var;
 

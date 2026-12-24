@@ -124,21 +124,23 @@ bool midsema_class_can_explicit_convert_from(
     const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
 bool midsema_class_is_copyable(const struct midpar_Class *self,
                                enum midpar_ClassAccess priviledge);
-bool midsema_class_is_trivially_copyable(const struct midpar_Class *self,
-                                         enum midpar_ClassAccess priviledge);
 bool midsema_class_is_movable(const struct midpar_Class *self,
                               enum midpar_ClassAccess priviledge);
-bool midsema_class_is_trivially_movable(const struct midpar_Class *self,
-                                        enum midpar_ClassAccess priviledge);
-// out_ctor                 - optional, set to the copy constructor if its
-//                            user declared.
+// out_ctor                 - optional, the ctor to be used
 bool midsema_class_can_copy_init(const struct midpar_Class *self,
                                  const struct midpar_Expr *src,
                                  struct midpar_FuncDecl **out_ctor,
                                  const struct midsema_Scope *scope,
                                  struct mid_DiagVec *diags);
+// out_func                 - optional, the assignment overload to be used
+bool midsema_class_can_copy_assign(const struct midpar_Class *self,
+                                   const struct midpar_Expr *src,
+                                   struct midpar_FuncDecl **out_func,
+                                   const struct midsema_Scope *scope,
+                                   struct mid_DiagVec *diags);
 // start                    - start of the direct constructor call, used for
 //                            diagnostics.
+// out_ctor                 - optional, the ctor to be used
 bool midsema_class_can_direct_init(const struct midpar_Class *self,
                                    const struct midpar_Expr *args,
                                    mid_isize n_args,
@@ -148,6 +150,7 @@ bool midsema_class_can_direct_init(const struct midpar_Class *self,
                                    struct mid_DiagVec *diags);
 // start                    - start of the direct constructor call, used for
 //                            diagnostics.
+// out_ctor                 - optional, the ctor to be used
 bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
                                         const struct midpar_Expr *args,
                                         mid_isize n_args,
@@ -165,13 +168,23 @@ bool midsema_class_field_default_value(const struct midpar_Class *self,
 // needed
 void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
                                            struct midpar_Allocators *allocs);
+bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self);
 bool midsema_class_implicit_default_ctor_is_deleted(
     const struct midpar_Class *self);
+// arg_dqual                - the data qualifier of the implicitly defined
+//                            copy ctor's parameter
 bool midsema_class_implicit_copy_ctor_is_deleted(
-    const struct midpar_Class *self);
+    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual,
+    bool implicitly_declared);
+// arg_dqual                - the data qualifier of the implicitly defined
+//                            move ctor's parameter
 bool midsema_class_implicit_move_ctor_is_deleted(
-    const struct midpar_Class *self);
-bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self);
+    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual);
+// arg_dqual                - the data qualifier of the implicitly defined
+//                            copy assignment's parameter
+bool midsema_class_implicit_copy_assign_is_deleted(
+    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual,
+    bool implicitly_declared);
 
 bool midsema_class_inherits_from_base(const struct midpar_Class *self,
                                       const struct midpar_Class *base);

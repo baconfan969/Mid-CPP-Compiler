@@ -1247,7 +1247,8 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
 }
 
 static void typecheck_overloaded_op(struct midpar_Expr *expr,
-                                    struct midpar_FuncDecl *overload)
+                                    struct midpar_FuncDecl *overload,
+                                    struct mid_DiagVec *diags)
 {
 #ifdef MIDPAR_DEBUG_LOG_CALLS
     printf("found op overload at %d:%d\n", expr->tok->pos.line,
@@ -1255,6 +1256,22 @@ static void typecheck_overloaded_op(struct midpar_Expr *expr,
     printf("op overload decl at %d:%d\n", MIDPAR_GET_START(overload)->pos.line,
            MIDPAR_GET_START(overload)->pos.column);
 #endif
+
+    if (overload->quals.is_delete) {
+        if (overload->implicitly_declared) {
+            midgen_dynpush(diags,
+                           middiag_create_simple(
+                               MIDDIAG_TYPE_ERROR, expr->tok,
+                               "call to implicitly deleted operator overload"));
+        } else {
+            midgen_dynpush(diags, middiag_create_simple(
+                                      MIDDIAG_TYPE_ERROR, expr->tok,
+                                      "call to deleted operator overload"));
+            midgen_dynpush(diags, middiag_using_this_func_note(overload));
+        }
+        expr->ret = midpar_create_unknown_type();
+        return;
+    }
 
     expr->overloaded = true;
     expr->node = MIDPAR_GET_NODE(overload);
@@ -1333,7 +1350,7 @@ static void typecheck_expr(struct midpar_Expr *expr,
         if (!overload)
             typecheck_op_expr(expr, scope, diags);
         else
-            typecheck_overloaded_op(expr, overload);
+            typecheck_overloaded_op(expr, overload, diags);
     }
 
     expr->typechecked = true;
@@ -2507,6 +2524,10 @@ static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
         return;
     }
 
+    struct midpar_TypeDataQual *arg_dqual = nullptr;
+    if (func->params.len >= 1)
+        arg_dqual = &func->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
+
     const struct midpar_Class *parent = midsema_get_method_class(func);
     bool deleted = false;
     if (midsema_func_is_default_ctor(func) &&
@@ -2515,13 +2536,21 @@ static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
                                   "default constructor", func->def_start));
         deleted = true;
     } else if (midsema_func_is_copy_ctor(func) &&
-               midsema_class_implicit_copy_ctor_is_deleted(parent)) {
+               midsema_class_implicit_copy_ctor_is_deleted(
+                   parent, *arg_dqual, func->implicitly_declared)) {
         midgen_dynpush(diags, defaulted_func_is_deleted_warn("copy constructor",
                                                              func->def_start));
         deleted = true;
     } else if (midsema_func_is_move_ctor(func) &&
-               midsema_class_implicit_move_ctor_is_deleted(parent)) {
+               midsema_class_implicit_move_ctor_is_deleted(parent,
+                                                           *arg_dqual)) {
         midgen_dynpush(diags, defaulted_func_is_deleted_warn("move constructor",
+                                                             func->def_start));
+        deleted = true;
+    } else if (midsema_func_is_copy_assign(func) &&
+               midsema_class_implicit_copy_assign_is_deleted(
+                   parent, *arg_dqual, func->implicitly_declared)) {
+        midgen_dynpush(diags, defaulted_func_is_deleted_warn("copy assignment",
                                                              func->def_start));
         deleted = true;
     } else if (midsema_func_is_dtor(func) &&
