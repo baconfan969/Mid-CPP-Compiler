@@ -19,15 +19,22 @@
 #include "symbol.h"
 #include "types.h"
 #include <assert.h>
+#include <errno.h>
 #include <float.h>
 #include <locale.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static char *read_file(const char *path)
 {
     FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "can't open input file '%s': %s\n", path,
+                strerror(errno));
+        return nullptr;
+    }
 
     fseek(f, 0L, SEEK_END);
     mid_isize len = ftell(f);
@@ -174,8 +181,14 @@ int main(int argc, char **argv)
 
     struct midpar_Allocators allocs = {};
 
-    assert(midcmd_get_args()->src);
+    if (!midcmd_get_args()->src) {
+        fprintf(stderr, "expected an input file\n");
+        goto reading_src_failed;
+    }
+
     char *src = read_file(midcmd_get_args()->src);
+    if (!src)
+        goto reading_src_failed;
 
     auto lex = midlex_tokenize(src, midcmd_get_args()->src);
     if (print_diags(&lex.diags)) {
@@ -228,7 +241,7 @@ parser_failed:
 tokenize_failed:
     midlex_tokenize_deinit(&lex);
     free(src);
-
+reading_src_failed:
     midpar_allocators_deinit(&allocs);
     return ret;
 }
