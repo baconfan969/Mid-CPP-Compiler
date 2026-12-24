@@ -22,22 +22,22 @@ extern "C" {
 #define MIDGEN_DYNARRAY_STRUCT_W_PREFIX(prefix, elem_type)                     \
     struct prefix##elem_type##MIDGEN_DYNARRAY {                                \
         prefix elem_type *arr;                                                 \
-        MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE len;                                 \
-        MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE cap;                                 \
+        typeof(MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE) len;                         \
+        typeof(MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE) cap;                         \
     }
 
 #define MIDGEN_DYNARRAY_STRUCT_NO_PREFIX(elem_type)                            \
     struct elem_type##MIDGEN_DYNARRAY {                                        \
-        elem_type *arr;                                                        \
-        MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE len;                                 \
-        MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE cap;                                 \
+        typeof(elem_type) *arr;                                                \
+        typeof(MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE) len;                         \
+        typeof(MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE) cap;                         \
     }
 
 #define midgen_dynarray_struct_named(name, elem_type)                          \
     struct name {                                                              \
-        elem_type *arr;                                                        \
-        MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE len;                                 \
-        MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE cap;                                 \
+        typeof(elem_type) *arr;                                                \
+        typeof(MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE) len;                         \
+        typeof(MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE) cap;                         \
     }
 
 // picks MIDGEN_DYNARRAY_NO_PREFIX if only a type is provided, else picks
@@ -73,10 +73,7 @@ extern "C" {
         assert((idx) >= 0 && (idx) < (self)->len);                             \
     } while (0)
 
-#define midgen_dyninit()                                                       \
-    {                                                                          \
-        0                                                                      \
-    }
+#define midgen_dyninit() {0}
 
 #define MIDGEN_DYNDEINIT_NO_FREE(self_arg)                                     \
     do {                                                                       \

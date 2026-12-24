@@ -21,9 +21,9 @@ extern "C" {
 
 #define midgen_bumpalloc_struct_named(name, elem_type)                         \
     struct name {                                                              \
-        elem_type **chunks;                                                    \
-        MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE n_chunks;                           \
-        MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE n_elems;                            \
+        typeof(elem_type) **chunks;                                            \
+        typeof(MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE) n_chunks;                   \
+        typeof(MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE) n_elems;                    \
     }
 
 #define MIDGEN_BUMPALLOC_CREATE_NEW_CHUNK(self)                                \
@@ -93,10 +93,10 @@ extern "C" {
     do {                                                                       \
         typeof(self_arg) self_super_specific_name______ = self_arg;            \
         typeof(out_ptr) out_ptr_super_specific_name______ = out_ptr;           \
-        MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE                                     \
-        chunk_off_super_specific_name______ =                                  \
-            self_super_specific_name______->n_elems %                          \
-            MIDGEN_BUMPALLOC_DEFAULT_CHUNK_SIZE;                               \
+        typeof(MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE)                             \
+            chunk_off_super_specific_name______ =                              \
+                self_super_specific_name______->n_elems %                      \
+                MIDGEN_BUMPALLOC_DEFAULT_CHUNK_SIZE;                           \
         if (chunk_off_super_specific_name______ != 0) {                        \
             *out_ptr_super_specific_name______ =                               \
                 &self_super_specific_name______                                \
@@ -119,10 +119,10 @@ extern "C" {
     do {                                                                       \
         typeof(self_arg) self_super_specific_name______ = self_arg;            \
         typeof(out_ptr) out_ptr_super_specific_name______ = out_ptr;           \
-        MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE                                     \
-        chunk_off_super_specific_name______ =                                  \
-            self_super_specific_name______->n_elems %                          \
-            MIDGEN_BUMPALLOC_DEFAULT_CHUNK_SIZE;                               \
+        typeof(MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE)                             \
+            chunk_off_super_specific_name______ =                              \
+                self_super_specific_name______->n_elems %                      \
+                MIDGEN_BUMPALLOC_DEFAULT_CHUNK_SIZE;                           \
         if (chunk_off_super_specific_name______ != 0) {                        \
             *out_ptr_super_specific_name______ =                               \
                 &self_super_specific_name______                                \
