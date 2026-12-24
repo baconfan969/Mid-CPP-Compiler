@@ -22,11 +22,17 @@ struct midlit_Value midsema_eval_expr_ex(const struct midpar_Expr *expr,
                                          bool *failed, bool return_ref,
                                          bool preserve_ref);
 // sets expr->constant to true on success, and to false on failure.
+// return_ref     - if true the return value is a MIDLIT_VALUE_REF to the
+//                  evaluated value, else the return value is never a reference.
 // returns an empty value on failure.
 struct midlit_Value midsema_eval_expr_mut(struct midpar_Expr *expr,
                                           const struct midsema_Scope *scope,
                                           bool return_ref);
 // sets expr->constant to true on success, and to false on failure.
+// return_ref     - if true the return value is a MIDLIT_VALUE_REF to the
+//                  evaluated value, else the return value is never a reference
+//                  unless preserve_ref is true in which case its a reference
+//                  if the expression is an lvalue.
 // returns an empty value on failure.
 struct midlit_Value midsema_eval_expr_mut_ex(struct midpar_Expr *expr,
                                              const struct midsema_Scope *scope,

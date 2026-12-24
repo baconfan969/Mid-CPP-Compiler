@@ -1361,7 +1361,7 @@ bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
         return false;
     } else if (midsema_n_indir(type) > 0) {
         out_val->raw_kind = MIDLIT_VALUE_PTR;
-        out_val->raw_v.ptr = (struct midlit_Ptr){};
+        out_val->raw_v.ptr = (struct midlit_Ptr){.is_null = true};
         return true;
     }
 

@@ -869,7 +869,7 @@ static struct midlit_Value eval_ctor_memb_init(
 
     if (init->n_args == 0) {
         struct midlit_Value val = {};
-        *failed = midsema_type_constexpr_value_init(&init->field->type, &val);
+        *failed = !midsema_type_constexpr_value_init(&init->field->type, &val);
         return val;
     } else if (init->n_args == 1) {
         return eval_expr(&init->args[0], scope, deinit_queue, f_args, failed,
@@ -921,6 +921,17 @@ static struct midlit_Value eval_struct_ctor_call(
 
         if (*failed)
             goto failure;
+
+        if (midsema_type_is_ref(&dfields.arr[i]->type)) {
+            if (field->raw_kind != MIDLIT_VALUE_REF) {
+                *failed = true;
+                goto failure;
+            }
+        } else if (field->raw_kind == MIDLIT_VALUE_REF) {
+            midgen_dynpush(deinit_queue, *field);
+            *field = midlit_copy_value(field);
+        }
+
         field->raw_info_kind = MIDLIT_VALUE_INFO_STRUCT;
         field->raw_info.struct_ = midlit_get_struct_info(&val.raw_v.struct_);
     }
@@ -1000,6 +1011,16 @@ static struct midlit_Value eval_call_to_func(
     } else {
         res = eval_regular_func_call(func, &arg_vals, deinit_queue, failed,
                                      recursion_depth);
+    }
+
+    if (midsema_type_is_ref(&func->ret)) {
+        if (res.raw_kind != MIDLIT_VALUE_REF) {
+            *failed = true;
+            res = (struct midlit_Value){};
+        }
+    } else if (res.raw_kind == MIDLIT_VALUE_REF) {
+        midgen_dynpush(deinit_queue, res);
+        res = midlit_copy_value(&res);
     }
 
     for (int i = 0; i < arg_vals.len; ++i)
