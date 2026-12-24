@@ -833,6 +833,32 @@ has_direct_nonstatic_prot_data_membs(const struct midpar_Class *self)
     return false;
 }
 
+// ignores static members
+static bool has_default_memb_initializers(const struct midpar_Class *self)
+{
+    for (mid_isize i = 0; i < self->bases.len; ++i) {
+        if (has_default_memb_initializers(self->bases.arr[i]))
+            return true;
+    }
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    bool ret = false;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        const struct midpar_VarDeclInst *field = dfields.arr[i];
+
+        if (field->init_kind == MIDSEMA_INIT_DEFAULT_INIT ||
+            field->init_kind == MIDSEMA_INIT_ERROR) {
+            ret = true;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&dfields);
+    return ret;
+}
+
 bool midsema_class_is_aggregate(const struct midpar_Class *self)
 {
     if (midsema_class_has_user_provided_ctors(self))
@@ -853,7 +879,7 @@ bool midsema_class_is_aggregate(const struct midpar_Class *self)
     if (midsema_class_has_virt_methods(self))
         return false;
 
-    if (midsema_class_has_default_memb_initializers(self))
+    if (has_default_memb_initializers(self))
         return false;
 
     return true;
@@ -881,51 +907,6 @@ bool midsema_class_has_virt_methods(const struct midpar_Class *self)
 
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (midsema_class_has_virt_methods(self->bases.arr[i]))
-            return true;
-    }
-
-    return false;
-}
-
-static bool decl_has_initializer(const struct midpar_VarDecl *decl)
-{
-    for (mid_isize i = 0; i < decl->insts.len; ++i) {
-        const struct midpar_VarDeclInst *inst = decl->insts.arr[i];
-        if (inst->init_kind != MIDSEMA_INIT_DEFAULT_INIT)
-            return true;
-    }
-
-    return false;
-}
-
-static bool default_ctor_has_memb_inits(const struct midpar_Class *self)
-{
-    const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
-    if (!ctor)
-        return false;
-
-    return ctor->memb_inits.len > 0;
-}
-
-bool midsema_class_has_default_memb_initializers(
-    const struct midpar_Class *self)
-{
-    if (default_ctor_has_memb_inits(self))
-        return true;
-
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        const struct midpar_ASTNode *child = self->childs.arr[i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
-            continue;
-        if (decl_is_nonstatic(&child->var_decl))
-            continue;
-
-        if (decl_has_initializer(&child->var_decl))
-            return true;
-    }
-
-    for (mid_isize i = 0; i < self->bases.len; ++i) {
-        if (midsema_class_has_default_memb_initializers(self->bases.arr[i]))
             return true;
     }
 
@@ -982,7 +963,7 @@ bool midsema_class_is_trivially_constructible(const struct midpar_Class *self)
 
     if (midsema_class_has_virt_methods(self))
         return false;
-    if (midsema_class_has_default_memb_initializers(self))
+    if (has_default_memb_initializers(self))
         return false;
 
     for (mid_isize i = 0; i < self->bases.len; ++i) {
@@ -1757,6 +1738,16 @@ static void implicitly_decl_dtor(struct midpar_Class *self,
     midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
 
+static bool method_is_direct_member(const struct midpar_Class *self,
+                                    const struct midpar_FuncDecl *method)
+{
+    assert(midsema_func_is_method(method));
+
+    const struct midsema_IdentPtr *parent =
+        &midpar_func_parent(method)->node->class_.ident;
+    return midsema_are_identptrs_eq(parent, &self->ident);
+}
+
 // operation can be one of the following:
 //      midsema_class_can_copy_init, midsema_class_can_copy_assign
 struct midpar_FuncDecl *get_special_op_func(
@@ -1786,7 +1777,106 @@ struct midpar_FuncDecl *get_special_op_func(
     return success ? ctor : nullptr;
 }
 
-// can the implicit copy ctor copy a sub object of the given class.
+static bool default_ctor_is_trivial(const struct midpar_Class *self,
+                                    const struct midpar_FuncDecl *ctor)
+{
+    if (self->virt_bases.len > 0)
+        return false;
+    if (midsema_func_is_user_provided(ctor))
+        return false;
+    if (midsema_class_has_virt_methods(self))
+        return false;
+    if (has_default_memb_initializers(self))
+        return false;
+
+    for (mid_isize i = 0; i < self->bases.len; ++i) {
+        const struct midpar_FuncDecl *child =
+            midsema_class_default_ctor(self->bases.arr[i]);
+        if (!child || !default_ctor_is_trivial(self->bases.arr[i], child))
+            return false;
+    }
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    bool trivial = true;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        const struct midpar_Type *ftype = &dfields.arr[i]->type;
+        if (!midsema_type_is_class(ftype) &&
+            !midsema_type_is_array_of_class(ftype))
+            continue;
+
+        const struct midpar_Class *subobj = get_class_from_n_dim_arr(ftype);
+        const struct midpar_FuncDecl *subobj_ctor =
+            midsema_class_default_ctor(subobj);
+        if (!subobj_ctor || !default_ctor_is_trivial(subobj, subobj_ctor)) {
+            trivial = false;
+            break;
+        }
+    }
+
+    return trivial;
+}
+
+static bool special_memb_func_is_trivial(const struct midpar_Class *self,
+                                         const struct midpar_FuncDecl *func)
+{
+    if (midsema_func_is_default_ctor(func))
+        return default_ctor_is_trivial(self, func);
+
+    if (self->virt_bases.len > 0)
+        return false;
+    if (midsema_func_is_user_provided(func))
+        return false;
+    if (midsema_class_has_virt_methods(self))
+        return false;
+
+    const struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
+
+    struct midpar_TypeDataQual arg_dqual =
+        func->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
+    enum midpar_ExprValueType val_cat =
+        midsema_func_is_copy_ctor(func) || midsema_func_is_copy_assign(func)
+            ? MIDPAR_EXPRVALUE_LVALUE
+            : MIDPAR_EXPRVALUE_PRVALUE;
+    auto operation = midsema_func_is_ctor(func) ? midsema_class_can_copy_init
+                                                : midsema_class_can_copy_assign;
+
+    for (mid_isize i = 0; i < self->bases.len; ++i) {
+        struct midpar_FuncDecl *child = get_special_op_func(
+            self->bases.arr[i], arg_dqual, scope, val_cat, operation);
+
+        if (!child || !method_is_direct_member(self->bases.arr[i], child) ||
+            !special_memb_func_is_trivial(self->bases.arr[i], child))
+            return false;
+    }
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    bool trivial = true;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        const struct midpar_Type *ftype = &dfields.arr[i]->type;
+        if (!midsema_type_is_class(ftype) &&
+            !midsema_type_is_array_of_class(ftype))
+            continue;
+
+        const struct midpar_Class *subobj = get_class_from_n_dim_arr(ftype);
+        struct midpar_FuncDecl *child =
+            get_special_op_func(subobj, arg_dqual, scope, val_cat, operation);
+
+        if (!child || !special_memb_func_is_trivial(subobj, child)) {
+            trivial = false;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&dfields);
+    return trivial;
+}
+
+// can the implicit copy-ctor copy a sub object of the given class.
 // copy_dqual                   - the data qualifier of the copy ctor.
 // variant_field                - is the sub object a variant field?
 static bool can_copy_with_class_subobj(const struct midpar_Class *self,
@@ -1806,12 +1896,12 @@ static bool can_copy_with_class_subobj(const struct midpar_Class *self,
         subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_LVALUE,
         midsema_class_can_copy_init);
 
-    // FIXME: check if the copy ctor is trivial for variant fields
-    (void)variant_field;
-    return ctor != nullptr;
+    if (!ctor)
+        return false;
+    return !variant_field || special_memb_func_is_trivial(subobj, ctor);
 }
 
-// can the implicit move ctor move a sub object of the given class.
+// can the implicit move-ctor move a sub object of the given class.
 // move_dqual                   - the data qualifier of the move ctor.
 // variant_field                - is the sub object a variant field?
 static bool can_move_with_class_subobj(const struct midpar_Class *self,
@@ -1831,12 +1921,12 @@ static bool can_move_with_class_subobj(const struct midpar_Class *self,
         subobj, move_dqual, self_scope, MIDPAR_EXPRVALUE_PRVALUE,
         midsema_class_can_copy_init);
 
-    // FIXME: check if the move ctor is trivial for variant fields
-    (void)variant_field;
-    return ctor != nullptr;
+    if (!ctor)
+        return false;
+    return !variant_field || special_memb_func_is_trivial(subobj, ctor);
 }
 
-// can the implicit copy assign copy a sub object of the given class.
+// can the implicit copy-assign copy a sub object of the given class.
 // copy_dqual                   - the data qualifier of the copy assignment.
 // variant_field                - is the sub object a variant field?
 static bool can_copy_assign_with_class_subobj(
@@ -1848,13 +1938,34 @@ static bool can_copy_assign_with_class_subobj(
 
     // FIXME: do a qualified operator overload lookup instead of an unqualified
     //        one.
-    struct midpar_FuncDecl *ctor = get_special_op_func(
+    struct midpar_FuncDecl *func = get_special_op_func(
         subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_LVALUE,
-        midsema_class_can_copy_init);
+        midsema_class_can_copy_assign);
 
-    // FIXME: check if the move ctor is trivial for variant fields
-    (void)variant_field;
-    return ctor != nullptr;
+    if (!func)
+        return false;
+    return !variant_field || special_memb_func_is_trivial(subobj, func);
+}
+
+// can the implicit move-assign copy a sub object of the given class.
+// copy_dqual                   - the data qualifier of the copy assignment.
+// variant_field                - is the sub object a variant field?
+static bool can_move_assign_with_class_subobj(
+    const struct midpar_Class *self, const struct midpar_Class *subobj,
+    struct midpar_TypeDataQual copy_dqual, bool variant_field)
+{
+    const struct midsema_Scope *self_scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
+
+    // FIXME: do a qualified operator overload lookup instead of an unqualified
+    //        one.
+    struct midpar_FuncDecl *func = get_special_op_func(
+        subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_PRVALUE,
+        midsema_class_can_copy_assign);
+
+    if (!func)
+        return false;
+    return !variant_field || special_memb_func_is_trivial(subobj, func);
 }
 
 static bool has_user_defined_move(const struct midpar_Class *self)
@@ -1992,6 +2103,44 @@ bool midsema_class_implicit_copy_assign_is_deleted(
     return deleted;
 }
 
+bool midsema_class_implicit_move_assign_is_deleted(
+    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual)
+{
+    for (mid_isize i = 0; i < self->bases.len; ++i) {
+        if (!can_copy_assign_with_class_subobj(self, self->bases.arr[i],
+                                               arg_dqual, false))
+            return true;
+    }
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    bool deleted = false;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        bool variant = field_is_variant(dfields.arr[i]);
+        const struct midpar_Type *ftype = &dfields.arr[i]->type;
+
+        if (midsema_type_is_ref(ftype)) {
+            deleted = true;
+            break;
+        } else if (midsema_type_is_class(ftype) ||
+                   midsema_type_is_n_dim_array_of_class(ftype)) {
+            const struct midpar_Class *subobj = get_class_from_n_dim_arr(ftype);
+            if (!subobj || !can_move_assign_with_class_subobj(
+                               self, subobj, arg_dqual, variant)) {
+                deleted = true;
+                break;
+            }
+        } else if (ftype->dquals.arr[0].is_const) {
+            deleted = true;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&dfields);
+    return deleted;
+}
+
 static void create_func_param_inst(const struct midpar_Type *type,
                                    const char *name,
                                    struct midpar_VarDecl *vdecl,
@@ -2110,26 +2259,34 @@ static bool is_implicitly_decl_copy_ctor_const(const struct midpar_Class *self)
     return is_const;
 }
 
-static void
-create_implicitly_decl_copy_ctor_param(struct midpar_Class *self,
-                                       struct midpar_FuncDecl *ctor,
-                                       struct midpar_Allocators *allocs)
+// is_copy                      - is this a copy or a move ctor
+static void create_implicitly_decl_copy_ctor_param(
+    struct midpar_Class *self, struct midpar_FuncDecl *ctor,
+    struct midpar_Allocators *allocs, bool is_copy)
 {
     struct midpar_Type param_type = midpar_create_named_type(
         self->ident, self->type == MIDPAR_CLASSTYPE_UNION
                          ? MIDPAR_TYPESPEC_UNION
                          : MIDPAR_TYPESPEC_STRUCT);
-    param_type.lv_ref = true;
-    param_type.dquals.arr[0].is_const =
-        is_implicitly_decl_copy_ctor_const(self);
+
+    if (is_copy) {
+        param_type.lv_ref = true;
+        param_type.dquals.arr[0].is_const =
+            is_implicitly_decl_copy_ctor_const(self);
+    } else {
+        param_type.rv_ref = true;
+    }
 
     create_func_param(&param_type, nullptr, ctor, allocs);
 
     midpar_type_deinit(&param_type);
 }
 
+// is_copy              - if true, a copy constructor is generated,
+//                        otherwise a move constructor is generated
 static void implicitly_decl_copy_ctor(struct midpar_Class *self,
-                                      struct midpar_Allocators *allocs)
+                                      struct midpar_Allocators *allocs,
+                                      bool is_copy)
 {
     struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
 
@@ -2146,69 +2303,16 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
         .is_tor = true,
         .implicitly_declared = true};
 
-    create_implicitly_decl_copy_ctor_param(self, ctor, allocs);
+    create_implicitly_decl_copy_ctor_param(self, ctor, allocs, is_copy);
 
     struct midpar_TypeDataQual arg_dqual =
         ctor->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
 
-    if (midsema_class_implicit_copy_ctor_is_deleted(self, arg_dqual, true))
-        ctor->quals.is_delete = true;
-    else
-        ctor->quals.is_default = true;
-
-    struct mid_DiagVec diags_mask = {};
-    midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
-    midsema_typecheck_func_decl(ctor, &diags_mask);
-
-    if (midsema_func_decl_constexpr_suitability(ctor) ==
-        MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
-        ctor->quals.is_constexpr = true;
-
-    assert(diags_mask.len == 0); // no errors or warnings should have occurred
-    midgen_dyndeinit(&diags_mask, middiag_deinit);
-}
-
-static void
-create_implicitly_decl_move_ctor_param(struct midpar_Class *self,
-                                       struct midpar_FuncDecl *ctor,
-                                       struct midpar_Allocators *allocs)
-{
-    struct midpar_Type param_type = midpar_create_named_type(
-        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
-                         ? MIDPAR_TYPESPEC_UNION
-                         : MIDPAR_TYPESPEC_STRUCT);
-    param_type.rv_ref = true;
-    param_type.dquals.arr[0].is_const = false;
-
-    create_func_param(&param_type, nullptr, ctor, allocs);
-
-    midpar_type_deinit(&param_type);
-}
-
-static void implicitly_decl_move_ctor(struct midpar_Class *self,
-                                      struct midpar_Allocators *allocs)
-{
-    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
-
-    struct midsema_Scope *scope =
-        midsema_deref_identptr(&self->ident)->class_info.def_scope;
-
-    *ctor = (struct midpar_FuncDecl){
-        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
-        .param_scope =
-            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
-                                 MIDSEMA_SCOPETYPE_FUNC_PARAMS),
-        .def_start = MIDPAR_GET_START(self),
-        .has_def = true,
-        .is_tor = true,
-        .implicitly_declared = true};
-
-    create_implicitly_decl_move_ctor_param(self, ctor, allocs);
-
-    struct midpar_TypeDataQual arg_dqual =
-        ctor->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
-
-    if (midsema_class_implicit_move_ctor_is_deleted(self, arg_dqual))
+    bool deleted =
+        is_copy
+            ? midsema_class_implicit_copy_ctor_is_deleted(self, arg_dqual, true)
+            : midsema_class_implicit_move_ctor_is_deleted(self, arg_dqual);
+    if (deleted)
         ctor->quals.is_delete = true;
     else
         ctor->quals.is_default = true;
@@ -2259,26 +2363,34 @@ is_implicitly_decl_copy_assign_const(const struct midpar_Class *self)
     return is_const;
 }
 
-static void
-create_implicitly_decl_copy_assign_param(struct midpar_Class *self,
-                                         struct midpar_FuncDecl *ctor,
-                                         struct midpar_Allocators *allocs)
+// is_copy              - is this a copy or move assignment overload
+static void create_implicitly_decl_assign_param(
+    struct midpar_Class *self, struct midpar_FuncDecl *ctor,
+    struct midpar_Allocators *allocs, bool is_copy)
 {
     struct midpar_Type param_type = midpar_create_named_type(
         self->ident, self->type == MIDPAR_CLASSTYPE_UNION
                          ? MIDPAR_TYPESPEC_UNION
                          : MIDPAR_TYPESPEC_STRUCT);
-    param_type.lv_ref = true;
-    param_type.dquals.arr[0].is_const =
-        is_implicitly_decl_copy_assign_const(self);
+
+    if (is_copy) {
+        param_type.lv_ref = true;
+        param_type.dquals.arr[0].is_const =
+            is_implicitly_decl_copy_assign_const(self);
+    } else {
+        param_type.rv_ref = true;
+    }
 
     create_func_param(&param_type, nullptr, ctor, allocs);
 
     midpar_type_deinit(&param_type);
 }
 
-static void implicitly_decl_copy_assign(struct midpar_Class *self,
-                                        struct midpar_Allocators *allocs)
+// is_copy              - if true, a copy-assign overload is generated,
+//                        otherwise a move-assign overload is generated
+static void implicitly_decl_assign(struct midpar_Class *self,
+                                   struct midpar_Allocators *allocs,
+                                   bool is_copy)
 {
     struct midpar_FuncDecl *func = create_method_node(self, allocs);
 
@@ -2296,12 +2408,17 @@ static void implicitly_decl_copy_assign(struct midpar_Class *self,
         .has_def = true,
         .implicitly_declared = true};
 
-    create_implicitly_decl_copy_assign_param(self, func, allocs);
+    create_implicitly_decl_assign_param(self, func, allocs, is_copy);
 
     struct midpar_TypeDataQual arg_dqual =
         func->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
 
-    if (midsema_class_implicit_copy_assign_is_deleted(self, arg_dqual, true))
+    bool is_deleted =
+        is_copy
+            ? midsema_class_implicit_copy_assign_is_deleted(self, arg_dqual,
+                                                            true)
+            : midsema_class_implicit_move_assign_is_deleted(self, arg_dqual);
+    if (is_deleted)
         func->quals.is_delete = true;
     else
         func->quals.is_default = true;
@@ -2336,19 +2453,46 @@ static bool can_implicitly_decl_copy_assign(const struct midpar_Class *self)
     return can_decl;
 }
 
-void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
-                                           struct midpar_Allocators *allocs)
+static bool can_implicitly_decl_move_assign(const struct midpar_Class *self)
+{
+    if (midsema_class_is_anonymous_union(self))
+        return false;
+
+    struct midpar_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
+
+    bool can_decl = true;
+    for (mid_isize i = 0; i < methods.len; ++i) {
+        if (methods.arr[i]->implicitly_declared)
+            continue;
+
+        if (midsema_func_is_dtor(methods.arr[i]) ||
+            midsema_func_is_copy_assign(methods.arr[i]) ||
+            midsema_func_is_copy_ctor(methods.arr[i]) ||
+            midsema_func_is_move_ctor(methods.arr[i])) {
+            can_decl = false;
+            break;
+        }
+    }
+
+    midgen_dyndeinit(&methods);
+    return can_decl;
+}
+
+void midsema_class_implicitly_decl_special_memb_funcs(
+    struct midpar_Class *self, struct midpar_Allocators *allocs)
 {
     if (can_implicitly_decl_dtor(self))
         implicitly_decl_dtor(self, allocs);
     if (can_implicitly_decl_default_ctor(self))
         implicitly_decl_default_ctor(self, allocs);
     if (can_implicitly_decl_copy_ctor(self))
-        implicitly_decl_copy_ctor(self, allocs);
+        implicitly_decl_copy_ctor(self, allocs, true);
     if (can_implicitly_decl_move_ctor(self))
-        implicitly_decl_move_ctor(self, allocs);
+        implicitly_decl_copy_ctor(self, allocs, false);
     if (can_implicitly_decl_copy_assign(self))
-        implicitly_decl_copy_assign(self, allocs);
+        implicitly_decl_assign(self, allocs, true);
+    if (can_implicitly_decl_move_assign(self))
+        implicitly_decl_assign(self, allocs, false);
 }
 
 struct midpar_FuncDeclPVec

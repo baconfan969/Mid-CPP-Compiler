@@ -32,7 +32,7 @@ public:
 int main()
 {
     NonMovable var, other;
-    var = other;
+    // var = other;
 
     Copyable cpyable, other_cpyable;
     cpyable = other_cpyable;

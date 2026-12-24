@@ -83,9 +83,6 @@ bool midsema_class_is_union_like(const struct midpar_Class *self);
 bool midsema_class_is_anonymous_union(const struct midpar_Class *self);
 bool midsema_class_has_inherited_ctors(const struct midpar_Class *self);
 bool midsema_class_has_virt_methods(const struct midpar_Class *self);
-// ignores non-static members
-bool midsema_class_has_default_memb_initializers(
-    const struct midpar_Class *self);
 // a union has a variant member if it has a non-static member with a trivial
 // default ctor
 bool midsema_union_has_variant_member(const struct midpar_Class *self);
@@ -164,10 +161,9 @@ bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
 bool midsema_class_field_default_value(const struct midpar_Class *self,
                                        const char *name,
                                        struct midlit_Value *out_val);
-// generates the implicitly declared methods like the default or copy ctor as
-// needed
-void midsema_class_implicitly_decl_methods(struct midpar_Class *self,
-                                           struct midpar_Allocators *allocs);
+// implicitly declares the special member functions as needed.
+void midsema_class_implicitly_decl_special_memb_funcs(
+    struct midpar_Class *self, struct midpar_Allocators *allocs);
 bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self);
 bool midsema_class_implicit_default_ctor_is_deleted(
     const struct midpar_Class *self);
@@ -185,6 +181,10 @@ bool midsema_class_implicit_move_ctor_is_deleted(
 bool midsema_class_implicit_copy_assign_is_deleted(
     const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual,
     bool implicitly_declared);
+// arg_dqual                - the data qualifier of the implicitly defined
+//                            move assignment's parameter
+bool midsema_class_implicit_move_assign_is_deleted(
+    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual);
 
 bool midsema_class_inherits_from_base(const struct midpar_Class *self,
                                       const struct midpar_Class *base);
