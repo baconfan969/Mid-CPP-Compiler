@@ -33,16 +33,6 @@ void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
 void midsema_typecheck_func_body(struct midpar_FuncDecl *func,
                                  struct mid_DiagVec *diags);
 
-bool midsema_can_convert(const struct midpar_Type *src,
-                         enum midpar_ExprValueType src_valtype,
-                         const struct midpar_Type *dest);
-// a conversion sequence can have 1 of 3 ranks:
-// 1) exact match,
-// 2) promotion,
-// 3) conversion,
-int midsema_conversion_rank(const struct midpar_Type *src,
-                            const struct midpar_Type *dest);
-
 #ifdef __cplusplus
 }
 #endif

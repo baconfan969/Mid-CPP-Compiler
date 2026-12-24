@@ -22,7 +22,6 @@
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/type.h"
-#include "sema/typecheck.h"
 #include "sema/var.h"
 #include "types.h"
 #include <string.h>
@@ -853,97 +852,29 @@ static struct midlit_Value eval_regular_func_call(
     return val;
 }
 
-static struct midlit_Value value_init_type(const struct midpar_Type *type,
-                                           bool *failed)
-{
-    if (midsema_type_is_integral(type)) {
-        bool is_signed = midsema_typespec_is_signed_integral(type->spec);
-        return (struct midlit_Value){
-            .raw_kind =
-                is_signed ? MIDLIT_VALUE_SIGNED_INT : MIDLIT_VALUE_UNSIGNED_INT,
-            .raw_v.i = midint_zero(midsema_typespec_size(type->spec) * 8)};
-    } else if (midsema_type_is_floating(type)) {
-        return (struct midlit_Value){
-            .raw_kind = MIDLIT_VALUE_FLOAT,
-            .raw_v.flt =
-                midflt_init(0.0, midsema_typespec_get_flt_kind(type->spec),
-                            midcmd_get_fpu()->rmode),
-        };
-    } else if (midsema_n_indir(type)) {
-        return (struct midlit_Value){
-            .raw_kind = MIDLIT_VALUE_PTR,
-            .raw_v.ptr = midlit_null_ptr(),
-        };
-    } else {
-        *failed = true;
-        return (struct midlit_Value){};
-    }
-}
-
-static struct midlit_Value
-direct_init_type(const struct midpar_Type *type, const struct midpar_Expr *args,
-                 mid_isize n_args, const struct midsema_Scope *scope,
-                 struct midlit_ValueVec *deinit_queue,
-                 const struct FuncArgValVec *f_args, bool *failed,
-                 int recursion_depth)
-{
-    if (n_args > 1) {
-        *failed = true;
-        return (struct midlit_Value){};
-    }
-
-    if (midsema_can_convert(&args[0].ret, args[0].valtype, type)) {
-        struct midlit_Value arg = eval_expr(&args[0], scope, deinit_queue,
-                                            f_args, failed, recursion_depth);
-        if (!*failed) {
-            midlit_convert_value(&arg, type);
-            return arg;
-        }
-    }
-
-    *failed = true;
-    return (struct midlit_Value){};
-}
-
 static struct midlit_Value eval_ctor_memb_init(
-    const struct midpar_CtorMemberInit *init, const struct FuncArgValVec *args,
-    const struct midsema_Scope *scope, struct midlit_ValueVec *deinit_queue,
-    bool *failed, int recursion_depth)
+    const struct midpar_CtorMemberInit *init,
+    const struct FuncArgValVec *f_args, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, bool *failed, int recursion_depth)
 {
     if (!init->field) {
         *failed = true;
         return (struct midlit_Value){};
     }
 
-    /*
-    if (!init->ctor && init->n_args == 0) {
-        return value_init_type(&init->field->type, failed);
-    } else if (!init->ctor && !midsema_type_is_class(&init->field->type) &&
-               init->n_args == 1) {
-        if (midsema_can_convert(&init->args[0].ret, init->args[0].valtype,
-                                &init->field->type)) {
-            struct midlit_Value arg =
-                eval_expr(&init->args[0], scope, deinit_queue, args, failed,
-                          recursion_depth);
-            if (!*failed) {
-                midlit_convert_value(&arg, &init->field->type);
-                return arg;
-            }
-        }
-    }
-    */
-
     if (init->ctor)
         return eval_call_to_func(init->ctor, init->args, init->n_args, scope,
-                                 deinit_queue, args, failed,
+                                 deinit_queue, f_args, failed,
                                  recursion_depth + 1);
 
-    if (init->n_args == 0)
-        return value_init_type(&init->field->type, failed);
-    else
-        return direct_init_type(&init->field->type, init->args, init->n_args,
-                                scope, deinit_queue, args, failed,
-                                recursion_depth);
+    if (init->n_args == 0) {
+        struct midlit_Value val = {};
+        *failed = midsema_type_constexpr_value_init(&init->field->type, &val);
+        return val;
+    } else if (init->n_args == 1) {
+        return eval_expr(&init->args[0], scope, deinit_queue, f_args, failed,
+                         recursion_depth);
+    }
 
     *failed = true;
     return (struct midlit_Value){};

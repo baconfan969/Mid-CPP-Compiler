@@ -130,7 +130,7 @@ static void typecheck_strlit_expr(struct midpar_Expr *expr)
     expr->ret.spec = MIDPAR_TYPESPEC_ARRAY;
     expr->ret.dquals.arr[0].is_const = true;
 
-    expr->ret.array = malloc(sizeof(*expr->ret.array));
+    expr->ret.array = mid_calloc(1, sizeof(*expr->ret.array));
     // account for '\0'
     expr->ret.array->len = midlit_v(&expr->info.val)->str.len + 1;
     expr->ret.array->elem = (struct midpar_Type){.spec = elem_spec};
@@ -359,6 +359,33 @@ method_call_this_quals(struct midpar_Expr *call)
     return &quals->arr[quals->len - 1];
 }
 
+static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
+                                    struct midpar_Expr *args, mid_isize n_args,
+                                    const struct midsema_Scope *scope,
+                                    struct mid_DiagVec *diags)
+{
+    for (mid_isize i = 0; i < n_args; ++i) {
+        // FIXME: add implicit casts for default argument promotions
+        if (i >= callee->params.len)
+            continue;
+
+        const struct midpar_Type *param =
+            &callee->params.arr[i]->insts.arr[0]->type;
+
+        if (midsema_type_is_ref(param)) {
+            struct midpar_FuncDecl *conv;
+            enum midsema_TypeConvRank rank = midsema_get_implicit_ref_bind_rank(
+                param, &args[i], param->lv_ref, true, &conv, scope, diags);
+
+            if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH &&
+                rank != MIDSEMA_TYPE_CONV_FAILURE)
+                midsema_add_implicit_cast(param, &args[i], conv, rank, scope);
+        } else {
+            midsema_apply_copy_init(param, &args[i], nullptr, scope, diags);
+        }
+    }
+}
+
 static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
                                             const struct midlex_Token *tok)
 {
@@ -372,8 +399,7 @@ static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
 }
 
 bool typecheck_class_type_ctor_call(const struct midpar_Type *type,
-                                    const struct midpar_Expr *args,
-                                    mid_isize n_args,
+                                    struct midpar_Expr *args, mid_isize n_args,
                                     const struct midlex_Token *start,
                                     struct midpar_FuncDecl **out_ctor,
                                     const struct midsema_Scope *scope,
@@ -392,30 +418,48 @@ bool typecheck_class_type_ctor_call(const struct midpar_Type *type,
         return false;
     }
 
-    return midsema_class_can_direct_init(class_, args, n_args, start, out_ctor,
-                                         scope, diags);
+    struct midpar_FuncDecl *ctor;
+    bool success = midsema_class_can_direct_init(class_, args, n_args, start,
+                                                 &ctor, scope, diags);
+    if (out_ctor)
+        *out_ctor = ctor;
+
+    add_call_implicit_casts(ctor, args, n_args, scope, diags);
+    return success;
 }
 
-// returns whether or not the ctor is correct
 static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
-                                             const struct midpar_Expr *args,
+                                             struct midpar_Expr *args,
                                              mid_isize n_args,
-                                             const struct midsema_Scope *scope)
+                                             const struct midsema_Scope *scope,
+                                             struct mid_DiagVec *diags)
 {
     if (n_args > 1)
         return false;
     else if (n_args == 0)
-        return midsema_type_is_default_constructible(type, scope);
+        return midsema_type_is_value_constructible(type, scope);
 
-    return midsema_can_convert(&args[0].ret, args[0].valtype, type);
+    struct midpar_FuncDecl *conv;
+    enum midsema_TypeConvRank rank =
+        midsema_type_is_ref(type)
+            ? midsema_get_implicit_ref_bind_rank(type, &args[0], type->lv_ref,
+                                                 true, &conv, scope, diags)
+            : midsema_get_implicit_conv_rank(type, &args[0], true, true, &conv,
+                                             scope, diags);
+
+    if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH &&
+        rank != MIDSEMA_TYPE_CONV_FAILURE) {
+        midsema_add_implicit_cast(type, &args[0], conv, rank, scope);
+    }
+
+    return rank != MIDSEMA_TYPE_CONV_FAILURE;
 }
 
 // returns true if a ctor was found, false otherwise.
 // out_ctor       - optional, set to NULL if there isn't a ctor, tho
 //                  that doesn't necessarily mean the function failed.
 static bool typecheck_ctor_call(const struct midpar_Type *type,
-                                const struct midpar_Expr *args,
-                                mid_isize n_args,
+                                struct midpar_Expr *args, mid_isize n_args,
                                 const struct midlex_Token *start,
                                 struct midpar_FuncDecl **out_ctor,
                                 const struct midsema_Scope *scope,
@@ -428,7 +472,8 @@ static bool typecheck_ctor_call(const struct midpar_Type *type,
         return typecheck_class_type_ctor_call(type, args, n_args, start,
                                               out_ctor, scope, diags);
     } else {
-        return typecheck_generic_type_ctor_call(type, args, n_args, scope);
+        return typecheck_generic_type_ctor_call(type, args, n_args, scope,
+                                                diags);
     }
 }
 
@@ -545,7 +590,7 @@ static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
     const struct midpar_Type *type = &expr->ret;
     expr->ret = midpar_copy_type(type);
 
-    const struct midpar_Expr *args = &expr->info.args.arr[0];
+    struct midpar_Expr *args = &expr->info.args.arr[0];
     mid_isize n_args = expr->info.args.len;
 
     struct midpar_FuncDecl *ctor;
@@ -556,33 +601,6 @@ static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
     }
 
     expr->node = MIDPAR_GET_NODE(ctor);
-}
-
-static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
-                                    struct midpar_Expr *args, mid_isize n_args,
-                                    const struct midsema_Scope *scope,
-                                    struct mid_DiagVec *diags)
-{
-    for (mid_isize i = 0; i < n_args; ++i) {
-        // FIXME: add implicit casts for default argument promotions
-        if (i >= callee->params.len)
-            continue;
-
-        const struct midpar_Type *param =
-            &callee->params.arr[i]->insts.arr[0]->type;
-
-        if (midsema_type_is_ref(param)) {
-            struct midpar_FuncDecl *conv;
-            enum midsema_TypeConvRank rank = midsema_get_implicit_ref_bind_rank(
-                param, &args[i], param->lv_ref, true, &conv, scope, diags);
-
-            if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH &&
-                rank != MIDSEMA_TYPE_CONV_FAILURE)
-                midsema_add_implicit_cast(param, &args[i], conv, rank, scope);
-        } else {
-            midsema_apply_copy_init(param, &args[i], nullptr, scope, diags);
-        }
-    }
 }
 
 static void typecheck_call_expr(struct midpar_Expr *expr,
@@ -2553,6 +2571,12 @@ static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
         midgen_dynpush(diags, defaulted_func_is_deleted_warn("copy assignment",
                                                              func->def_start));
         deleted = true;
+    } else if (midsema_func_is_move_assign(func) &&
+               midsema_class_implicit_move_assign_is_deleted(parent,
+                                                             *arg_dqual)) {
+        midgen_dynpush(diags, defaulted_func_is_deleted_warn("move assignment",
+                                                             func->def_start));
+        deleted = true;
     } else if (midsema_func_is_dtor(func) &&
                midsema_class_implicit_dtor_is_deleted(parent)) {
         midgen_dynpush(diags, defaulted_func_is_deleted_warn("destructor",
@@ -2580,30 +2604,29 @@ void midsema_typecheck_func_body(struct midpar_FuncDecl *func,
 }
 
 static struct mid_Diag
-invalid_return_stmt_type_err(const struct midpar_Type *func_type,
-                             const struct midpar_Type *ret_type,
+invalid_return_stmt_type_err(const struct midpar_Type *func_ret,
+                             const struct midpar_Type *expr_type,
                              const struct midlex_Token *tok)
 {
-    char *func_type_str = midsema_type_to_str(func_type, nullptr);
+    char *func_ret_str = midsema_type_to_str(func_ret, nullptr);
 
     struct mid_Diag ret;
 
-    if (ret_type) {
-        char *ret_type_str = midsema_type_to_str(ret_type, nullptr);
+    if (expr_type) {
+        char *expr_type_str = midsema_type_to_str(expr_type, nullptr);
 
         ret = middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
                                     "returning '%s' in function of type '%s'",
-                                    ret_type_str, func_type_str);
+                                    expr_type_str, func_ret_str);
 
-        free(ret_type_str);
+        free(expr_type_str);
     } else {
         ret = middiag_create_simple(
             MIDDIAG_TYPE_ERROR, tok,
-            "expected a return value in function of type '%s'", func_type_str);
+            "expected a return value in function of type '%s'", func_ret_str);
     }
 
-    free(func_type_str);
-
+    free(func_ret_str);
     return ret;
 }
 
@@ -2624,99 +2647,32 @@ void midsema_typecheck_return(struct midpar_Return *self,
         return;
     }
 
-    const struct midpar_Type *func_type = &func_scope->node->func_decl.ret;
-    if (!midsema_type_is_typecheckable(func_type))
+    const struct midpar_Type *func_ret = &func_scope->node->func_decl.ret;
+    if (!midsema_type_is_typecheckable(func_ret))
         return;
-
-    bool is_void = func_type->spec == MIDPAR_TYPESPEC_VOID &&
-                   midsema_n_indir(func_type) == 0;
 
     if (self->expr) {
         if (!midsema_type_is_typecheckable(&self->expr->ret))
             return;
-        if (!midsema_can_convert(&self->expr->ret, self->expr->valtype,
-                                 func_type))
+
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank =
+            midsema_type_is_ref(func_ret)
+                ? midsema_get_implicit_ref_bind_rank(func_ret, self->expr,
+                                                     func_ret->lv_ref, true,
+                                                     &conv, scope, diags)
+                : midsema_get_implicit_conv_rank(func_ret, self->expr, true,
+                                                 true, &conv, scope, diags);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
             midgen_dynpush(
-                diags, invalid_return_stmt_type_err(func_type, &self->expr->ret,
+                diags, invalid_return_stmt_type_err(func_ret, &self->expr->ret,
                                                     MIDPAR_GET_START(self)));
-    } else if (!is_void) {
+        } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+            midsema_add_implicit_cast(func_ret, self->expr, conv, rank, scope);
+        }
+    } else if (midsema_type_is_void(func_ret)) {
         midgen_dynpush(diags, invalid_return_stmt_type_err(
-                                  func_type, NULL, MIDPAR_GET_START(self)));
+                                  func_ret, NULL, MIDPAR_GET_START(self)));
     }
-}
-
-static bool is_valid_array_to_ptr(const struct midpar_Type *src,
-                                  const struct midpar_Type *dest)
-{
-    if (src->spec != MIDPAR_TYPESPEC_ARRAY)
-        return false;
-
-    // an array to ptr conversion becomes a prvalue so it can't be passed to a
-    // non-const lvalue reference
-    if (dest->lv_ref && !dest->dquals.arr[0].is_const)
-        return false;
-
-    mid_isize src_indir = midsema_n_indir(src);
-    mid_isize elem_indir = midsema_n_indir(&src->array->elem);
-    mid_isize dest_indir = midsema_n_indir(dest);
-
-    if (src_indir != 0 || elem_indir + 1 != dest_indir)
-        return false;
-    else if (src->array->elem.spec != dest->spec)
-        return false;
-    else if (!midsema_type_dquals_are_same(
-                 src->array->elem.dquals.arr, src->array->elem.dquals.len,
-                 &dest->dquals.arr[1], dest->dquals.len - 1))
-        return false;
-
-    return true;
-}
-
-bool midsema_can_convert(const struct midpar_Type *src,
-                         enum midpar_ExprValueType src_valtype,
-                         const struct midpar_Type *dest)
-{
-    // rv references cannot take lvalues and non-const lv rereferences
-    // cannot take rvalues
-    if ((dest->rv_ref && !midsema_is_rvalue(src_valtype)) ||
-        (dest->lv_ref && !dest->dquals.arr[0].is_const &&
-         midsema_is_rvalue(src_valtype)))
-        return false;
-
-    bool src_ptr = midsema_n_indir(src) > 0;
-    bool dest_ptr = midsema_n_indir(dest) > 0;
-
-    if (!src_ptr && !dest_ptr && midsema_type_is_scalar(src) &&
-        midsema_type_is_scalar(dest))
-        return true;
-    else if (midsema_n_indir(src) == midsema_n_indir(dest) &&
-             src->spec == dest->spec)
-        return true;
-    else if (src_ptr && midsema_type_is_void_ptr(dest))
-        return true;
-    else if (midsema_type_is_nullptr_t(src) && dest_ptr)
-        return true;
-    else if (is_valid_array_to_ptr(src, dest))
-        return true;
-
-    return false;
-}
-
-int midsema_conversion_rank(const struct midpar_Type *src,
-                            const struct midpar_Type *dest)
-{
-    bool same_indir = midsema_n_indir(src) == midsema_n_indir(dest);
-    bool no_indir = midsema_n_indir(src) == 0 && midsema_n_indir(dest) == 0;
-
-    bool src_int = midsema_typespec_is_integral(src->spec);
-    bool dest_int = midsema_typespec_is_integral(dest->spec);
-    bool src_flt = midsema_typespec_is_floating(src->spec);
-    bool dest_flt = midsema_typespec_is_floating(dest->spec);
-
-    if (same_indir && src->spec == dest->spec)
-        return 1;
-    else if (no_indir && ((src_int && dest_int) || (src_flt && dest_flt)))
-        return 2;
-    else
-        return 3;
 }
