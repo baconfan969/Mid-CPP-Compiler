@@ -398,12 +398,30 @@ static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
     return ret;
 }
 
-bool typecheck_class_type_ctor_call(const struct midpar_Type *type,
-                                    struct midpar_Expr *args, mid_isize n_args,
-                                    const struct midlex_Token *start,
-                                    struct midpar_FuncDecl **out_ctor,
-                                    const struct midsema_Scope *scope,
-                                    struct mid_DiagVec *diags)
+static struct mid_Diag
+non_narrowing_conv_failed_err(const struct midpar_Type *dest,
+                              const struct midpar_Type *src,
+                              const struct midlex_Token *tok, bool is_implicit)
+{
+    char *dest_str = midsema_type_to_str(dest, nullptr);
+    char *src_str = midsema_type_to_str(src, nullptr);
+
+    struct mid_Diag ret = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can not do a non-narrowing%s type "
+        "conversion from '%s' to '%s'",
+        is_implicit ? " implicit" : "", src_str, dest_str);
+
+    free(src_str);
+    free(dest_str);
+    return ret;
+}
+
+// is_list          - does this ctor call use a direct list?
+bool typecheck_class_type_ctor_call(
+    const struct midpar_Type *type, struct midpar_Expr *args, mid_isize n_args,
+    const struct midlex_Token *start, struct midpar_FuncDecl **out_ctor,
+    bool is_list, const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     if (out_ctor)
         *out_ctor = nullptr;
@@ -419,8 +437,9 @@ bool typecheck_class_type_ctor_call(const struct midpar_Type *type,
     }
 
     struct midpar_FuncDecl *ctor;
-    bool success = midsema_class_can_direct_init(class_, args, n_args, start,
-                                                 &ctor, scope, diags);
+    auto can_init = is_list ? midsema_class_can_direct_list_init
+                            : midsema_class_can_direct_init;
+    bool success = can_init(class_, args, n_args, start, &ctor, scope, diags);
     if (out_ctor)
         *out_ctor = ctor;
 
@@ -428,11 +447,11 @@ bool typecheck_class_type_ctor_call(const struct midpar_Type *type,
     return success;
 }
 
-static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
-                                             struct midpar_Expr *args,
-                                             mid_isize n_args,
-                                             const struct midsema_Scope *scope,
-                                             struct mid_DiagVec *diags)
+// is_list          - does this ctor call use a direct list?
+static bool typecheck_generic_type_ctor_call(
+    const struct midpar_Type *type, struct midpar_Expr *args, mid_isize n_args,
+    const struct midlex_Token *start, bool is_list,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     if (n_args > 1)
         return false;
@@ -440,12 +459,22 @@ static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
         return midsema_type_is_value_constructible(type, scope);
 
     struct midpar_FuncDecl *conv;
-    enum midsema_TypeConvRank rank =
-        midsema_type_is_ref(type)
-            ? midsema_get_implicit_ref_bind_rank(type, &args[0], type->lv_ref,
-                                                 true, &conv, scope, diags)
-            : midsema_get_implicit_conv_rank(type, &args[0], true, true, &conv,
-                                             scope, diags);
+    enum midsema_TypeConvRank rank;
+    if (midsema_type_is_ref(type)) {
+        rank = midsema_get_implicit_ref_bind_rank(type, &args[0], type->lv_ref,
+                                                  true, &conv, scope, diags);
+    } else {
+        rank = midsema_get_implicit_conv_rank(type, &args[0], true, true, &conv,
+                                              scope, diags);
+    }
+
+    // important that this is done BEFORE adding the implicit cast, else the arg
+    // type will always appear to be the same as the dest type.
+    if (rank == MIDSEMA_TYPE_CONV_CONVERSION && is_list &&
+        midsema_is_conv_narrowing(type, &args[0], scope)) {
+        midgen_dynpush(diags, non_narrowing_conv_failed_err(type, &args[0].ret,
+                                                            start, true));
+    }
 
     if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH &&
         rank != MIDSEMA_TYPE_CONV_FAILURE) {
@@ -456,12 +485,13 @@ static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
 }
 
 // returns true if a ctor was found, false otherwise.
-// out_ctor       - optional, set to NULL if there isn't a ctor, tho
-//                  that doesn't necessarily mean the function failed.
+// out_ctor         - optional, set to NULL if there isn't a ctor, tho
+//                    that doesn't necessarily mean the function failed.
+// is_list          - does this ctor call use a direct list?
 static bool typecheck_ctor_call(const struct midpar_Type *type,
                                 struct midpar_Expr *args, mid_isize n_args,
                                 const struct midlex_Token *start,
-                                struct midpar_FuncDecl **out_ctor,
+                                struct midpar_FuncDecl **out_ctor, bool is_list,
                                 const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
 {
@@ -470,10 +500,10 @@ static bool typecheck_ctor_call(const struct midpar_Type *type,
 
     if (midsema_type_is_class(type)) {
         return typecheck_class_type_ctor_call(type, args, n_args, start,
-                                              out_ctor, scope, diags);
+                                              out_ctor, is_list, scope, diags);
     } else {
-        return typecheck_generic_type_ctor_call(type, args, n_args, scope,
-                                                diags);
+        return typecheck_generic_type_ctor_call(type, args, n_args, start,
+                                                is_list, scope, diags);
     }
 }
 
@@ -581,26 +611,26 @@ static void set_func_call_node(struct midpar_Expr *expr,
     free(qual_name);
 }
 
-static void typecheck_functional_cast_expr(struct midpar_Expr *expr,
+static void typecheck_functional_cast_expr(struct midpar_Expr *cast,
                                            const struct midsema_Scope *scope,
                                            struct mid_DiagVec *diags)
 {
-    expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+    cast->valtype = MIDPAR_EXPRVALUE_PRVALUE;
 
-    const struct midpar_Type *type = &expr->ret;
-    expr->ret = midpar_copy_type(type);
+    const struct midpar_Type *type = &cast->ret;
+    cast->ret = midpar_copy_type(type);
 
-    struct midpar_Expr *args = &expr->info.args.arr[0];
-    mid_isize n_args = expr->info.args.len;
+    struct midpar_Expr *args = &cast->info.args.arr[0];
+    mid_isize n_args = cast->info.args.len;
 
     struct midpar_FuncDecl *ctor;
-    if (!typecheck_ctor_call(type, args, n_args, expr->tok, &ctor, scope,
-                             diags)) {
-        midgen_dynpush(diags, no_matching_ctor_err(type, expr->tok));
+    if (!typecheck_ctor_call(type, args, n_args, cast->tok, &ctor,
+                             cast->uses_list_init, scope, diags)) {
+        midgen_dynpush(diags, no_matching_ctor_err(type, cast->tok));
         return;
     }
 
-    expr->node = MIDPAR_GET_NODE(ctor);
+    cast->node = MIDPAR_GET_NODE(ctor);
 }
 
 static void typecheck_call_expr(struct midpar_Expr *expr,
@@ -1498,25 +1528,6 @@ excess_elements_in_aggr_init(mid_isize init_list_len, mid_isize n_expected,
 }
 
 static struct mid_Diag
-non_narrowing_conv_failed_err(const struct midpar_Type *dest,
-                              const struct midpar_Type *src,
-                              const struct midlex_Token *tok, bool is_implicit)
-{
-    char *dest_str = midsema_type_to_str(dest, nullptr);
-    char *src_str = midsema_type_to_str(src, nullptr);
-
-    struct mid_Diag ret = middiag_create_simple(
-        MIDDIAG_TYPE_ERROR, tok,
-        "can not do a non-narrowing%s type "
-        "conversion from '%s' to '%s'",
-        is_implicit ? " implicit" : "", src_str, dest_str);
-
-    free(src_str);
-    free(dest_str);
-    return ret;
-}
-
-static struct mid_Diag
 can_not_default_init_remaining_fields_err(const struct midpar_Type *type,
                                           const struct midlex_Token *tok)
 {
@@ -2382,7 +2393,8 @@ static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
                                                        MIDPAR_GET_START(init)));
     } else if (!typecheck_ctor_call(&init->field->type, init->args,
                                     init->n_args, MIDPAR_GET_START(init),
-                                    &init->ctor, class_scope, diags)) {
+                                    &init->ctor, init->uses_curlies,
+                                    class_scope, diags)) {
         midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
                                                    MIDPAR_GET_START(init)));
     }

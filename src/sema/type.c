@@ -1781,9 +1781,10 @@ bool midsema_is_conv_narrowing(const struct midpar_Type *dest,
     bool src_int = midsema_type_is_integral(&src->ret);
     bool dest_int = midsema_type_is_integral(dest);
 
-    bool failed;
-    struct midlit_Value src_val = midsema_eval_expr(src, scope, &failed, false);
-    const struct midlit_Value *src_val_ptr = failed ? nullptr : &src_val;
+    bool eval_failed;
+    struct midlit_Value src_val =
+        midsema_eval_expr(src, scope, &eval_failed, false);
+    const struct midlit_Value *src_val_ptr = eval_failed ? nullptr : &src_val;
 
     bool ret;
     if (src_flt && dest_int)

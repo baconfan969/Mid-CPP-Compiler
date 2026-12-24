@@ -56,10 +56,12 @@ struct midpar_Expr {
     enum midpar_ExprType type;
     enum midpar_ExprValueType valtype;
     enum midsema_TypeConvRank conv_rank; // used by type conversions
-    bool overloaded;  // did this expression get overloaded by an operator
-                      // overload
-    bool typechecked; // has this expr been typechecked yet
-    bool constant;    // can be evaluated at compile time
+    bool uses_list_init; // used by functional casts, is this a direct list
+                         // initialization or a direct initialization
+    bool overloaded;     // did this expression get overloaded by an operator
+                         // overload
+    bool typechecked;    // has this expr been typechecked yet
+    bool constant;       // can be evaluated at compile time
 };
 
 void midpar_expr_deinit(struct midpar_Expr *expr);

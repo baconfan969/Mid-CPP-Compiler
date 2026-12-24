@@ -290,15 +290,18 @@ static struct midpar_Expr parse_unary_scope_res(midlex_TokenIter start,
 
 // type                 - the type is shallow-copied into the expr.
 // lcurly               - can refer to either a left curly brace or a left
-//                        parenthesis-
+//                        parenthesis
 static struct midpar_Expr
 parse_functional_cast(struct midpar_Type *type, midlex_TokenIter lcurly,
                       midlex_TokenIter *out_end, struct midsema_Scope *scope,
                       struct midpar_Allocators *allocs,
                       struct mid_DiagVec *diags)
 {
-    struct midpar_Expr cast = {
-        .tok = lcurly, .type = MIDPAR_EXPRTYPE_FUNCTIONAL_CAST, .ret = *type};
+    struct midpar_Expr cast = {.tok = lcurly,
+                               .type = MIDPAR_EXPRTYPE_FUNCTIONAL_CAST,
+                               .ret = *type,
+                               .uses_list_init =
+                                   lcurly->type == MIDLEX_TOKENTYPE_L_CURLY};
 
     if (lcurly->type == MIDLEX_TOKENTYPE_L_CURLY)
         parse_functional_cast_args(&cast, lcurly, out_end, scope, allocs,

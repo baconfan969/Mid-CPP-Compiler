@@ -114,12 +114,16 @@ struct mid_APInt midsema_integral_typespec_min(enum midpar_TypeSpec spec);
 int32_t midsema_typespec_conv_rank(enum midpar_TypeSpec spec);
 enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec);
 
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?
 enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, bool expects_prvalue);
 
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?
 // out_conv_func            - optional, gets set to the function holding the
@@ -130,6 +134,8 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     bool expects_prvalue, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?
 // out_conv_func            - optional, gets set to the function holding the
@@ -143,6 +149,8 @@ enum midsema_TypeConvRank midsema_get_explicit_conv_rank(
 bool midsema_is_conv_narrowing(const struct midpar_Type *dest,
                                const struct midpar_Expr *src,
                                const struct midsema_Scope *scope);
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?
 // out_conv_func            - optional, gets set to the function holding the
@@ -153,6 +161,8 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
     bool expects_prvalue, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?
 // out_conv_func            - optional, gets set to the function holding the
