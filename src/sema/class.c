@@ -353,6 +353,21 @@ midsema_class_default_ctor(const struct midpar_Class *self)
     return midsema_class_noninherited_default_ctor(self);
 }
 
+static bool already_found_func(const struct midpar_FuncDeclPVec *found,
+                               const struct midpar_FuncDecl *func)
+{
+    const struct midsema_Ident *func_ident = midpar_func_ident(func);
+
+    for (mid_isize i = 0; i < found->len; ++i) {
+        const struct midsema_Ident *found_ident =
+            midpar_func_ident(found->arr[i]);
+        if (func_ident == found_ident)
+            return true;
+    }
+
+    return false;
+}
+
 // only_implicit            - if true, explicit ctors are skipped and only
 //                            implicit ones are returned.
 // condition                - optional, a function that a ctor needs to pass to
@@ -376,7 +391,8 @@ get_class_ctors(const struct midpar_Class *self, bool only_implicit,
         if (condition && !condition(&child->func_decl))
             continue;
 
-        midgen_dynpush(&ctors, &child->func_decl);
+        if (!already_found_func(&ctors, &child->func_decl))
+            midgen_dynpush(&ctors, &child->func_decl);
     }
 
     return ctors;
@@ -2056,7 +2072,8 @@ midsema_class_nonstatic_methods(const struct midpar_Class *self)
         if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
             continue;
 
-        midgen_dynpush(&methods, &child->func_decl);
+        if (!already_found_func(&methods, &child->func_decl))
+            midgen_dynpush(&methods, &child->func_decl);
     }
 
     return methods;

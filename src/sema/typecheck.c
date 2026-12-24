@@ -364,25 +364,29 @@ static struct mid_Diag no_matching_ctor_err(const struct midpar_Type *type,
     return ret;
 }
 
-static struct midpar_FuncDecl *
-typecheck_class_type_ctor_call(const struct midpar_Type *type,
-                               const struct midpar_Expr *args, mid_isize n_args,
-                               const struct midlex_Token *start,
-                               struct mid_DiagVec *diags)
+bool typecheck_class_type_ctor_call(const struct midpar_Type *type,
+                                    const struct midpar_Expr *args,
+                                    mid_isize n_args,
+                                    const struct midlex_Token *start,
+                                    struct midpar_FuncDecl **out_ctor,
+                                    const struct midsema_Scope *scope,
+                                    struct mid_DiagVec *diags)
 {
-    auto ident = midsema_deref_identptr(&type->named);
+    if (out_ctor)
+        *out_ctor = nullptr;
 
-    bool ambiguous;
-    struct midpar_FuncDecl *func =
-        midsema_find_func(ident->name, args, n_args,
-                          ident->class_info.def_scope, true, &ambiguous);
+    const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
+    assert(ident->type == MIDSEMA_IDENTTYPE_CLASS);
+    const struct midpar_Class *class_ = &ident->def->class_;
+    if (!class_) {
+        midgen_dynpush(
+            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, start,
+                                         "can't construct an incomplete type"));
+        return false;
+    }
 
-    if (ambiguous)
-        midgen_dynpush(diags,
-                       middiag_create_simple(MIDDIAG_TYPE_ERROR, start,
-                                             "ambiguous constructor call"));
-
-    return func;
+    return midsema_class_can_direct_init(class_, args, n_args, start, out_ctor,
+                                         scope, diags);
 }
 
 // returns whether or not the ctor is correct
@@ -400,7 +404,7 @@ static bool typecheck_generic_type_ctor_call(const struct midpar_Type *type,
 }
 
 // returns true if a ctor was found, false otherwise.
-// out_ctor       - can not be NULL. set to NULL if there isn't a ctor, tho
+// out_ctor       - optional, set to NULL if there isn't a ctor, tho
 //                  that doesn't necessarily mean the function failed.
 static bool typecheck_ctor_call(const struct midpar_Type *type,
                                 const struct midpar_Expr *args,
@@ -410,12 +414,13 @@ static bool typecheck_ctor_call(const struct midpar_Type *type,
                                 const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
 {
-    if (midsema_type_is_class(type)) {
-        *out_ctor =
-            typecheck_class_type_ctor_call(type, args, n_args, start, diags);
-        return *out_ctor != nullptr;
-    } else {
+    if (out_ctor)
         *out_ctor = nullptr;
+
+    if (midsema_type_is_class(type)) {
+        return typecheck_class_type_ctor_call(type, args, n_args, start,
+                                              out_ctor, scope, diags);
+    } else {
         return typecheck_generic_type_ctor_call(type, args, n_args, scope);
     }
 }

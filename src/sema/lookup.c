@@ -1,5 +1,4 @@
 #include "sema/lookup.h"
-#include "cmd.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "ints.h"
@@ -95,6 +94,7 @@ static void get_assoc_scopes(const struct midpar_Expr *args, mid_isize n_args,
     }
 }
 
+/*
 static void add_class_ctors(const struct midpar_Class *class_,
                             struct midpar_FuncDeclPVec *funcs)
 {
@@ -103,13 +103,29 @@ static void add_class_ctors(const struct midpar_Class *class_,
         midgen_dynpush(funcs, ctors.arr[j]);
     midgen_dyndeinit(&ctors);
 }
+*/
+
+static bool already_found_func(const struct midpar_FuncDeclPVec *found,
+                               const struct midpar_FuncDecl *func)
+{
+    const struct midsema_Ident *func_ident = midpar_func_ident(func);
+
+    for (mid_isize i = 0; i < found->len; ++i) {
+        const struct midsema_Ident *found_ident =
+            midpar_func_ident(found->arr[i]);
+        if (func_ident == found_ident)
+            return true;
+    }
+
+    return false;
+}
 
 static void find_funcs_in_scope(const char *name,
                                 const struct midsema_Scope *scope,
                                 struct midpar_FuncDeclPVec *funcs)
 {
-    if (scope->type == MIDSEMA_SCOPETYPE_CLASS)
-        add_class_ctors(&scope->node->class_, funcs);
+    if (!name)
+        return;
 
     for (mid_isize i = 0; i < scope->idents.len; ++i) {
         auto ident = &scope->idents.arr[i];
@@ -118,12 +134,11 @@ static void find_funcs_in_scope(const char *name,
             continue;
         if (strcmp(ident->name, name))
             continue;
+        if (ident->type != MIDSEMA_IDENTTYPE_FUNC)
+            continue;
 
-        if (ident->type == MIDSEMA_IDENTTYPE_FUNC) {
+        if (!already_found_func(funcs, &ident->decl->func_decl))
             midgen_dynpush(funcs, &ident->decl->func_decl);
-        } else if (ident->type == MIDSEMA_IDENTTYPE_CLASS && ident->def) {
-            add_class_ctors(&ident->def->class_, funcs);
-        }
     }
 }
 
@@ -144,7 +159,10 @@ static void find_op_overloads_in_scope(enum midpar_ExprType op,
         if (ident->type != MIDSEMA_IDENTTYPE_FUNC)
             continue;
 
-        if (func_is_op_overload(&ident->decl->func_decl, op))
+        if (!func_is_op_overload(&ident->decl->func_decl, op))
+            continue;
+
+        if (!already_found_func(funcs, &ident->decl->func_decl))
             midgen_dynpush(funcs, &ident->decl->func_decl);
     }
 }

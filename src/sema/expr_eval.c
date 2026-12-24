@@ -1119,7 +1119,10 @@ static struct midlit_Value eval_functional_cast(
     struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
     bool *failed, int recursion_depth)
 {
-    assert(cast->node);
+    if (!cast->node) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
 
     const struct midpar_FuncDecl *ctor = &cast->node->func_decl;
 
