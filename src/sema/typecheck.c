@@ -1922,7 +1922,6 @@ static bool generic_direct_init(const struct midpar_Type *type,
     if (midsema_type_is_class(type)) {
         if (!generic_direct_init_class(type, args, n_args, out_ctor, is_list,
                                        tok, scope, diags)) {
-            midgen_dynpush(diags, no_matching_ctor_err(type, tok));
             return false;
         }
     } else if (midsema_type_is_array(type)) {

@@ -848,8 +848,8 @@ static bool has_default_memb_initializers(const struct midpar_Class *self)
     for (mid_isize i = 0; i < dfields.len; ++i) {
         const struct midpar_VarDeclInst *field = dfields.arr[i];
 
-        if (field->init_kind == MIDSEMA_INIT_DEFAULT_INIT ||
-            field->init_kind == MIDSEMA_INIT_ERROR) {
+        if (field->init_kind != MIDSEMA_INIT_DEFAULT_INIT &&
+            field->init_kind != MIDSEMA_INIT_ERROR) {
             ret = true;
             break;
         }
