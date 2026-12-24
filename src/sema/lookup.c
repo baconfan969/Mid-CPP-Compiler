@@ -356,12 +356,25 @@ static enum midsema_TypeConvRank param_implicit_conv_rank(
     return rank;
 }
 
+static bool should_ignore(const struct midpar_FuncDecl *func)
+{
+    // deleted implicitly-declared move assignments are ignored
+    if (func->implicitly_declared && func->quals.is_delete &&
+        midsema_func_is_move_assign(func))
+        return true;
+
+    return false;
+}
+
 bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
                             const struct midsema_Scope *call_scope,
                             const struct midpar_FuncDecl *func,
                             const struct midpar_TypeDataQual *this_quals,
                             bool allow_user_defined_conv)
 {
+    if (should_ignore(func))
+        return false;
+
     bool implicit_this = this_quals;
 
     if (!func_params_viable(n_args, implicit_this, func)) {
