@@ -251,6 +251,11 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
     assert(ident->decl);
 
     typecheck_expr_via_ident(expr, ident);
+
+    bool is_field = ident->type == MIDSEMA_IDENTTYPE_VAR &&
+                    ident->parent->type == MIDSEMA_SCOPETYPE_CLASS;
+    if (is_field)
+        midsema_add_this_memb_sel(expr, scope);
 }
 
 static struct mid_Diag

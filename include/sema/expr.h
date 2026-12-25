@@ -61,6 +61,9 @@ void midsema_add_implicit_ctor_call(struct midpar_Expr *src,
 void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
                                              struct midpar_Expr *init_list,
                                              const struct midsema_Scope *scope);
+// creates an expr tree constituting "this-><field>"
+void midsema_add_this_memb_sel(struct midpar_Expr *field,
+                               struct midsema_Scope *scope);
 
 #ifdef __cplusplus
 }

@@ -19,7 +19,7 @@ public:
 
     constexpr Literal operator+(const Literal &other) const
     {
-        return Literal(this->x + other.x, this->y + other.y);
+        return Literal(x + other.x, y + other.y);
     }
 };
 

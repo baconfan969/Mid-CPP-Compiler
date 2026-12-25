@@ -1,4 +1,5 @@
 #include "sema/expr.h"
+#include "diag.h"
 #include "generics/dynarray.h"
 #include "macros.h"
 #include "parser/ast.h"
@@ -8,6 +9,7 @@
 #include "sema/expr_eval.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
+#include "sema/typecheck.h"
 
 bool midsema_is_glvalue(enum midpar_ExprValueType type)
 {
@@ -399,4 +401,33 @@ void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
 
     *src = call;
     midsema_const_fold_expr(src, scope, true);
+}
+
+void midsema_add_this_memb_sel(struct midpar_Expr *field,
+                               struct midsema_Scope *scope)
+{
+    struct midpar_Expr this = {
+        .tok = field->tok,
+        .type = MIDPAR_EXPRTYPE_THIS,
+        .is_implicit = true,
+    };
+
+    struct midpar_Expr memb_sel = {
+        .tok = field->tok,
+        .type = MIDPAR_EXPRTYPE_PTR_MEMB_SEL,
+        .is_implicit = true,
+    };
+
+    midgen_dynreserve(&memb_sel.info.args, 2);
+    midgen_dynpush(&memb_sel.info.args, this);
+    midgen_dynpush(&memb_sel.info.args, *field);
+
+    *field = memb_sel;
+
+    struct mid_DiagVec diags_mask = {};
+
+    midsema_typecheck_expr(field, scope, &diags_mask);
+
+    assert(diags_mask.len == 0);
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
