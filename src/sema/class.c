@@ -3,6 +3,7 @@
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
 #include "ints.h"
+#include "lexer/token.h"
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
@@ -1671,10 +1672,16 @@ bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self)
             continue;
 
         const struct midpar_Class *subobj = get_class_from_n_dim_arr(field);
+        assert(subobj);
+        if (!subobj) {
+            deleted = true;
+            break;
+        }
+
         enum midpar_ClassAccess priviledge = midsema_class_get_priviledge(
             subobj, midsema_deref_identptr(&self->ident)->class_info.def_scope);
 
-        if (!subobj || !midsema_class_is_destructible(subobj, priviledge)) {
+        if (!midsema_class_is_destructible(subobj, priviledge)) {
             deleted = true;
             break;
         } else if (variant && !midsema_class_has_trivial_default_ctor(subobj)) {
@@ -2634,11 +2641,15 @@ static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
         init->args = mid_malloc(init->n_args * sizeof(*init->args));
         init->args[0] =
             create_field_expr(parent, field, MIDPAR_GET_START(ctor), is_copy);
+        if (midsema_type_is_array(&field->type))
+            init->init_kind = MIDSEMA_INIT_ARRAY_INIT;
     }
 
     struct mid_DiagVec diags_mask = {};
     midsema_typecheck_ctor_memb_init_list(ctor, &diags_mask);
 
+    for (int i = 0; i < diags_mask.len; ++i)
+        middiag_print(&diags_mask.arr[i]);
     assert(diags_mask.len == 0);
     midgen_dyndeinit(&diags_mask, middiag_deinit);
     midgen_dyndeinit(&dfields);

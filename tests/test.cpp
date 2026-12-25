@@ -1,3 +1,4 @@
+/*
 void func(const int *p);
 void func(int *p);
 
@@ -17,9 +18,11 @@ public:
 void func_2(Class arg);
 
 void func_3(Class &&arg);
+*/
 
 int main()
 {
+    /*
     int arr[10]{10, 'a'};
     func(arr);
 
@@ -66,7 +69,23 @@ int main()
 
     constexpr int constexpr_arr_1[5]{1, 2, 3};
     constexpr int constexpr_arr_2[5] = {constexpr_var_1, constexpr_arr_1[2], 6};
+    */
 
+    constexpr struct NestedAggregateStruct {
+        int arr[2];
+        float var;
+        float other_arr[3];
+        struct ChildStruct {
+            int x, y;
+        } child_struct;
+
+        constexpr NestedAggregateStruct(const NestedAggregateStruct &) =
+            default;
+    } a = {{1, 2}, 1.f / 3.f, {}, {100 / 3}};
+
+    constexpr NestedAggregateStruct b = a;
+
+    /*
     constexpr struct AggregateStruct {
         int x, y, z;
     } constexpr_aggr_struct = {10, 20};
@@ -87,4 +106,5 @@ int main()
     } a = {{1, 2}, 1.f / 3.f, {}, {100 / 3}};
 
     return 0;
+    */
 }

@@ -44,6 +44,9 @@ const char *midsema_init_kind_to_str(enum midsema_InitKind kind)
 
     case MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT:
         return "REF_COPY_DIRECT_LIST";
+
+    case MIDSEMA_INIT_ARRAY_INIT:
+        return "ARRAY_INIT";
     }
 }
 
@@ -91,5 +94,8 @@ const char *midsema_init_kind_to_pretty_str(enum midsema_InitKind kind)
 
     case MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT:
         return "reference copy-list";
+
+    case MIDSEMA_INIT_ARRAY_INIT:
+        return "array init";
     }
 }

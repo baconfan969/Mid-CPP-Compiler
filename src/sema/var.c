@@ -1,5 +1,6 @@
 #include "sema/var.h"
 #include "literal.h"
+#include "macros.h"
 #include "parser/ast.h"
 #include "parser/type.h"
 #include "sema/ident.h"
@@ -129,6 +130,10 @@ bool midsema_var_initialize(const struct midpar_VarDeclInst *self,
             &self->type, src->info.args.arr, src->info.args.len, scope,
             out_val);
     } break;
+
+    case MIDSEMA_INIT_ARRAY_INIT:
+        MID_CRASH("haven't implemented initializing a var with array init yet");
+        break;
     }
 
     if (success)

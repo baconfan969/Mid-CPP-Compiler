@@ -19,6 +19,7 @@ enum midsema_InitKind {
     MIDSEMA_INIT_REF_DIRECT_INIT,
     MIDSEMA_INIT_REF_DIRECT_LIST_INIT,
     MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT,
+    MIDSEMA_INIT_ARRAY_INIT, // uses an array to init another array
 };
 
 const char *midsema_init_kind_to_str(enum midsema_InitKind kind);

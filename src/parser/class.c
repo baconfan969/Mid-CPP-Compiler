@@ -351,20 +351,11 @@ static void parse_defs(struct midpar_Class *self,
         parse_node_def(self->childs.arr[i], def_scope, allocs, diags);
 }
 
-static midlex_TokenIter parse_class_body(struct midpar_Class *self,
-                                         midlex_TokenIter lcurly,
-                                         struct midpar_Allocators *allocs,
-                                         struct mid_DiagVec *diags)
+static midlex_TokenIter parse_class_body_decls(struct midpar_Class *self,
+                                               midlex_TokenIter lcurly,
+                                               struct midpar_Allocators *allocs,
+                                               struct mid_DiagVec *diags)
 {
-    // classes are parsed in 2 passes, the first pass gets all the declarations
-    // while the second pass gets their definitions
-    // this is for annoying stuff like
-    // class Example {
-    //    int x = y;
-    //    int y;
-    // };
-    // among other stuff
-
     add_class_def(self, diags);
     setup_def_scope(self, allocs);
 
@@ -377,15 +368,6 @@ static midlex_TokenIter parse_class_body(struct midpar_Class *self,
     parse_decls(self, lcurly, rcurly, allocs, diags);
     midsema_class_implicitly_decl_special_memb_funcs(self, allocs);
 
-#ifdef MIDPAR_DEBUG_LOG_NODES
-    printf("CLASS DEFS PASS\n");
-    printf("%" MID_PRIdsz " pub childs, %" MID_PRIdsz
-           " priv childs, %" MID_PRIdsz " prot childs\n",
-           self->pub_childs.len, self->priv_childs.len, self->prot_childs.len);
-#endif
-
-    parse_defs(self, allocs, diags);
-
     return rcurly + 1;
 }
 
@@ -394,8 +376,14 @@ void midpar_parse_class_def(struct midpar_Class *self,
                             struct midpar_Allocators *allocs,
                             struct mid_DiagVec *diags)
 {
-    if (self->def_start)
-        parse_class_body(self, self->def_start, allocs, diags);
+#ifdef MIDPAR_DEBUG_LOG_NODES
+    printf("CLASS DEFS PASS\n");
+    printf("%" MID_PRIdsz " pub childs, %" MID_PRIdsz
+           " priv childs, %" MID_PRIdsz " prot childs\n",
+           self->pub_childs.len, self->priv_childs.len, self->prot_childs.len);
+#endif
+
+    parse_defs(self, allocs, diags);
 
     if (self->var)
         midpar_parse_var_decl_def(self->var, false, scope, allocs, diags);
@@ -420,11 +408,12 @@ static midlex_TokenIter parse_class_till_instances(
     self->has_def = true;
     self->def_start = lcurly;
 
-    if (skip_def) {
-        return find_rcurly(lcurly, diags) + 1;
-    } else {
-        return parse_class_body(self, lcurly, allocs, diags);
-    }
+    midlex_TokenIter end = parse_class_body_decls(self, lcurly, allocs, diags);
+
+    if (!skip_def)
+        midpar_parse_class_def(self, parent_scope, allocs, diags);
+
+    return end;
 }
 
 static midlex_TokenIter parse_class_instances(
@@ -459,6 +448,15 @@ midlex_TokenIter midpar_parse_class(struct midpar_Class *self,
                                     struct midpar_Allocators *allocs,
                                     struct mid_DiagVec *diags)
 {
+    // classes are parsed in 2 passes, the first pass gets all the declarations
+    // while the second pass gets their definitions
+    // this is for annoying stuff like
+    // class Example {
+    //    int x = y;
+    //    int y;
+    // };
+    // among other stuff
+
     struct midpar_TypeStorQual squals = {};
     struct midpar_TypeDataQual dquals = {};
     start = midpar_parse_quals(start, &squals, &dquals);

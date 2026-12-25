@@ -2454,6 +2454,42 @@ ctor_field_isnt_nonstatic_dmemb_err(const char *name,
                                  name);
 }
 
+static void typecheck_ctor_memb_init_kind(struct midpar_CtorMemberInit *init,
+                                          const struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags)
+{
+    const struct midpar_Type *ftype = &init->field->type;
+
+    if (init->init_kind == MIDSEMA_INIT_ARRAY_INIT) {
+        if (init->n_args == 0 || !midsema_type_is_array(ftype)) {
+            midgen_dynpush(diags,
+                           middiag_create_simple(
+                               MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(init),
+                               "array initializer expects an array argument"));
+        }
+        return;
+    }
+
+    init->init_kind =
+        init->n_args == 0 ? MIDSEMA_INIT_VALUE_INIT
+        : midsema_type_is_ref(ftype)
+            ? (init->uses_curlies ? MIDSEMA_INIT_REF_DIRECT_LIST_INIT
+                                  : MIDSEMA_INIT_REF_DIRECT_INIT)
+        : init->uses_curlies ? MIDSEMA_INIT_DIRECT_LIST_INIT
+                             : MIDSEMA_INIT_DIRECT_INIT;
+
+    if (init->n_args == 0) {
+        if (!midsema_type_is_value_constructible(ftype, scope))
+            midgen_dynpush(diags,
+                           no_matching_ctor_err(ftype, MIDPAR_GET_START(init)));
+    } else if (!typecheck_ctor_call(ftype, init->args, init->n_args,
+                                    MIDPAR_GET_START(init), &init->ctor,
+                                    init->uses_curlies, scope, diags)) {
+        midgen_dynpush(diags,
+                       no_matching_ctor_err(ftype, MIDPAR_GET_START(init)));
+    }
+}
+
 static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
                                      const struct midpar_Class *class,
                                      const struct midsema_Scope *scope,
@@ -2473,28 +2509,7 @@ static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
         return;
     }
 
-    const struct midsema_Scope *class_scope =
-        midsema_deref_identptr(&class->ident)->class_info.def_scope;
-
-    init->init_kind =
-        init->n_args == 0 ? MIDSEMA_INIT_VALUE_INIT
-        : midsema_type_is_ref(&init->field->type)
-            ? (init->uses_curlies ? MIDSEMA_INIT_REF_DIRECT_LIST_INIT
-                                  : MIDSEMA_INIT_REF_DIRECT_INIT)
-        : init->uses_curlies ? MIDSEMA_INIT_DIRECT_LIST_INIT
-                             : MIDSEMA_INIT_DIRECT_INIT;
-
-    if (init->n_args == 0) {
-        if (!midsema_type_is_value_constructible(&init->field->type, scope))
-            midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
-                                                       MIDPAR_GET_START(init)));
-    } else if (!typecheck_ctor_call(&init->field->type, init->args,
-                                    init->n_args, MIDPAR_GET_START(init),
-                                    &init->ctor, init->uses_curlies,
-                                    class_scope, diags)) {
-        midgen_dynpush(diags, no_matching_ctor_err(&init->field->type,
-                                                   MIDPAR_GET_START(init)));
-    }
+    typecheck_ctor_memb_init_kind(init, scope, diags);
 }
 
 void midsema_typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
