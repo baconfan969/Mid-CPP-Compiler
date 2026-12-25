@@ -56,16 +56,16 @@ Here's a brief overfiew of all of them:
                   here.
 * midflt_*        - Arbitrary precision floats
 * midint_*        - Arbitrary precision integers
-* midllvm_*       - Stuff related to LLVM, like generating LLVM IR for example
+* midllvm_*       - Stuff related to LLVM, like generating LLVM IR
 * midcmd_*        - Stuff related to the command line, like parsing command line
-                  arguments for example
+                    arguments
 * middiag_*       - Stuff related to compiler diagnostics
-* midstr_*        - Stuff related to mid_Dynstr
+* midstr_*        - Stuff related to dynamic strings
 * midgen_*        - Generic data types
 * midlex_*        - The lexer
 * midlit_*        - Stuff related to literals
 * midpar_*        - The parser
-* midsema_*       - Semantic Analysis
+* midsema_*       - Semantic analysis stuff
 * midsymb_*       - The symbol table
 * midtype_*       - Info about C++ data types
 * midutf8_*       - UTF8 stuff
