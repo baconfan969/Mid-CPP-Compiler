@@ -1286,13 +1286,8 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
         typecheck_sizeof_expr(expr);
     else if (expr->type == MIDPAR_EXPRTYPE_INVALID)
         return;
-    else {
-        printf("expr type = %s\n", midpar_exprtype_name(expr->type));
-        printf("op at %" PRId32 ":%" PRId32 "\n", expr->tok->pos.line,
-               expr->tok->pos.column);
-        printf("op type = %d\n", expr->type);
+    else
         MID_CRASH("typechecking op not implemented");
-    }
 }
 
 static void typecheck_overloaded_op(struct midpar_Expr *expr,
@@ -1472,7 +1467,9 @@ static bool check_default_init(struct midpar_VarDeclInst *inst,
 
     inst->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
     inst->ctor = get_default_ctor(&inst->type);
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("default init\n");
+#endif
     return true;
 }
 
@@ -1734,7 +1731,9 @@ static bool check_aggregate_init(struct midpar_VarDeclInst *inst,
         return true;
 
     inst->init_kind = MIDSEMA_INIT_AGGREGATE_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("aggregate init\n");
+#endif
     return true;
 }
 
@@ -1762,7 +1761,9 @@ static bool check_copy_aggregate_init(struct midpar_VarDeclInst *inst,
     }
 
     inst->init_kind = MIDSEMA_INIT_COPY_AGGREGATE_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("copy aggregate init\n");
+#endif
     return true;
 }
 
@@ -1778,7 +1779,9 @@ static bool check_value_init(struct midpar_VarDeclInst *inst,
     else
         inst->init_kind = MIDSEMA_INIT_VALUE_INIT;
 
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("value init\n");
+#endif
     return true;
 }
 
@@ -1802,7 +1805,9 @@ static bool check_copy_value_init(struct midpar_VarDeclInst *inst,
     }
 
     inst->init_kind = MIDSEMA_INIT_COPY_VALUE_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("copy value init\n");
+#endif
     return true;
 }
 
@@ -1825,7 +1830,9 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
     }
 
     inst->init_kind = MIDSEMA_INIT_COPY_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("copy init\n");
+#endif
     return true;
 }
 
@@ -1853,7 +1860,9 @@ static bool check_ref_copy_init(struct midpar_VarDeclInst *inst,
     }
 
     inst->init_kind = MIDSEMA_INIT_REF_COPY_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("ref copy init\n");
+#endif
     return true;
 }
 
@@ -1973,10 +1982,12 @@ static bool check_direct_init(struct midpar_VarDeclInst *inst,
 
     inst->init_kind =
         is_list ? MIDSEMA_INIT_DIRECT_LIST_INIT : MIDSEMA_INIT_DIRECT_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     if (is_list)
         printf("direct list init\n");
     else
         printf("direct init\n");
+#endif
     return true;
 }
 
@@ -2044,10 +2055,12 @@ static bool check_ref_direct_init(struct midpar_VarDeclInst *inst,
 
     inst->init_kind = is_list ? MIDSEMA_INIT_REF_DIRECT_LIST_INIT
                               : MIDSEMA_INIT_REF_DIRECT_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     if (is_list)
         printf("ref direct list init\n");
     else
         printf("ref direct init\n");
+#endif
     return true;
 }
 
@@ -2098,7 +2111,9 @@ static bool check_copy_direct_list_init(struct midpar_VarDeclInst *inst,
     }
 
     inst->init_kind = MIDSEMA_INIT_COPY_DIRECT_LIST_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("copy direct list init\n");
+#endif
     return true;
 }
 
@@ -2132,7 +2147,9 @@ static bool check_ref_copy_direct_list_init(struct midpar_VarDeclInst *inst,
     }
 
     inst->init_kind = MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT;
+#ifdef MIDPAR_DEBUG_LOG_INIT_KINDS
     printf("ref copy direct list init\n");
+#endif
     return true;
 }
 
