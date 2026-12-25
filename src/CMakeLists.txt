@@ -74,7 +74,7 @@ target_compile_definitions(mcppc-lib PUBLIC
     MIDGEN_DYNARRAY_DEFAULT_SIZE_TYPE=mid_isize
     MIDGEN_BUMPALLOC_DEFAULT_SIZE_TYPE=mid_isize
     #MIDPAR_DEBUG_LOG_NODES     # enable to print basic info about AST nodes
-    MIDPAR_DEBUG_LOG_INIT_KINDS # enable to print the initialization kind of
+    #MIDPAR_DEBUG_LOG_INIT_KINDS # enable to print the initialization kind of
                                  # each variable
     #MIDPAR_DEBUG_LOG_CALLS     # enable to print basic info about func calls
 )
