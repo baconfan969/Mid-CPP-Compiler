@@ -1372,7 +1372,7 @@ static void typecheck_overloaded_op(struct midpar_Expr *expr,
 #endif
 
     if (overload->quals.is_delete) {
-        if (overload->implicitly_declared) {
+        if (MIDPAR_GET_IS_IMPLICIT(overload)) {
             midgen_dynpush(diags,
                            middiag_create_simple(
                                MIDDIAG_TYPE_ERROR, expr->tok,
@@ -2657,7 +2657,7 @@ static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
         deleted = true;
     } else if (midsema_func_is_copy_ctor(func) &&
                midsema_class_implicit_copy_ctor_is_deleted(
-                   parent, *arg_dqual, func->implicitly_declared)) {
+                   parent, *arg_dqual, MIDPAR_GET_IS_IMPLICIT(func))) {
         midgen_dynpush(diags, defaulted_func_is_deleted_warn("copy constructor",
                                                              func->def_start));
         deleted = true;
@@ -2669,7 +2669,7 @@ static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
         deleted = true;
     } else if (midsema_func_is_copy_assign(func) &&
                midsema_class_implicit_copy_assign_is_deleted(
-                   parent, *arg_dqual, func->implicitly_declared)) {
+                   parent, *arg_dqual, MIDPAR_GET_IS_IMPLICIT(func))) {
         midgen_dynpush(diags, defaulted_func_is_deleted_warn("copy assignment",
                                                              func->def_start));
         deleted = true;

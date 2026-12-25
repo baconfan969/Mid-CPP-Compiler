@@ -278,7 +278,7 @@ static void log_func_entry(const struct midpar_FuncDecl *func, FILE *out,
 {
     log_w_indent(out, indent, "");
 
-    if (func->implicitly_declared)
+    if (MIDPAR_GET_IS_IMPLICIT(func))
         fprintf(out, "(implicitly declared) ");
 
     if (func->quals.is_constexpr)

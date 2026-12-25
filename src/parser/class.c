@@ -216,7 +216,7 @@ static void parse_node_def(struct midpar_ASTNode *node,
     if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
         midpar_parse_var_decl_def(&node->var_decl, false, scope, allocs, diags);
     } else if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
-        if (node->func_decl.implicitly_declared)
+        if (node->is_implicit)
             return;
 
         // we need to typecheck here so the typechecker can have full knowledge

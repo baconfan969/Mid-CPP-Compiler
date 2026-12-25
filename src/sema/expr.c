@@ -354,7 +354,8 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
                                .valtype = val_cat,
                                .conv_rank = rank,
-                               .typechecked = true};
+                               .typechecked = true,
+                               .is_implicit = true};
     midgen_dynpush(&cast.info.args, *src);
     *src = cast;
 
@@ -372,7 +373,8 @@ void midsema_add_implicit_ctor_call(struct midpar_Expr *src,
                                .ret = midpar_copy_type(&ctor->ret),
                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
                                .valtype = MIDPAR_EXPRVALUE_PRVALUE,
-                               .typechecked = true};
+                               .typechecked = true,
+                               .is_implicit = true};
     midgen_dynpush(&call.info.args, *src);
     *src = call;
 
@@ -392,7 +394,8 @@ void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
                                .ret = midpar_copy_type(&ctor->ret),
                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
                                .valtype = MIDPAR_EXPRVALUE_PRVALUE,
-                               .typechecked = true};
+                               .typechecked = true,
+                               .is_implicit = true};
 
     *src = call;
     midsema_const_fold_expr(src, scope, true);

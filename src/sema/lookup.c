@@ -359,7 +359,7 @@ static enum midsema_TypeConvRank param_implicit_conv_rank(
 static bool should_ignore(const struct midpar_FuncDecl *func)
 {
     // deleted implicitly-declared move assignments are ignored
-    if (func->implicitly_declared && func->quals.is_delete &&
+    if (MIDPAR_GET_IS_IMPLICIT(func) && func->quals.is_delete &&
         midsema_func_is_move_assign(func))
         return true;
 

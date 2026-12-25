@@ -70,9 +70,7 @@ struct midpar_FuncDecl {
     bool variadic;
     bool is_tor; // if true the func is either a ctor or a dtor
     bool is_dtor;
-    bool has_qualified_name;  // is the name of the function a qualified-id?
-    bool implicitly_declared; // is the function implicitly declared by the
-                              // compiler?
+    bool has_qualified_name; // is the name of the function a qualified-id?
 };
 midgen_dynarray_struct_named(midpar_FuncDeclPVec, struct midpar_FuncDecl *);
 

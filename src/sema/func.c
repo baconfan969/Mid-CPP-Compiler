@@ -242,7 +242,7 @@ bool midsema_func_is_main(const struct midpar_FuncDecl *self)
 
 bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self)
 {
-    if (self->implicitly_declared)
+    if (MIDPAR_GET_IS_IMPLICIT(self))
         return false;
 
     self = midsema_get_func_definition(self);

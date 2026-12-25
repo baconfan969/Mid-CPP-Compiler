@@ -1444,7 +1444,7 @@ static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
 
     bool ret = true;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        if (!ctors.arr[i]->implicitly_declared) {
+        if (!MIDPAR_GET_IS_IMPLICIT(ctors.arr[i])) {
             ret = false;
             break;
         }
@@ -1463,7 +1463,7 @@ static bool can_implicitly_decl_copy_ctor(const struct midpar_Class *self)
 
     bool ret = true;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        if (!ctors.arr[i]->implicitly_declared &&
+        if (!MIDPAR_GET_IS_IMPLICIT(ctors.arr[i]) &&
             midsema_func_is_copy_ctor(ctors.arr[i])) {
             ret = false;
             break;
@@ -1483,7 +1483,7 @@ static bool can_implicitly_decl_move_ctor(const struct midpar_Class *self)
 
     bool ret = true;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        if (ctors.arr[i]->implicitly_declared)
+        if (MIDPAR_GET_IS_IMPLICIT(ctors.arr[i]))
             continue;
 
         if (midsema_func_is_copy_ctor(ctors.arr[i]) ||
@@ -1503,7 +1503,7 @@ static bool can_implicitly_decl_move_ctor(const struct midpar_Class *self)
 static bool can_implicitly_decl_dtor(const struct midpar_Class *self)
 {
     const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
-    return !dtor || dtor->implicitly_declared;
+    return !dtor || MIDPAR_GET_IS_IMPLICIT(dtor);
 }
 
 static struct midpar_FuncDecl *
@@ -1512,9 +1512,12 @@ create_method_node(struct midpar_Class *self, struct midpar_Allocators *allocs)
     struct midpar_ASTNode *node;
     midgen_bumpmalloc(&allocs->ast, &node);
 
-    *node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(self),
-                                    .start = MIDPAR_GET_START(self),
-                                    .type = MIDPAR_ASTNODETYPE_FUNC_DECL};
+    *node = (struct midpar_ASTNode){
+        .parent = MIDPAR_GET_NODE(self),
+        .start = MIDPAR_GET_START(self),
+        .type = MIDPAR_ASTNODETYPE_FUNC_DECL,
+        .is_implicit = true,
+    };
 
     midgen_dynpush(&self->childs, node);
     midgen_dynpush(&self->pub_childs, node);
@@ -1615,8 +1618,7 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
                                  MIDSEMA_SCOPETYPE_FUNC_PARAMS),
         .def_start = MIDPAR_GET_START(self),
         .has_def = true,
-        .is_tor = true,
-        .implicitly_declared = true};
+        .is_tor = true};
 
     if (midsema_class_implicit_default_ctor_is_deleted(self))
         ctor->quals.is_delete = true;
@@ -1701,8 +1703,7 @@ static void implicitly_decl_dtor(struct midpar_Class *self,
         .def_start = MIDPAR_GET_START(self),
         .has_def = true,
         .is_tor = true,
-        .is_dtor = true,
-        .implicitly_declared = true};
+        .is_dtor = true};
 
     if (midsema_class_implicit_dtor_is_deleted(self))
         ctor->quals.is_delete = true;
@@ -1958,7 +1959,7 @@ static bool has_user_defined_move(const struct midpar_Class *self)
 
     bool found_move = false;
     for (mid_isize i = 0; i < methods.len; ++i) {
-        if (methods.arr[i]->implicitly_declared)
+        if (MIDPAR_GET_IS_IMPLICIT(methods.arr[i]))
             continue;
 
         if (midsema_func_is_move_ctor(methods.arr[i]) ||
@@ -2284,8 +2285,7 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
                                  MIDSEMA_SCOPETYPE_FUNC_PARAMS),
         .def_start = MIDPAR_GET_START(self),
         .has_def = true,
-        .is_tor = true,
-        .implicitly_declared = true};
+        .is_tor = true};
 
     create_implicitly_decl_copy_ctor_param(self, ctor, allocs, is_copy);
 
@@ -2390,8 +2390,7 @@ static void implicitly_decl_assign(struct midpar_Class *self,
         .def_start = MIDPAR_GET_START(self),
         .op_overload = MIDPAR_EXPRTYPE_ASSIGN,
         .is_op_overload = true,
-        .has_def = true,
-        .implicitly_declared = true};
+        .has_def = true};
 
     create_implicitly_decl_assign_param(self, func, allocs, is_copy);
 
@@ -2426,7 +2425,7 @@ static bool can_implicitly_decl_copy_assign(const struct midpar_Class *self)
 
     bool can_decl = true;
     for (mid_isize i = 0; i < methods.len; ++i) {
-        if (methods.arr[i]->implicitly_declared)
+        if (MIDPAR_GET_IS_IMPLICIT(methods.arr[i]))
             continue;
 
         if (midsema_func_is_copy_assign(methods.arr[i])) {
@@ -2448,7 +2447,7 @@ static bool can_implicitly_decl_move_assign(const struct midpar_Class *self)
 
     bool can_decl = true;
     for (mid_isize i = 0; i < methods.len; ++i) {
-        if (methods.arr[i]->implicitly_declared)
+        if (MIDPAR_GET_IS_IMPLICIT(methods.arr[i]))
             continue;
 
         if (midsema_func_is_dtor(methods.arr[i]) ||
@@ -2595,6 +2594,7 @@ static struct midpar_Expr create_field_expr(struct midpar_Class *parent,
         .ret = midpar_copy_type(&field->type),
         .valtype = is_copy ? MIDPAR_EXPRVALUE_LVALUE : MIDPAR_EXPRVALUE_XVALUE,
         .typechecked = true,
+        .is_implicit = true,
     };
 
     return expr;
@@ -2623,7 +2623,8 @@ static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
         *node =
             (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(ctor),
                                     .start = MIDPAR_GET_START(ctor),
-                                    .type = MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT};
+                                    .type = MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT,
+                                    .is_implicit = true};
 
         struct midpar_CtorMemberInit *init = &node->memb_init;
         midgen_dynpush(&ctor->memb_inits, init);

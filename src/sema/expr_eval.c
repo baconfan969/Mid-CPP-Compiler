@@ -847,7 +847,7 @@ static struct FuncArgValVec get_func_arg_vals(
             func->params.arr[i]->insts.arr[0];
         // implicitly declared funcs might do funky stuff and use the parameter
         // even tho its anonymous.
-        if (!param->name && !func->implicitly_declared)
+        if (!param->name && !MIDPAR_GET_IS_IMPLICIT(func))
             continue;
 
         struct FuncArgVal arg_val;
