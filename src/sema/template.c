@@ -6,7 +6,6 @@
 #include "mid_alloc.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
-#include "parser/ast_log.h"
 #include "parser/class.h"
 #include "parser/template.h"
 #include "parser/type.h"
@@ -67,9 +66,9 @@ mid_isize midsema_tmplt_param_idx(const struct midpar_Tmplt *tmplt,
     return -1;
 }
 
-static void transf_type(struct midpar_Type *type,
-                        const struct midpar_ASTNode *tmplt_node,
-                        const struct midpar_TmpltArgVec *args)
+static void transform_type(struct midpar_Type *type,
+                           const struct midpar_ASTNode *tmplt_node,
+                           const struct midpar_TmpltArgVec *args)
 {
     if (type->spec != MIDPAR_TYPESPEC_TEMPLATED)
         return;
@@ -102,72 +101,72 @@ static void transf_type(struct midpar_Type *type,
     }
 }
 
-static void transf_node(struct midpar_ASTNode *node,
-                        const struct midpar_ASTNode *tmplt_node,
-                        const struct midpar_TmpltArgVec *args);
+static void transform_node(struct midpar_ASTNode *node,
+                           const struct midpar_ASTNode *tmplt_node,
+                           const struct midpar_TmpltArgVec *args);
 
-static void transf_var_inst(struct midpar_VarDeclInst *inst,
-                            const struct midpar_ASTNode *tmplt_node,
-                            const struct midpar_TmpltArgVec *args)
+static void transform_var_inst(struct midpar_VarDeclInst *inst,
+                               const struct midpar_ASTNode *tmplt_node,
+                               const struct midpar_TmpltArgVec *args)
 {
-    transf_type(&inst->type, tmplt_node, args);
+    transform_type(&inst->type, tmplt_node, args);
 }
 
-static void transf_var(struct midpar_ASTNode *var_node,
-                       const struct midpar_ASTNode *tmplt_node,
-                       const struct midpar_TmpltArgVec *args)
+static void transform_var(struct midpar_ASTNode *var_node,
+                          const struct midpar_ASTNode *tmplt_node,
+                          const struct midpar_TmpltArgVec *args)
 {
     auto var = &var_node->var_decl;
 
     for (mid_isize i = 0; i < var->insts.len; ++i) {
         auto inst = var->insts.arr[i];
-        transf_var_inst(inst, tmplt_node, args);
+        transform_var_inst(inst, tmplt_node, args);
     }
 }
 
-static void transf_func(struct midpar_ASTNode *func_node,
-                        const struct midpar_ASTNode *tmplt_node,
-                        const struct midpar_TmpltArgVec *args)
+static void transform_func(struct midpar_ASTNode *func_node,
+                           const struct midpar_ASTNode *tmplt_node,
+                           const struct midpar_TmpltArgVec *args)
 {
     auto func = &func_node->func_decl;
 
-    transf_type(&func->ret, tmplt_node, args);
+    transform_type(&func->ret, tmplt_node, args);
 
     for (mid_isize i = 0; i < func->params.len; ++i)
-        transf_node(MIDPAR_GET_NODE(func->params.arr[i]), tmplt_node, args);
+        transform_node(MIDPAR_GET_NODE(func->params.arr[i]), tmplt_node, args);
 
     for (mid_isize i = 0; i < func->nodes.len; ++i)
-        transf_node(func->nodes.arr[i], tmplt_node, args);
+        transform_node(func->nodes.arr[i], tmplt_node, args);
 }
 
-static void transf_class(struct midpar_ASTNode *class_node,
-                         const struct midpar_ASTNode *tmplt_node,
-                         const struct midpar_TmpltArgVec *args)
+static void transform_class(struct midpar_ASTNode *class_node,
+                            const struct midpar_ASTNode *tmplt_node,
+                            const struct midpar_TmpltArgVec *args)
 {
     auto class = &class_node->class_;
 
     for (mid_isize i = 0; i < class->childs.len; ++i)
-        transf_node(class->childs.arr[i], tmplt_node, args);
+        transform_node(class->childs.arr[i], tmplt_node, args);
 }
 
-static void transf_node(struct midpar_ASTNode *node,
-                        const struct midpar_ASTNode *tmplt_node,
-                        const struct midpar_TmpltArgVec *args)
+static void transform_node(struct midpar_ASTNode *node,
+                           const struct midpar_ASTNode *tmplt_node,
+                           const struct midpar_TmpltArgVec *args)
 {
     switch (node->type) {
     case MIDPAR_ASTNODETYPE_EXPR:
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL:
-        transf_var(node, tmplt_node, args);
+        transform_var(node, tmplt_node, args);
         break;
 
     case MIDPAR_ASTNODETYPE_FUNC_DECL:
-        transf_func(node, tmplt_node, args);
+        transform_func(node, tmplt_node, args);
         break;
 
     case MIDPAR_ASTNODETYPE_CLASS:
-        transf_class(node, tmplt_node, args);
+        transform_class(node, tmplt_node, args);
         break;
 
     case MIDPAR_ASTNODETYPE_RETURN:
@@ -181,6 +180,8 @@ static void transf_node(struct midpar_ASTNode *node,
     }
 }
 
+// TODO: finish this at some point cuz rn it just deep copies the AST of the
+//       tmplt's child
 struct midpar_Type
 midsema_instantiate_class_tmplt(struct midpar_ASTNode *tmplt_node,
                                 const struct midpar_TmpltArgVec *args,
@@ -199,17 +200,15 @@ midsema_instantiate_class_tmplt(struct midpar_ASTNode *tmplt_node,
                                .node = inst.inst,
                                .type = MIDSEMA_SCOPETYPE_TEMPLATE_INST};
 
-    printf("copying class node\n");
     midpar_copy_node(inst.inst, tmplt->child, tmplt_node, inst.scope, allocs);
-    printf("copy done\n");
 
     // the ident needs to be a class instead of a class template
     auto class = &inst.inst->class_;
     midsema_deref_identptr(&class->ident)->type = MIDSEMA_IDENTTYPE_CLASS;
 
-    transf_node(inst.inst, tmplt_node, &inst.args);
+    transform_node(inst.inst, tmplt_node, &inst.args);
 
-    midpar_log_node(inst.inst, stdout, 0);
+    // midpar_log_node(inst.inst, stdout, 0);
 
     midgen_dynpush(&tmplt->insts, inst);
 
