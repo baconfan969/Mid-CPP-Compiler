@@ -1,0 +1,33 @@
+class NonMovable {
+public:
+    NonMovable() = default;
+    NonMovable(NonMovable &&) = delete;
+};
+
+class Derivative : NonMovable {
+public:
+    Derivative() = default; // warns abt the ctor being implicitly deleted
+};
+
+class Literal {
+public:
+    int x, y;
+
+    constexpr Literal(int x = 0, int y = 0) : x(x), y(y) {}
+
+    constexpr Literal operator+(const Literal &other) const
+    {
+        return Literal(this->x + other.x, this->y + other.y);
+    }
+};
+
+int main()
+{
+    /*
+    Derivative a, b;
+    a = b; // detects the copy assignment is deleted
+    */
+
+    constexpr Literal l_a(1, 2), l_b(3, 4);
+    l_a + l_b;
+}

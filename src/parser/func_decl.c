@@ -455,13 +455,12 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
     add_func_def(self, diags);
     struct midsema_Scope *def = setup_def_scope(self, allocs);
 
-    if (start->type == MIDLEX_TOKENTYPE_COLON)
-        start = parse_ctor_init_list(self, start, allocs, diags);
-
     if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
         midlex_TokenIter end = parse_def_spec(self, start, diags);
         midsema_typecheck_func_body(self, diags);
         return end;
+    } else if (start->type == MIDLEX_TOKENTYPE_COLON) {
+        start = parse_ctor_init_list(self, start, allocs, diags);
     }
 
     auto lcurly = start;
@@ -856,14 +855,15 @@ static void register_default_args(struct midpar_FuncDecl *decl,
                                   decl->name));
 }
 
-static midlex_TokenIter skip_till_body_end(midlex_TokenIter tok)
+static midlex_TokenIter skip_func_body(midlex_TokenIter tok)
 {
+    if (tok->type == MIDLEX_TOKENTYPE_ASSIGN)
+        return parse_def_spec(nullptr, tok, nullptr);
+
     if (tok->type == MIDLEX_TOKENTYPE_COLON)
         tok = parse_ctor_init_list(nullptr, tok, nullptr, nullptr);
 
-    if (tok->type == MIDLEX_TOKENTYPE_ASSIGN)
-        return parse_def_spec(nullptr, tok, nullptr);
-    else if (tok->type == MIDLEX_TOKENTYPE_L_CURLY)
+    if (tok->type == MIDLEX_TOKENTYPE_L_CURLY)
         return midpar_find_twin_curly(tok, nullptr) + 1;
     else
         return tok;
@@ -927,7 +927,7 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
     self->has_def = true;
 
     if (skip_def) {
-        return skip_till_body_end(body_start);
+        return skip_func_body(body_start);
     } else {
         midlex_TokenIter body_end =
             midpar_parse_func_body(self, body_start, allocs, diags);
@@ -971,7 +971,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
     self->has_def = true;
 
     if (skip_def) {
-        return skip_till_body_end(body_start);
+        return skip_func_body(body_start);
     } else {
         midlex_TokenIter body_end =
             midpar_parse_func_body(self, body_start, allocs, diags);
