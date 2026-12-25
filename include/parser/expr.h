@@ -32,6 +32,11 @@ struct midpar_Expr {
             val; // NOTE: STR LITS ARE NON-OWNING! LIFETIME IS MANAGED BY
                  //       STR_LITS TABLE
         const char *ident;
+
+        struct midpar_ASTNode *extra_node; // used if an expr neeeds to
+                                           // reference another node.
+                                           // see individual entries in the
+                                           // expr type enum for usage.
     } info;
 
     struct midsema_IdentPtr scope_res_ident; // used by scope resolutions,

@@ -384,32 +384,6 @@ static void add_func_def(struct midpar_FuncDecl *func,
     ident->def = MIDPAR_GET_NODE(func);
 }
 
-static void copy_params_to_scope(struct midpar_FuncDecl *src,
-                                 struct midsema_Scope *dest)
-{
-    for (mid_isize i = 0; i < src->param_scope->idents.len; ++i) {
-        auto ident = &src->param_scope->idents.arr[i];
-        assert(ident->type == MIDSEMA_IDENTTYPE_VAR);
-
-        midgen_dynpush(&dest->idents, midsema_copy_var_ident(ident));
-    }
-}
-
-static struct midsema_Scope *setup_def_scope(struct midpar_FuncDecl *self,
-                                             struct midpar_Allocators *allocs)
-{
-    struct midsema_Scope **def = &midpar_func_ident(self)->func_info.def_scope;
-    if (*def)
-        return *def;
-
-    *def = midsema_create_scope(midpar_func_parent(self), MIDPAR_GET_NODE(self),
-                                allocs, MIDSEMA_SCOPETYPE_FUNC);
-    // necessary to make the function parameters visible in the func body
-    copy_params_to_scope(self, *def);
-
-    return *def;
-}
-
 // definition specifiers are one of the following:
 //      = default, = delete, = 0
 // self                         - optional
@@ -453,11 +427,11 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
                                         struct mid_DiagVec *diags)
 {
     add_func_def(self, diags);
-    struct midsema_Scope *def = setup_def_scope(self, allocs);
+    struct midsema_Scope *def = midsema_setup_func_def_scope(self, allocs);
 
     if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
         midlex_TokenIter end = parse_def_spec(self, start, diags);
-        midsema_typecheck_func_body(self, diags);
+        midsema_typecheck_func_body(self, diags, allocs);
         return end;
     } else if (start->type == MIDLEX_TOKENTYPE_COLON) {
         start = parse_ctor_init_list(self, start, allocs, diags);
@@ -477,7 +451,7 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
         midgen_dynpush(&self->nodes, child);
     }
 
-    midsema_typecheck_func_body(self, diags);
+    midsema_typecheck_func_body(self, diags, allocs);
 
     return rcurly;
 }

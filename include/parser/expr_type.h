@@ -115,10 +115,13 @@ enum midpar_ExprType {
     MIDPAR_EXPRTYPE_UNARYOP_END,
 
     MIDPAR_EXPRTYPE_INIT_LIST,
+    MIDPAR_EXPRTYPE_AGGR_INIT,
 
     MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
 
-    MIDPAR_EXPRTYPE_AGGR_INIT,
+    // can only appear in ctor memb init lists. stores the field in question in
+    // node and stores the class's definition in info.extra_node.
+    MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD,
 };
 
 const char *midpar_exprtype_name(enum midpar_ExprType type);

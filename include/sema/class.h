@@ -3,6 +3,7 @@
 #include "diag.h"
 #include "ints.h"
 #include "literal.h"
+#include "parser/allocator.h"
 #include "parser/class.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
@@ -172,7 +173,7 @@ bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
 bool midsema_class_field_default_value(const struct midpar_Class *self,
                                        const char *name,
                                        struct midlit_Value *out_val);
-// implicitly declares the special member functions as needed.
+// implicitly declares (and defines) the special member functions as needed.
 void midsema_class_implicitly_decl_special_memb_funcs(
     struct midpar_Class *self, struct midpar_Allocators *allocs);
 bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self);
@@ -196,6 +197,18 @@ bool midsema_class_implicit_copy_assign_is_deleted(
 //                            move assignment's parameter
 bool midsema_class_implicit_move_assign_is_deleted(
     const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual);
+// creates the body of a defaulted special member function
+void midsema_class_define_implicit_special_memb_func(
+    struct midpar_FuncDecl *func, struct midpar_Allocators *allocs);
+// creates the body of a defaulted default ctor
+void midsema_class_define_implicit_default_ctor(
+    struct midpar_FuncDecl *ctor, struct midpar_Allocators *allocs);
+// creates the body of a defaulted copy ctor
+void midsema_class_define_implicit_copy_ctor(struct midpar_FuncDecl *ctor,
+                                             struct midpar_Allocators *allocs);
+// creates the body of a defaulted move ctor
+void midsema_class_define_implicit_move_ctor(struct midpar_FuncDecl *ctor,
+                                             struct midpar_Allocators *allocs);
 
 bool midsema_class_inherits_from_base(const struct midpar_Class *self,
                                       const struct midpar_Class *base);

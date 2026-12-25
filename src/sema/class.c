@@ -5,6 +5,7 @@
 #include "ints.h"
 #include "literal.h"
 #include "macros.h"
+#include "mid_alloc.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
@@ -1625,6 +1626,7 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
     midsema_typecheck_func_decl(ctor, &diags_mask);
+    midsema_typecheck_func_body(ctor, &diags_mask, allocs);
 
     if (midsema_func_decl_constexpr_suitability(ctor) ==
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
@@ -1710,6 +1712,7 @@ static void implicitly_decl_dtor(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
     midsema_typecheck_func_decl(ctor, &diags_mask);
+    midsema_typecheck_func_body(ctor, &diags_mask, allocs);
 
     if (midsema_func_decl_constexpr_suitability(ctor) ==
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
@@ -2301,6 +2304,7 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
     midsema_typecheck_func_decl(ctor, &diags_mask);
+    midsema_typecheck_func_body(ctor, &diags_mask, allocs);
 
     if (midsema_func_decl_constexpr_suitability(ctor) ==
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
@@ -2407,6 +2411,7 @@ static void implicitly_decl_assign(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, func, true, &diags_mask);
     midsema_typecheck_func_decl(func, &diags_mask);
+    midsema_typecheck_func_body(func, &diags_mask, allocs);
 
     assert(diags_mask.len == 0); // no errors or warnings should have occurred
     midgen_dyndeinit(&diags_mask, middiag_deinit);
@@ -2572,4 +2577,98 @@ bool midsema_class_is_movable(const struct midpar_Class *self,
 
     midgen_dyndeinit(&ctors);
     return ctor != nullptr;
+}
+
+// generates a <param_name>.<field> expression
+// tok                      - the token the expr will reference.
+// is_copy                  - is this a copy or a move function?
+static struct midpar_Expr create_field_expr(struct midpar_Class *parent,
+                                            struct midpar_VarDeclInst *field,
+                                            const struct midlex_Token *tok,
+                                            bool is_copy)
+{
+    struct midpar_Expr expr = {
+        .info.extra_node = MIDPAR_GET_NODE(parent),
+        .node = MIDPAR_GET_NODE(field),
+        .tok = tok,
+        .type = MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD,
+        .ret = midpar_copy_type(&field->type),
+        .valtype = is_copy ? MIDPAR_EXPRVALUE_LVALUE : MIDPAR_EXPRVALUE_XVALUE,
+        .typechecked = true,
+    };
+
+    return expr;
+}
+
+static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
+                                              struct midpar_Allocators *allocs)
+{
+    struct midsema_Scope *scope = midsema_setup_func_def_scope(ctor, allocs);
+    midpar_func_ident(ctor)->func_info.def_scope = scope;
+
+    struct midpar_Class *parent = midsema_get_method_class(ctor);
+    if (parent->type == MIDPAR_CLASSTYPE_UNION)
+        return;
+
+    bool is_copy = midsema_func_is_copy_ctor(ctor);
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonvariant_nonstatic_dfields(parent);
+
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        struct midpar_VarDeclInst *field = dfields.arr[i];
+
+        struct midpar_ASTNode *node;
+        midgen_bumpmalloc(&allocs->ast, &node);
+        *node =
+            (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(ctor),
+                                    .start = MIDPAR_GET_START(ctor),
+                                    .type = MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT};
+
+        struct midpar_CtorMemberInit *init = &node->memb_init;
+        midgen_dynpush(&ctor->memb_inits, init);
+
+        init->name = field->name;
+        init->n_args = 1;
+        init->args = mid_malloc(init->n_args * sizeof(*init->args));
+        init->args[0] =
+            create_field_expr(parent, field, MIDPAR_GET_START(ctor), is_copy);
+    }
+
+    struct mid_DiagVec diags_mask = {};
+    midsema_typecheck_ctor_memb_init_list(ctor, &diags_mask);
+
+    assert(diags_mask.len == 0);
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
+    midgen_dyndeinit(&dfields);
+}
+
+void midsema_class_define_implicit_copy_ctor(struct midpar_FuncDecl *ctor,
+                                             struct midpar_Allocators *allocs)
+{
+    define_implicit_copy_or_move_ctor(ctor, allocs);
+}
+
+void midsema_class_define_implicit_move_ctor(struct midpar_FuncDecl *ctor,
+                                             struct midpar_Allocators *allocs)
+{
+    define_implicit_copy_or_move_ctor(ctor, allocs);
+}
+
+void midsema_class_define_implicit_default_ctor(
+    struct midpar_FuncDecl *ctor, struct midpar_Allocators *allocs)
+{
+    midpar_func_ident(ctor)->func_info.def_scope =
+        midsema_setup_func_def_scope(ctor, allocs);
+}
+
+void midsema_class_define_implicit_special_memb_func(
+    struct midpar_FuncDecl *func, struct midpar_Allocators *allocs)
+{
+    if (midsema_func_is_default_ctor(func))
+        midsema_class_define_implicit_default_ctor(func, allocs);
+    else if (midsema_func_is_copy_ctor(func))
+        midsema_class_define_implicit_copy_ctor(func, allocs);
+    else if (midsema_func_is_move_ctor(func))
+        midsema_class_define_implicit_move_ctor(func, allocs);
 }

@@ -1,4 +1,5 @@
 #include "sema/scope.h"
+#include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
 #include "ints.h"
@@ -376,7 +377,7 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
     enum midsema_IdentType type =
         is_tmplt ? MIDSEMA_IDENTTYPE_TMPLT_FUNC : MIDSEMA_IDENTTYPE_FUNC;
 
-    const struct midsema_Ident *old = midsema_add_ident(
+    struct midsema_Ident *old = midsema_add_ident(
         scope, &(struct midsema_Ident){
                    .name = func->name,
                    .decl = MIDPAR_GET_NODE(func),
@@ -384,6 +385,14 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
                    .type = type});
 
     if (old) {
+        if (is_definition && old->def) {
+            midgen_dynpush(diags, middiag_ident_redefined_err(
+                                      func->name, MIDPAR_GET_START(func)));
+            midgen_dynpush(diags, middiag_ident_defined_here_note(
+                                      func->name, old->def->start));
+        } else {
+            old->def = MIDPAR_GET_NODE(func);
+        }
         func->ident_idx = old - scope->idents.arr;
     } else {
         // qualified names have to refer to an existing identifier
@@ -423,4 +432,31 @@ void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,
         // NOTE: doing a basic data copy should be safe (i hope)
         midgen_dynpush(&scope->idents, tmplt->idents.arr[i]);
     }
+}
+
+static void copy_params_to_scope(struct midpar_FuncDecl *src,
+                                 struct midsema_Scope *dest)
+{
+    for (mid_isize i = 0; i < src->param_scope->idents.len; ++i) {
+        auto ident = &src->param_scope->idents.arr[i];
+        assert(ident->type == MIDSEMA_IDENTTYPE_VAR);
+
+        midgen_dynpush(&dest->idents, midsema_copy_var_ident(ident));
+    }
+}
+
+struct midsema_Scope *
+midsema_setup_func_def_scope(struct midpar_FuncDecl *self,
+                             struct midpar_Allocators *allocs)
+{
+    struct midsema_Scope **def = &midpar_func_ident(self)->func_info.def_scope;
+    if (*def)
+        return *def;
+
+    *def = midsema_create_scope(midpar_func_parent(self), MIDPAR_GET_NODE(self),
+                                allocs, MIDSEMA_SCOPETYPE_FUNC);
+    // necessary to make the function parameters visible in the func body
+    copy_params_to_scope(self, *def);
+
+    return *def;
 }

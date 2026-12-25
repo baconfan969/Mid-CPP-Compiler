@@ -8,6 +8,7 @@
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
+#include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
 #include "parser/class.h"
@@ -2460,6 +2461,12 @@ static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
     }
 
     init->field = &midsema_class_find_field(class, init->name)->var_inst;
+    if (!init->field) {
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(init),
+                                  "unknown field '%s'", init->name));
+        return;
+    }
 
     const struct midsema_Scope *class_scope =
         midsema_deref_identptr(&class->ident)->class_info.def_scope;
@@ -2485,8 +2492,8 @@ static void typecheck_ctor_memb_init(struct midpar_CtorMemberInit *init,
     }
 }
 
-static void typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
-                                          struct mid_DiagVec *diags)
+void midsema_typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
+                                           struct mid_DiagVec *diags)
 {
     if (!midsema_func_is_ctor(func)) {
         midgen_dynpush(diags, ctor_memb_init_not_in_ctor_err(
@@ -2494,16 +2501,13 @@ static void typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
         return;
     }
 
-    const struct midpar_ASTNode *class = MIDPAR_GET_PARENT(func);
-    assert(class->type == MIDPAR_ASTNODETYPE_CLASS);
-
+    const struct midpar_Class *parent = midsema_get_method_class(func);
     const struct midsema_Scope *scope =
         midpar_func_ident(func)->func_info.def_scope;
     assert(scope);
 
     for (mid_isize i = 0; i < func->memb_inits.len; ++i) {
-        typecheck_ctor_memb_init(func->memb_inits.arr[i], &class->class_, scope,
-                                 diags);
+        typecheck_ctor_memb_init(func->memb_inits.arr[i], parent, scope, diags);
     }
 }
 
@@ -2629,7 +2633,8 @@ defaulted_func_is_deleted_warn(const char *func_kind,
 }
 
 static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
-                                     struct mid_DiagVec *diags)
+                                     struct mid_DiagVec *diags,
+                                     struct midpar_Allocators *allocs)
 {
     if (!midsema_func_is_special_memb_func(func)) {
         midgen_dynpush(diags,
@@ -2684,20 +2689,23 @@ static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
     if (deleted) {
         func->quals.is_default = false;
         func->quals.is_delete = true;
+    } else {
+        midsema_class_define_implicit_special_memb_func(func, allocs);
     }
 }
 
 void midsema_typecheck_func_body(struct midpar_FuncDecl *func,
-                                 struct mid_DiagVec *diags)
+                                 struct mid_DiagVec *diags,
+                                 struct midpar_Allocators *allocs)
 {
     if (func->memb_inits.len > 0)
-        typecheck_ctor_memb_init_list(func, diags);
+        midsema_typecheck_ctor_memb_init_list(func, diags);
 
     if (func->quals.is_constexpr)
         verify_constexpr_suitability(func, true, diags);
 
     if (func->quals.is_default)
-        typecheck_defaulted_func(func, diags);
+        typecheck_defaulted_func(func, diags, allocs);
 }
 
 static struct mid_Diag

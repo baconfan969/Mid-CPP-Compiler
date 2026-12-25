@@ -302,5 +302,8 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
 
     case MIDPAR_EXPRTYPE_AGGR_INIT:
         return "AGGR_INIT";
+
+    case MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD:
+        return "SPECIAL_MEMB_FUNC_PARAM_FIELD";
     }
 }

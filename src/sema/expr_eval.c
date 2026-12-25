@@ -47,11 +47,13 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
                                      const struct FuncArgValVec *f_args,
                                      bool *failed, int recursion_depth);
 
+// this                         - optional, if provided it will be passed as the
+//                                implicit "this" parameter to the function
 static struct midlit_Value eval_call_to_func(
-    const struct midpar_FuncDecl *func, const struct midpar_Expr *args,
-    mid_isize n_args, const struct midsema_Scope *scope,
-    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
-    bool *failed, int recursion_depth);
+    const struct midpar_FuncDecl *func, const struct midlit_Value *this,
+    const struct midpar_Expr *args, mid_isize n_args,
+    const struct midsema_Scope *scope, struct midlit_ValueVec *deinit_queue,
+    const struct FuncArgValVec *f_args, bool *failed, int recursion_depth);
 
 static void handle_refs_ex(struct midlit_Value *val, bool expects_ref,
                            bool preserve_ref,
@@ -126,6 +128,36 @@ static struct midlit_Value eval_subscr(const struct midlit_Value *lhs,
     return midlit_copy_value(midlit_deref_ptr(&midlit_v(&elem_ptr)->ptr));
 }
 
+// "this" as in the implicit parameter in nonstatic methods
+static struct midlit_Value *
+get_this_value_raw(const struct FuncArgValVec *f_args, bool *failed)
+{
+    // an f_arg with the name "this" holds the current this value
+
+    if (!f_args) {
+        *failed = true;
+        return nullptr;
+    }
+
+    for (mid_isize i = 0; i < f_args->len; ++i) {
+        if (!strcmp("this", f_args->arr[i].param))
+            return &f_args->arr[i].val;
+    }
+
+    *failed = true;
+    return nullptr;
+}
+
+static struct midlit_Value get_this_value(const struct FuncArgValVec *f_args,
+                                          bool *failed)
+{
+    struct midlit_Value *raw = get_this_value_raw(f_args, failed);
+    if (*failed)
+        return (struct midlit_Value){};
+
+    return midlit_create_weak_ref(raw);
+}
+
 static struct midlit_Value *
 get_ident_value_raw(const struct midpar_Expr *expr,
                     const struct midsema_Scope *scope,
@@ -171,20 +203,49 @@ static struct midlit_Value create_nullptr_val()
                                  .raw_v.ptr = midlit_null_ptr()};
 }
 
+static struct midlit_Value
+eval_special_memb_func_param_field(const struct midpar_Expr *expr,
+                                   const struct FuncArgValVec *f_args,
+                                   bool *failed)
+{
+    assert(f_args->len == 1);
+    const struct midlit_Value *param = &f_args->arr[0].val;
+    const struct midpar_VarDeclInst *field = &expr->node->var_inst;
+    const struct midpar_Class *parent = &expr->info.extra_node->class_;
+    mid_isize field_idx =
+        midsema_class_nonstatic_dfield_idx(parent, field->name);
+
+    if (midlit_kind(param) == MIDLIT_VALUE_STRUCT) {
+        const struct midsema_StructLit *struct_ = &midlit_v(param)->struct_;
+        return midlit_create_weak_ref(&struct_->dfields[field_idx]);
+    } else {
+        // MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD shouldnt ever refer to
+        // the field of a union
+        *failed = true;
+        return (struct midlit_Value){};
+    }
+}
+
 static struct midlit_Value eval_leaf(const struct midpar_Expr *expr,
                                      const struct midsema_Scope *scope,
                                      const struct FuncArgValVec *f_args,
                                      bool *failed)
 {
-    if (expr->type == MIDPAR_EXPRTYPE_NULLPTR_LIT)
-        return create_nullptr_val();
     // FIXME: strlits should be referenced not copied cuz they're lvalues.
-    else if (midsema_is_numlit(expr->type))
+
+    if (expr->type == MIDPAR_EXPRTYPE_NULLPTR_LIT) {
+        return create_nullptr_val();
+    } else if (expr->type == MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD) {
+        return eval_special_memb_func_param_field(expr, f_args, failed);
+    } else if (midsema_is_numlit(expr->type)) {
         return midlit_copy_value(&expr->info.val);
-    else if (midsema_is_strlit(expr->type))
+    } else if (midsema_is_strlit(expr->type)) {
         return midlit_create_weak_ref(&expr->info.val);
-    else if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
+    } else if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER) {
         return get_ident_value(expr, scope, f_args, failed);
+    } else if (expr->type == MIDPAR_EXPRTYPE_THIS) {
+        return get_this_value(f_args, failed);
+    }
 
     *failed = true;
     return (struct midlit_Value){};
@@ -196,19 +257,7 @@ static struct midlit_Value *eval_expr_ref(const struct midpar_Expr *expr,
                                           const struct FuncArgValVec *f_args,
                                           bool *failed, int recursion_depth);
 
-static struct midlit_Value *ref_eval_ident(const struct midpar_Expr *expr,
-                                           const struct midsema_Scope *scope,
-                                           const struct FuncArgValVec *f_args,
-                                           bool *failed)
-{
-    struct midlit_Value *raw = get_ident_value_raw(expr, scope, f_args, failed);
-    if (*failed)
-        return nullptr;
-
-    return raw;
-}
-
-static struct midlit_Value *eval_memb_sel_ref(const struct midpar_Expr *expr,
+static struct midlit_Value *eval_memb_sel_raw(const struct midpar_Expr *expr,
                                               const struct midlit_Value *lhs,
                                               bool *failed)
 {
@@ -224,7 +273,6 @@ static struct midlit_Value *eval_memb_sel_ref(const struct midpar_Expr *expr,
         struct midlit_Value *field =
             midsema_struct_lit_get_field(&midlit_v(lhs)->struct_, field_name);
         assert(field);
-
         return field;
     } else if (midlit_v(lhs)->union_.is_rtval) {
         mid_isize idx = midsema_class_nonstatic_dfield_idx(
@@ -258,7 +306,7 @@ static struct midlit_Value eval_memb_sel(const struct midpar_Expr *expr,
                                          const struct midlit_Value *lhs,
                                          bool *failed)
 {
-    struct midlit_Value *val = eval_memb_sel_ref(expr, lhs, failed);
+    struct midlit_Value *val = eval_memb_sel_raw(expr, lhs, failed);
     if (*failed)
         return (struct midlit_Value){};
 
@@ -280,14 +328,14 @@ static struct midlit_Value *ref_eval_memb_sel(
     struct midlit_Value *lhs_ref = eval_expr_ref(
         lhs_expr, scope, deinit_queue, f_args, &ref_failed, recursion_depth);
     if (!ref_failed)
-        return eval_memb_sel_ref(expr, lhs_ref, failed);
+        return eval_memb_sel_raw(expr, lhs_ref, failed);
 
     struct midlit_Value lhs = eval_expr(lhs_expr, scope, deinit_queue, f_args,
                                         failed, recursion_depth);
     if (*failed)
         return nullptr;
 
-    struct midlit_Value *memb = eval_memb_sel_ref(expr, &lhs, failed);
+    struct midlit_Value *memb = eval_memb_sel_raw(expr, &lhs, failed);
 
     midgen_dynpush(deinit_queue, lhs);
     return memb;
@@ -326,7 +374,9 @@ static struct midlit_Value *eval_expr_ref(const struct midpar_Expr *expr,
                                           bool *failed, int recursion_depth)
 {
     if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
-        return ref_eval_ident(expr, scope, f_args, failed);
+        return get_ident_value_raw(expr, scope, f_args, failed);
+    else if (expr->type == MIDPAR_EXPRTYPE_THIS)
+        return get_this_value_raw(f_args, failed);
     else if (midsema_is_memb_sel(expr->type))
         return ref_eval_memb_sel(expr, scope, f_args, deinit_queue, failed,
                                  recursion_depth);
@@ -362,8 +412,8 @@ eval_cast(const struct midpar_Type *dest, const struct midpar_Expr *src,
           const struct midpar_FuncDecl *ctor, bool *failed, int recursion_depth)
 {
     if (ctor)
-        return eval_call_to_func(ctor, src, 1, scope, deinit_queue, f_args,
-                                 failed, recursion_depth);
+        return eval_call_to_func(ctor, nullptr, src, 1, scope, deinit_queue,
+                                 f_args, failed, recursion_depth);
 
     struct midlit_Value val =
         eval_expr(src, scope, deinit_queue, f_args, failed, recursion_depth);
@@ -795,6 +845,10 @@ static struct FuncArgValVec get_func_arg_vals(
     for (int i = 0; i < n_args; ++i) {
         const struct midpar_VarDeclInst *param =
             func->params.arr[i]->insts.arr[0];
+        // implicitly declared funcs might do funky stuff and use the parameter
+        // even tho its anonymous.
+        if (!param->name && !func->implicitly_declared)
+            continue;
 
         struct FuncArgVal arg_val;
         arg_val.param = param->name;
@@ -830,6 +884,12 @@ failure:
         midgen_dynpush(deinit_queue, arg_vals.arr[i].val);
     midgen_dyndeinit(&arg_vals);
     return (struct FuncArgValVec){};
+}
+
+static struct FuncArgVal create_this_arg(const struct midlit_Value *this)
+{
+    return (struct FuncArgVal){.val = midlit_create_weak_ref(this),
+                               .param = "this"};
 }
 
 static struct midpar_Return *
@@ -879,8 +939,8 @@ static struct midlit_Value eval_ctor_memb_init(
 
     struct midlit_Value val = {};
     if (init->ctor) {
-        val = eval_call_to_func(init->ctor, init->args, init->n_args, scope,
-                                deinit_queue, f_args, failed,
+        val = eval_call_to_func(init->ctor, nullptr, init->args, init->n_args,
+                                scope, deinit_queue, f_args, failed,
                                 recursion_depth + 1);
     } else if (init->n_args == 0) {
         *failed = !midsema_type_constexpr_value_init(&init->field->type, &val);
@@ -1003,15 +1063,13 @@ static struct midlit_Value eval_ctor_call(const struct midpar_FuncDecl *ctor,
 }
 
 static struct midlit_Value eval_call_to_func(
-    const struct midpar_FuncDecl *func, const struct midpar_Expr *args,
-    mid_isize n_args, const struct midsema_Scope *scope,
-    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
-    bool *failed, int recursion_depth)
+    const struct midpar_FuncDecl *func, const struct midlit_Value *this,
+    const struct midpar_Expr *args, mid_isize n_args,
+    const struct midsema_Scope *scope, struct midlit_ValueVec *deinit_queue,
+    const struct FuncArgValVec *f_args, bool *failed, int recursion_depth)
 {
-    // make sure we're looking at the func definition
-    func = &midpar_func_ident(func)->def->func_decl;
-    if (!func || !func->quals.is_constexpr) {
-        // we can't evaluate calls to undefined functions
+    func = midsema_get_func_definition(func);
+    if (!func || !func->quals.is_constexpr || func->quals.is_delete) {
         *failed = true;
         return (struct midlit_Value){};
     }
@@ -1026,6 +1084,9 @@ static struct midlit_Value eval_call_to_func(
                           failed, recursion_depth);
     if (*failed)
         return (struct midlit_Value){};
+
+    if (this)
+        midgen_dynpush(&arg_vals, create_this_arg(this));
 
     struct midlit_Value res;
     if (midsema_func_is_ctor(func)) {
@@ -1053,7 +1114,7 @@ midsema_eval_call_to_func(const struct midpar_FuncDecl *func,
     struct midlit_ValueVec deinit_queue = {};
 
     struct midlit_Value val = eval_call_to_func(
-        func, args, n_args, scope, &deinit_queue, nullptr, failed, 0);
+        func, nullptr, args, n_args, scope, &deinit_queue, nullptr, failed, 0);
 
     midgen_dyndeinit(&deinit_queue, midlit_value_deinit);
     return val;
@@ -1075,8 +1136,8 @@ static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
     const struct midpar_Expr *args = &call->info.args.arr[1];
     mid_isize n_args = call->info.args.len - 1;
 
-    return eval_call_to_func(func, args, n_args, scope, deinit_queue, f_args,
-                             failed, recursion_depth);
+    return eval_call_to_func(func, nullptr, args, n_args, scope, deinit_queue,
+                             f_args, failed, recursion_depth);
 }
 
 static struct midlit_Value eval_functional_cast(
@@ -1091,9 +1152,9 @@ static struct midlit_Value eval_functional_cast(
 
     const struct midpar_FuncDecl *ctor = &cast->node->func_decl;
 
-    return eval_call_to_func(ctor, cast->info.args.arr, cast->info.args.len,
-                             scope, deinit_queue, f_args, failed,
-                             recursion_depth);
+    return eval_call_to_func(ctor, nullptr, cast->info.args.arr,
+                             cast->info.args.len, scope, deinit_queue, f_args,
+                             failed, recursion_depth);
 }
 
 static struct midlit_Value aggr_init_array(const struct midpar_Type *arr,
@@ -1278,6 +1339,30 @@ struct midlit_Value midsema_eval_aggr_init(const struct midpar_Type *type,
     return val;
 }
 
+static struct midlit_Value eval_overloaded_op(
+    const struct midpar_Expr *expr, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
+    bool *failed, int recursion_depth)
+{
+    struct midpar_FuncDecl *func = &expr->node->func_decl;
+
+    if (midsema_func_is_method(func)) {
+        struct midlit_Value this =
+            eval_expr(&expr->info.args.arr[0], scope, deinit_queue, f_args,
+                      failed, recursion_depth);
+        if (*failed)
+            return (struct midlit_Value){};
+
+        return eval_call_to_func(func, &this, &expr->info.args.arr[1],
+                                 expr->info.args.len - 1, scope, deinit_queue,
+                                 f_args, failed, recursion_depth);
+    } else {
+        return eval_call_to_func(func, nullptr, expr->info.args.arr,
+                                 expr->info.args.len, scope, deinit_queue,
+                                 f_args, failed, recursion_depth);
+    }
+}
+
 static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
                                      const struct midsema_Scope *scope,
                                      struct midlit_ValueVec *deinit_queue,
@@ -1293,17 +1378,18 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
 
     // TODO: add support for operator overloading
     if (expr->overloaded) {
-        *failed = true;
-        return (struct midlit_Value){};
+        return eval_overloaded_op(expr, scope, deinit_queue, f_args, failed,
+                                  recursion_depth);
     }
 
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         return eval_func_call(expr, scope, deinit_queue, f_args, failed,
                               recursion_depth);
     else if (expr->type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL)
-        return eval_call_to_func(&expr->node->func_decl, expr->info.args.arr,
-                                 expr->info.args.len, scope, deinit_queue,
-                                 f_args, failed, recursion_depth);
+        return eval_call_to_func(&expr->node->func_decl, nullptr,
+                                 expr->info.args.arr, expr->info.args.len,
+                                 scope, deinit_queue, f_args, failed,
+                                 recursion_depth);
     else if (expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
         return eval_functional_cast(expr, scope, deinit_queue, f_args, failed,
                                     recursion_depth);

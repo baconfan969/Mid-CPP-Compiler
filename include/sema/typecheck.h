@@ -1,6 +1,7 @@
 #pragma once
 
 #include "diag.h"
+#include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/expr.h"
 #include "parser/type.h"
@@ -31,7 +32,10 @@ void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
 void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
                                  struct mid_DiagVec *diags);
 void midsema_typecheck_func_body(struct midpar_FuncDecl *func,
-                                 struct mid_DiagVec *diags);
+                                 struct mid_DiagVec *diags,
+                                 struct midpar_Allocators *allocs);
+void midsema_typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
+                                           struct mid_DiagVec *diags);
 
 #ifdef __cplusplus
 }

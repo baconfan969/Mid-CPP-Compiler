@@ -1,3 +1,4 @@
+/*
 class NonMovable {
 public:
     NonMovable() = default;
@@ -8,6 +9,7 @@ class Derivative : NonMovable {
 public:
     Derivative() = default; // warns abt the ctor being implicitly deleted
 };
+*/
 
 class Literal {
 public:
@@ -29,5 +31,5 @@ int main()
     */
 
     constexpr Literal l_a(1, 2), l_b(3, 4);
-    l_a + l_b;
+    constexpr Literal l_c = l_a + l_b;
 }
