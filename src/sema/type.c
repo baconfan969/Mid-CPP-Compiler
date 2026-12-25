@@ -1295,31 +1295,55 @@ static bool constexpr_default_init_arr(const struct midpar_Type *type,
     return true;
 }
 
-static bool constexpr_value_init_arr(const struct midpar_Type *type,
-                                     struct midlit_Array *out_val)
+static bool value_init_arr(const struct midpar_Type *type,
+                           struct midlit_Array *out_val)
 {
     out_val->len = type->array->len;
-    out_val->elems = mid_calloc(out_val->len, sizeof(*out_val->elems));
-
     if (out_val->len == 0)
         return true;
 
-    if (!midsema_type_constexpr_value_init(&type->array->elem,
-                                           &out_val->elems[0])) {
-        free(out_val->elems);
+    struct midlit_Value elem;
+    if (!midsema_type_constexpr_value_init(&type->array->elem, &elem)) {
         return false;
     }
 
+    out_val->elems = mid_calloc(out_val->len, sizeof(*out_val->elems));
+
+    out_val->elems[0] = elem;
     out_val->elems[0].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
     out_val->elems[0].raw_info.arr = midlit_get_arr_info(out_val);
 
     for (uint_least64_t i = 1; i < out_val->len; ++i) {
-        out_val->elems[i] = midlit_copy_value(&out_val->elems[0]);
+        out_val->elems[i] = midlit_copy_value(&elem);
         out_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
         out_val->elems[i].raw_info.arr = midlit_get_arr_info(out_val);
     }
 
     return true;
+}
+
+static struct midlit_Array zero_init_arr(const struct midpar_Type *type)
+{
+    struct midlit_Array val = {.len = type->array->len};
+    if (val.len == 0)
+        return val;
+
+    struct midlit_Value elem =
+        midsema_type_constexpr_zero_init(&type->array->elem);
+
+    val.elems = mid_calloc(val.len, sizeof(*val.elems));
+
+    val.elems[0] = elem;
+    val.elems[0].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+    val.elems[0].raw_info.arr = midlit_get_arr_info(&val);
+
+    for (uint_least64_t i = 1; i < val.len; ++i) {
+        val.elems[i] = midlit_copy_value(&elem);
+        val.elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
+        val.elems[i].raw_info.arr = midlit_get_arr_info(&val);
+    }
+
+    return val;
 }
 
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
@@ -1352,6 +1376,107 @@ bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
     return false;
 }
 
+static struct midlit_Value zero_init_basic(const struct midpar_Type *type)
+{
+    struct midlit_Value val = {};
+
+    if (midsema_type_is_ref(type)) {
+        val.raw_kind = MIDLIT_VALUE_REF;
+        return val;
+    } else if (midsema_n_indir(type) > 0) {
+        val.raw_kind = MIDLIT_VALUE_PTR;
+        val.raw_v.ptr = (struct midlit_Ptr){.is_null = true};
+        return val;
+    }
+
+    val.raw_kind = midsema_type_lit_value_kind(type);
+
+    switch (type->spec) {
+    case MIDPAR_TYPESPEC_CHAR:
+    case MIDPAR_TYPESPEC_SCHAR:
+    case MIDPAR_TYPESPEC_UCHAR:
+        val.raw_v.i = midint_zero(midtype_char_size * 8);
+        break;
+
+    case MIDPAR_TYPESPEC_WCHAR:
+        val.raw_v.i = midint_zero(midtype_wchar_size * 8);
+        break;
+
+    case MIDPAR_TYPESPEC_CHAR16:
+        val.raw_v.i = midint_zero(16);
+        break;
+
+    case MIDPAR_TYPESPEC_CHAR32:
+        val.raw_v.i = midint_zero(32);
+        break;
+
+    case MIDPAR_TYPESPEC_SHORT:
+    case MIDPAR_TYPESPEC_USHORT:
+        val.raw_v.i = midint_zero(midtype_short_size);
+        break;
+
+    case MIDPAR_TYPESPEC_INT:
+    case MIDPAR_TYPESPEC_UINT:
+        val.raw_v.i = midint_zero(midtype_int_size);
+        break;
+
+    case MIDPAR_TYPESPEC_LONG:
+    case MIDPAR_TYPESPEC_ULONG:
+        val.raw_v.i = midint_zero(midtype_long_size);
+        break;
+
+    case MIDPAR_TYPESPEC_LONGLONG:
+    case MIDPAR_TYPESPEC_ULONGLONG:
+        val.raw_v.i = midint_zero(midtype_longlong_size);
+        break;
+
+    case MIDPAR_TYPESPEC_FLOAT:
+        val.raw_v.flt =
+            midflt_init(0.0, midtype_float_kind, midcmd_get_fpu()->rmode);
+        break;
+
+    case MIDPAR_TYPESPEC_DOUBLE:
+        val.raw_v.flt =
+            midflt_init(0.0, midtype_double_kind, midcmd_get_fpu()->rmode);
+        break;
+
+    case MIDPAR_TYPESPEC_LONGDOUBLE:
+        val.raw_v.flt =
+            midflt_init(0.0, midtype_longdouble_kind, midcmd_get_fpu()->rmode);
+        break;
+
+    default:
+        MID_CRASH("can't zero init this type");
+    }
+
+    return val;
+}
+
+struct midlit_Value
+midsema_type_constexpr_zero_init(const struct midpar_Type *type)
+{
+    struct midlit_Value val = {};
+
+    if (midsema_type_is_class(type)) {
+        struct midpar_Class *class =
+            &midsema_deref_identptr(&type->named)->def->class_;
+        if (midsema_type_is_struct(type)) {
+            val.raw_kind = MIDLIT_VALUE_STRUCT;
+            val.raw_v.struct_ = midsema_constexpr_zero_init_struct(class);
+        } else {
+            val.raw_kind = MIDLIT_VALUE_UNION;
+            val.raw_v.union_ = midsema_constexpr_zero_init_union(class);
+        }
+    } else if (midsema_type_is_array(type)) {
+        val.raw_kind = MIDLIT_VALUE_ARRAY;
+        val.raw_v.arr = zero_init_arr(type);
+    } else {
+        val = zero_init_basic(type);
+    }
+
+    return val;
+}
+
 bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
                                        struct midlit_Value *out_val)
 {
@@ -1365,70 +1490,25 @@ bool midsema_type_constexpr_value_init(const struct midpar_Type *type,
         return true;
     }
 
-    out_val->raw_kind = midsema_type_lit_value_kind(type);
-
-    switch (type->spec) {
-    case MIDPAR_TYPESPEC_CHAR:
-    case MIDPAR_TYPESPEC_SCHAR:
-    case MIDPAR_TYPESPEC_UCHAR:
-        out_val->raw_v.i = midint_zero(midtype_char_size * 8);
-        break;
-
-    case MIDPAR_TYPESPEC_WCHAR:
-        out_val->raw_v.i = midint_zero(midtype_wchar_size * 8);
-        break;
-
-    case MIDPAR_TYPESPEC_CHAR16:
-        out_val->raw_v.i = midint_zero(16);
-        break;
-
-    case MIDPAR_TYPESPEC_CHAR32:
-        out_val->raw_v.i = midint_zero(32);
-        break;
-
-    case MIDPAR_TYPESPEC_SHORT:
-    case MIDPAR_TYPESPEC_USHORT:
-        out_val->raw_v.i = midint_zero(midtype_short_size);
-        break;
-
-    case MIDPAR_TYPESPEC_INT:
-    case MIDPAR_TYPESPEC_UINT:
-        out_val->raw_v.i = midint_zero(midtype_int_size);
-        break;
-
-    case MIDPAR_TYPESPEC_LONG:
-    case MIDPAR_TYPESPEC_ULONG:
-        out_val->raw_v.i = midint_zero(midtype_long_size);
-        break;
-
-    case MIDPAR_TYPESPEC_LONGLONG:
-    case MIDPAR_TYPESPEC_ULONGLONG:
-        out_val->raw_v.i = midint_zero(midtype_longlong_size);
-        break;
-
-    case MIDPAR_TYPESPEC_FLOAT:
-        out_val->raw_v.flt =
-            midflt_init(0.0, midtype_float_kind, midcmd_get_fpu()->rmode);
-        break;
-
-    case MIDPAR_TYPESPEC_DOUBLE:
-        out_val->raw_v.flt =
-            midflt_init(0.0, midtype_double_kind, midcmd_get_fpu()->rmode);
-        break;
-
-    case MIDPAR_TYPESPEC_LONGDOUBLE:
-        out_val->raw_v.flt =
-            midflt_init(0.0, midtype_longdouble_kind, midcmd_get_fpu()->rmode);
-        break;
-
-    case MIDPAR_TYPESPEC_ARRAY:
-        return constexpr_value_init_arr(type, &out_val->raw_v.arr);
-
-    default:
-        return midsema_type_constexpr_default_init(type, out_val);
+    if (midsema_type_is_class(type)) {
+        struct midpar_Class *class =
+            &midsema_deref_identptr(&type->named)->def->class_;
+        if (midsema_type_is_struct(type)) {
+            out_val->raw_kind = MIDLIT_VALUE_STRUCT;
+            return midsema_constexpr_value_init_struct(class,
+                                                       &out_val->raw_v.struct_);
+        } else {
+            out_val->raw_kind = MIDLIT_VALUE_UNION;
+            return midsema_constexpr_value_init_union(class,
+                                                      &out_val->raw_v.union_);
+        }
+    } else if (midsema_type_is_array(type)) {
+        out_val->raw_kind = MIDLIT_VALUE_ARRAY;
+        return value_init_arr(type, &out_val->raw_v.arr);
+    } else {
+        *out_val = zero_init_basic(type);
+        return true;
     }
-
-    return true;
 }
 
 bool midsema_type_constexpr_copy_init(const struct midpar_Type *type,

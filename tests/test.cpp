@@ -79,6 +79,8 @@ int main()
             int x, y;
         } child_struct;
 
+        ChildStruct struct_arr[1];
+
         constexpr NestedAggregateStruct(const NestedAggregateStruct &) =
             default;
     } a = {{1, 2}, 1.f / 3.f, {}, {100 / 3}};

@@ -1333,8 +1333,10 @@ static struct midlit_Value aggr_init_array(const struct midpar_Type *arr,
             *failed = !midsema_type_constexpr_value_init(&arr->array->elem,
                                                          &arr_val->elems[i]);
 
-        if (*failed)
+        if (*failed) {
+            arr_val->elems[i] = (struct midlit_Value){};
             goto failure;
+        }
 
         handle_refs(&arr_val->elems[i], &arr->array->elem, deinit_queue);
         arr_val->elems[i].raw_info_kind = MIDLIT_VALUE_INFO_ARRAY;
@@ -1378,8 +1380,10 @@ static struct midlit_Value aggr_init_struct(
             *failed = !midsema_type_constexpr_value_init(
                 &dfields.arr[i]->type, &struct_val->dfields[i]);
 
-        if (*failed)
+        if (*failed) {
+            struct_val->dfields[i] = (struct midlit_Value){};
             goto failure;
+        }
 
         handle_refs(&struct_val->dfields[i], &dfields.arr[i]->type,
                     deinit_queue);
@@ -1436,8 +1440,10 @@ static struct midlit_Value aggr_init_union(const struct midpar_Type *union_,
             *ct->val = eval_expr(&args[0], scope, deinit_queue, f_args, failed,
                                  recursion_depth);
 
-        if (*failed)
+        if (*failed) {
+            *ct->val = (struct midlit_Value){};
             goto failure;
+        }
 
         handle_refs(ct->val, &ct->active_field->type, deinit_queue);
         ct->val->raw_info_kind = MIDLIT_VALUE_INFO_UNION;

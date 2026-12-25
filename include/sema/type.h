@@ -2,6 +2,7 @@
 
 #include "diag.h"
 #include "ints.h"
+#include "literal.h"
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
@@ -224,6 +225,8 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
 // out_val        - must not be NULL.
 bool midsema_type_constexpr_default_init(const struct midpar_Type *type,
                                          struct midlit_Value *out_val);
+struct midlit_Value
+midsema_type_constexpr_zero_init(const struct midpar_Type *type);
 // returns true on success, returns false if the type isn't constexpr value
 // initializable.
 // out_val        - must not be NULL.
