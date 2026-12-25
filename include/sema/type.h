@@ -219,16 +219,6 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
 
-// returns true on success, false on failure.
-// may insert implicit type conversions in src.
-// out_ctor                 - optional, points to a user declared ctor if one
-//                            was used.
-bool midsema_apply_copy_init(const struct midpar_Type *dest,
-                             struct midpar_Expr *src,
-                             struct midpar_FuncDecl **out_ctor,
-                             const struct midsema_Scope *scope,
-                             struct mid_DiagVec *diags);
-
 // returns true on success, returns false if the type isn't constexpr default
 // initializable.
 // out_val        - must not be NULL.

@@ -52,11 +52,15 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                struct midpar_FuncDecl *conv,
                                enum midsema_TypeConvRank rank,
                                const struct midsema_Scope *scope);
+// replaces src with an implicit ctor call taking src as its argument.
+void midsema_add_implicit_ctor_call(struct midpar_Expr *src,
+                                    struct midpar_FuncDecl *ctor,
+                                    const struct midsema_Scope *scope);
 // src                  - an initializer list to be replaced with an implicit
 //                        ctor call.
-void midsema_add_implicit_ctor_call(struct midpar_FuncDecl *ctor,
-                                    struct midpar_Expr *src,
-                                    const struct midsema_Scope *scope);
+void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
+                                             struct midpar_Expr *init_list,
+                                             const struct midsema_Scope *scope);
 
 #ifdef __cplusplus
 }

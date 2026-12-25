@@ -362,6 +362,75 @@ method_call_this_quals(struct midpar_Expr *call)
 static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
                                     struct midpar_Expr *args, mid_isize n_args,
                                     const struct midsema_Scope *scope,
+                                    struct mid_DiagVec *diags);
+
+// returns whether or not it succeeded
+static bool apply_copy_init(const struct midpar_Type *dest,
+                            struct midpar_Expr *src,
+                            struct midpar_FuncDecl **out_ctor,
+                            const struct midsema_Scope *scope,
+                            struct mid_DiagVec *diags)
+{
+    if (out_ctor)
+        *out_ctor = nullptr;
+
+    const struct midpar_Class *dest_class =
+        midsema_type_is_class(dest)
+            ? &midsema_deref_identptr(&dest->named)->def->class_
+            : nullptr;
+
+    if (midsema_type_is_or_derives_from_base(&src->ret, dest)) {
+        struct midpar_FuncDecl *ctor;
+        if (!dest_class ||
+            !midsema_class_can_implicit_direct_init(
+                dest_class, src, 1, src->tok, &ctor, scope, diags)) {
+            return false;
+        } else if (out_ctor) {
+            *out_ctor = ctor;
+        }
+
+        add_call_implicit_casts(ctor, src, 1, scope, diags);
+    } else if (midsema_type_is_class(dest) ||
+               midsema_type_is_class(&src->ret)) {
+        struct midpar_FuncDecl *conv;
+        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
+            dest, src, true, true, &conv, scope, diags);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE)
+            return false;
+        // a conversion to or from a class should always be user defined
+        assert(rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION);
+
+        midsema_add_implicit_cast(dest, src, conv, rank, scope);
+
+        if (midsema_type_is_class(dest)) {
+            // src now refers to the result of the conversion so we can directly
+            // refer to src for the direct init
+            struct midpar_FuncDecl *ctor;
+            if (!dest_class ||
+                !midsema_class_can_direct_init(dest_class, src, 1, src->tok,
+                                               &ctor, scope, diags)) {
+                return false;
+            } else if (out_ctor) {
+                *out_ctor = ctor;
+            }
+        }
+    } else {
+        enum midsema_TypeConvRank rank =
+            midsema_get_std_type_conv_rank(dest, &src->ret, src->valtype, true);
+
+        if (rank == MIDSEMA_TYPE_CONV_FAILURE)
+            return false;
+        else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
+            midsema_add_implicit_cast(dest, src, nullptr, rank, scope);
+    }
+
+    return true;
+}
+
+static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
+                                    struct midpar_Expr *args, mid_isize n_args,
+                                    const struct midsema_Scope *scope,
                                     struct mid_DiagVec *diags)
 {
     for (mid_isize i = 0; i < n_args; ++i) {
@@ -381,7 +450,7 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
                 rank != MIDSEMA_TYPE_CONV_FAILURE)
                 midsema_add_implicit_cast(param, &args[i], conv, rank, scope);
         } else {
-            midsema_apply_copy_init(param, &args[i], nullptr, scope, diags);
+            apply_copy_init(param, &args[i], nullptr, scope, diags);
         }
     }
 }
@@ -1821,10 +1890,9 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
     if (midsema_type_is_ref(&inst->type))
         return false;
 
-    struct midpar_Expr *other = inst->init.expr;
+    struct midpar_Expr *src = inst->init.expr;
 
-    if (!midsema_apply_copy_init(&inst->type, other, &inst->ctor, scope,
-                                 diags)) {
+    if (!apply_copy_init(&inst->type, src, &inst->ctor, scope, diags)) {
         midgen_dynpush(diags, var_not_initable_err(inst, "copy"));
         return true;
     }
@@ -2072,7 +2140,7 @@ remove_copy_direct_list_init_list(struct midpar_Expr *init_list,
     assert(init_list->type == MIDPAR_EXPRTYPE_INIT_LIST);
 
     if (direct_ctor) {
-        midsema_add_implicit_ctor_call(direct_ctor, init_list, scope);
+        midsema_init_list_to_implicit_ctor_call(direct_ctor, init_list, scope);
     } else {
         assert(init_list->info.args.len == 1);
         struct midpar_Expr tmp = init_list->info.args.arr[0];
@@ -2684,21 +2752,30 @@ void midsema_typecheck_return(struct midpar_Return *self,
         if (!midsema_type_is_typecheckable(&self->expr->ret))
             return;
 
-        struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank =
-            midsema_type_is_ref(func_ret)
-                ? midsema_get_implicit_ref_bind_rank(func_ret, self->expr,
-                                                     func_ret->lv_ref, true,
-                                                     &conv, scope, diags)
-                : midsema_get_implicit_conv_rank(func_ret, self->expr, true,
-                                                 true, &conv, scope, diags);
+        bool failed = false;
+        if (!midsema_type_is_ref(func_ret)) {
+            struct midpar_FuncDecl *ctor;
+            if (!apply_copy_init(func_ret, self->expr, &ctor, scope, diags))
+                failed = true;
+            else if (ctor)
+                midsema_add_implicit_ctor_call(self->expr, ctor, scope);
+        } else {
+            struct midpar_FuncDecl *conv;
+            enum midsema_TypeConvRank rank = midsema_get_implicit_ref_bind_rank(
+                func_ret, self->expr, func_ret->lv_ref, true, &conv, scope,
+                diags);
+            if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+                failed = true;
+            } else {
+                midsema_add_implicit_cast(func_ret, self->expr, conv, rank,
+                                          scope);
+            }
+        }
 
-        if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        if (failed) {
             midgen_dynpush(
                 diags, invalid_return_stmt_type_err(func_ret, &self->expr->ret,
                                                     MIDPAR_GET_START(self)));
-        } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-            midsema_add_implicit_cast(func_ret, self->expr, conv, rank, scope);
         }
     } else if (midsema_type_is_void(func_ret)) {
         midgen_dynpush(diags, invalid_return_stmt_type_err(

@@ -2296,58 +2296,6 @@ bool midsema_type_is_or_derives_from_base(const struct midpar_Type *type,
     return midsema_class_inherits_from_base(type_class, base_class);
 }
 
-bool midsema_apply_copy_init(const struct midpar_Type *dest,
-                             struct midpar_Expr *src,
-                             struct midpar_FuncDecl **out_ctor,
-                             const struct midsema_Scope *scope,
-                             struct mid_DiagVec *diags)
-{
-    if (out_ctor)
-        *out_ctor = nullptr;
-
-    if (midsema_type_is_or_derives_from_base(&src->ret, dest)) {
-        const struct midpar_Class *class_ =
-            &midsema_deref_identptr(&dest->named)->def->class_;
-        if (!class_)
-            return false;
-
-        if (!midsema_class_can_copy_init(class_, src, out_ctor, scope, diags)) {
-            return false;
-        }
-    } else if (midsema_type_is_class(dest) ||
-               midsema_type_is_class(&src->ret)) {
-        struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, src, false, true, &conv, scope, diags);
-
-        if (rank == MIDSEMA_TYPE_CONV_FAILURE)
-            return false;
-        assert(rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION);
-
-        midsema_add_implicit_cast(dest, src, conv, rank, scope);
-
-        if (midsema_type_is_class(dest)) {
-            const struct midpar_Class *class_ =
-                &midsema_deref_identptr(&dest->named)->def->class_;
-            if (!class_ || !midsema_class_can_copy_init(class_, src, out_ctor,
-                                                        scope, diags)) {
-                return false;
-            }
-        }
-    } else {
-        struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            dest, src, false, true, &conv, scope, diags);
-
-        if (rank == MIDSEMA_TYPE_CONV_FAILURE)
-            return false;
-        else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
-            midsema_add_implicit_cast(dest, src, conv, rank, scope);
-    }
-
-    return true;
-}
-
 bool midsema_type_is_bool(const struct midpar_Type *type)
 {
     return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_BOOL;

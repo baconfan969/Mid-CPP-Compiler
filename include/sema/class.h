@@ -145,6 +145,17 @@ bool midsema_class_can_direct_init(const struct midpar_Class *self,
                                    struct midpar_FuncDecl **out_ctor,
                                    const struct midsema_Scope *scope,
                                    struct mid_DiagVec *diags);
+// only examines non-explicit ctors.
+// start                    - start of the direct constructor call, used for
+//                            diagnostics.
+// out_ctor                 - optional, the ctor to be used
+bool midsema_class_can_implicit_direct_init(const struct midpar_Class *self,
+                                            const struct midpar_Expr *args,
+                                            mid_isize n_args,
+                                            const struct midlex_Token *start,
+                                            struct midpar_FuncDecl **out_ctor,
+                                            const struct midsema_Scope *scope,
+                                            struct mid_DiagVec *diags);
 // start                    - start of the direct constructor call, used for
 //                            diagnostics.
 // out_ctor                 - optional, the ctor to be used

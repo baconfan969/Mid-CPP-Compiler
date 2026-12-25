@@ -1343,23 +1343,31 @@ static void check_for_narrowing_conv(const struct midpar_FuncDecl *ctor,
 
 // is_list                  - true for direct list initialization, false for
 //                            direct initialization.
+// only_implicit            - if true, only implicit ctors are examined.
 static bool can_direct_init(const struct midpar_Class *self,
                             const struct midpar_Expr *args, mid_isize n_args,
                             const struct midlex_Token *start,
                             struct midpar_FuncDecl **out_ctor,
                             const struct midsema_Scope *scope,
-                            struct mid_DiagVec *diags, bool is_list)
+                            struct mid_DiagVec *diags, bool is_list,
+                            bool only_implicit)
 {
     enum midpar_ClassAccess priviledge =
         midsema_class_get_priviledge(self, scope);
 
     if (n_args == 0) {
+        struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
         if (out_ctor)
-            *out_ctor = midsema_class_default_ctor(self);
+            *out_ctor = ctor;
+
+        if (only_implicit && ctor->quals.is_explicit)
+            return false;
         return midsema_class_is_default_constructible(self, priviledge);
     }
 
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midpar_FuncDeclPVec ctors = only_implicit
+                                           ? midsema_class_implicit_ctors(self)
+                                           : midsema_class_ctors(self);
 
     bool ambiguous;
     struct midpar_FuncDecl *best = midsema_best_viable_func(
@@ -1396,7 +1404,19 @@ bool midsema_class_can_direct_init(const struct midpar_Class *self,
                                    struct mid_DiagVec *diags)
 {
     return can_direct_init(self, args, n_args, start, out_ctor, scope, diags,
-                           false);
+                           false, false);
+}
+
+bool midsema_class_can_implicit_direct_init(const struct midpar_Class *self,
+                                            const struct midpar_Expr *args,
+                                            mid_isize n_args,
+                                            const struct midlex_Token *start,
+                                            struct midpar_FuncDecl **out_ctor,
+                                            const struct midsema_Scope *scope,
+                                            struct mid_DiagVec *diags)
+{
+    return can_direct_init(self, args, n_args, start, out_ctor, scope, diags,
+                           false, true);
 }
 
 bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
@@ -1408,7 +1428,7 @@ bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
                                         struct mid_DiagVec *diags)
 {
     return can_direct_init(self, args, n_args, start, out_ctor, scope, diags,
-                           true);
+                           true, false);
 }
 
 static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
