@@ -761,6 +761,8 @@ static void typecheck_assignment_expr(struct midpar_Expr *expr,
     }
 
     expr->ret = midpar_copy_type(&lhs->ret);
+    expr->ret.lv_ref = true;
+    expr->ret.rv_ref = false;
 }
 
 static void typecheck_inc_dec_expr(struct midpar_Expr *expr,

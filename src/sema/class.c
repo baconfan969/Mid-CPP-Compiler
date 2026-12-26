@@ -2463,6 +2463,7 @@ static void implicitly_decl_assign(struct midpar_Class *self,
         .op_overload = MIDPAR_EXPRTYPE_ASSIGN,
         .is_op_overload = true,
         .has_def = true};
+    func->ret.lv_ref = true;
 
     create_implicitly_decl_assign_param(self, func, allocs, is_copy);
 
