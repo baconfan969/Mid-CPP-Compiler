@@ -1019,7 +1019,6 @@ void midpar_parse_expr_stmt(struct midpar_ExprStmt *self,
         self->expr_tree = midpar_parse_full_expr(MIDPAR_GET_NODE(self), start,
                                                  out_end, scope, allocs, diags);
     } else if (out_end) {
-        printf("\t\tNULL EXPR at %d:%d\n", start->pos.line, start->pos.column);
         *out_end = start;
     }
 }

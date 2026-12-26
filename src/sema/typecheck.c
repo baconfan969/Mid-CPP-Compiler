@@ -981,13 +981,6 @@ static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
     struct midpar_Expr *lhs = expr->info.bin.lhs;
     struct midpar_Expr *rhs = expr->info.bin.rhs;
 
-    printf("arith bin op at %d:%d: %s\n", MIDPAR_GET_START(expr)->pos.line,
-           MIDPAR_GET_START(expr)->pos.column,
-           midpar_exprtype_name(expr->type));
-    printf("lhs spec = %d\n", lhs->ret.spec);
-    printf("lhs has type '%s'\n", midsema_type_to_str(&lhs->ret, nullptr));
-    printf("rhs has type '%s'\n", midsema_type_to_str(&rhs->ret, nullptr));
-
     bool lhs_ptr = midsema_n_indir(&lhs->ret) > 0;
     bool rhs_ptr = midsema_n_indir(&rhs->ret) > 0;
 
@@ -1344,9 +1337,6 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
                               struct midpar_Allocators *allocs,
                               struct mid_DiagVec *diags)
 {
-    printf("typechecking op expr at %d:%d\n", MIDPAR_GET_START(expr)->pos.line,
-           MIDPAR_GET_START(expr)->pos.column);
-
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         typecheck_call_expr(expr, scope, allocs, diags);
     else if (expr->type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST)
@@ -1473,10 +1463,6 @@ static void typecheck_args(struct midpar_Expr *expr,
                            struct midpar_Allocators *allocs,
                            struct mid_DiagVec *diags)
 {
-    printf("typechecking args for expr at %d:%d\n",
-           MIDPAR_GET_START(expr)->pos.line,
-           MIDPAR_GET_START(expr)->pos.column);
-
     if (midsema_is_unaryop(expr->type)) {
         typecheck_expr(expr->info.child, scope, allocs, diags);
     } else if (midsema_is_binop(expr->type)) {
@@ -1494,6 +1480,42 @@ static void typecheck_args(struct midpar_Expr *expr,
     }
 }
 
+static struct midpar_FuncDecl *
+check_for_overloads(const struct midpar_Expr *expr,
+                    const struct midsema_Scope *scope,
+                    struct mid_DiagVec *diags)
+{
+    bool ambiguous = false;
+    struct midpar_FuncDecl *overload = nullptr;
+
+    // FIXME: implement overloading the call expr too
+
+    if (midsema_is_unaryop(expr->type)) {
+        overload = midsema_find_op_overload(
+            expr->type,
+            &(struct midpar_ExprSpan){.arr = &expr->info.child, .len = 1},
+            scope, &ambiguous);
+    } else if (midsema_is_binop(expr->type)) {
+        overload = midsema_find_op_overload(
+            expr->type,
+            &(struct midpar_ExprSpan){.arr =
+                                          (struct midpar_Expr *[2]){
+                                              expr->info.bin.lhs,
+                                              expr->info.bin.rhs,
+                                          },
+                                      .len = 2},
+            scope, &ambiguous);
+    }
+
+    if (ambiguous) {
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(expr),
+                                  "ambiguous operator overload call"));
+    }
+
+    return overload;
+}
+
 static void typecheck_expr(struct midpar_Expr *expr,
                            struct midsema_Scope *scope,
                            struct midpar_Allocators *allocs,
@@ -1501,10 +1523,6 @@ static void typecheck_expr(struct midpar_Expr *expr,
 {
     if (expr->typechecked)
         return;
-
-    printf("typechecking expr at %d:%d: %s\n", MIDPAR_GET_START(expr)->pos.line,
-           MIDPAR_GET_START(expr)->pos.column,
-           midpar_exprtype_name(expr->type));
 
     if (midsema_is_numlit(expr->type)) {
         typecheck_lit_expr(expr);
@@ -1515,7 +1533,8 @@ static void typecheck_expr(struct midpar_Expr *expr,
     } else if (expr->type == MIDPAR_EXPRTYPE_INIT_LIST) {
         typecheck_init_list_expr(expr, scope, allocs, diags);
     } else {
-        // some operators are weird
+        // some operators arent typechecked fully recursively so they handle
+        // typechecking their children themselves
         bool check_args = !midsema_is_scope_res(expr->type) &&
                           !midsema_is_memb_sel(expr->type);
         if (check_args) {
@@ -1528,34 +1547,8 @@ static void typecheck_expr(struct midpar_Expr *expr,
             }
         }
 
-        printf("done checking args\n");
-
-        bool ambiguous = false;
-        struct midpar_FuncDecl *overload = nullptr;
-        if (midsema_is_unaryop(expr->type)) {
-            overload = midsema_find_op_overload(
-                expr->type,
-                &(struct midpar_ExprSpan){.arr = &expr->info.child, .len = 1},
-                scope, &ambiguous);
-        } else if (midsema_is_binop(expr->type)) {
-            overload = midsema_find_op_overload(
-                expr->type,
-                &(struct midpar_ExprSpan){.arr =
-                                              (struct midpar_Expr *[2]){
-                                                  expr->info.bin.lhs,
-                                                  expr->info.bin.rhs,
-                                              },
-                                          .len = 2},
-                scope, &ambiguous);
-        }
-
-        if (ambiguous) {
-            midgen_dynpush(diags,
-                           middiag_create_simple(
-                               MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(expr),
-                               "ambiguous operator overload call"));
-        }
-
+        struct midpar_FuncDecl *overload =
+            check_for_overloads(expr, scope, diags);
         if (!overload)
             typecheck_op_expr(expr, scope, allocs, diags);
         else
@@ -1564,11 +1557,8 @@ static void typecheck_expr(struct midpar_Expr *expr,
 
     expr->typechecked = true;
 
-    if (midsema_is_root_of_expr_tree(expr)) {
-        printf("folding expr at %d:%d\n", MIDPAR_GET_START(expr)->pos.line,
-               MIDPAR_GET_START(expr)->pos.column);
+    if (midsema_is_root_of_expr_tree(expr))
         midsema_const_fold_expr(expr, scope, false);
-    }
 }
 
 void midsema_typecheck_expr(struct midpar_Expr *expr,

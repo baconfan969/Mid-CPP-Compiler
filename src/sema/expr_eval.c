@@ -618,8 +618,6 @@ static struct midlit_Value get_ident_value(const struct midpar_Expr *expr,
     if (*failed)
         return (struct midlit_Value){};
 
-    printf("ident value fetched at %d:%d\n", MIDPAR_GET_START(expr)->pos.line,
-           MIDPAR_GET_START(expr)->pos.column);
     return midlit_create_weak_ref(raw);
 }
 
