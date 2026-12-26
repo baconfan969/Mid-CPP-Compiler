@@ -53,10 +53,11 @@ static void add_super_classes(const struct midpar_Class *self,
                               struct midsema_ScopePVec *scopes)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
-        auto super = self->bases.arr[i];
-        assert(super);
+        const struct midpar_Class *super = self->bases.arr[i];
+        if (MIDPAR_GET_ERR(super))
+            continue;
 
-        auto scope =
+        const struct midsema_Scope *scope =
             midsema_deref_identptr(&super->ident)->class_info.def_scope;
         if (scope) {
             add_scope(scopes, scope);
@@ -71,13 +72,13 @@ static void get_assoc_scopes_class(const struct midpar_Expr *arg,
 {
     assert(midsema_typespec_is_named(arg->ret.spec));
 
-    auto ident = midsema_deref_identptr(&arg->ret.named);
-    auto node = ident->decl;
-    assert(node);
-    auto class_ = &node->class_;
-    assert(class_);
+    const struct midsema_Ident *ident = midsema_deref_identptr(&arg->ret.named);
+    const struct midpar_Class *class_ = &ident->decl->class_;
+    if (MIDPAR_GET_ERR(class_))
+        return;
 
-    auto scope = midsema_deref_identptr(&class_->ident)->class_info.def_scope;
+    const struct midsema_Scope *scope =
+        midsema_deref_identptr(&class_->ident)->class_info.def_scope;
     if (scope) {
         add_scope(scopes, scope);
         add_nmspace_scope(scope, scopes);
@@ -127,6 +128,10 @@ static void find_funcs_in_scope(const char *name,
         if (ident->type != MIDSEMA_IDENTTYPE_FUNC)
             continue;
 
+        struct midpar_FuncDecl *func = &ident->decl->func_decl;
+        if (MIDPAR_GET_ERR(func))
+            continue;
+
         if (!already_found_func(funcs, &ident->decl->func_decl))
             midgen_dynpush(funcs, &ident->decl->func_decl);
     }
@@ -143,16 +148,19 @@ static void find_op_overloads_in_scope(enum midpar_ExprType op,
                                        struct midpar_FuncDeclPVec *funcs)
 {
     for (mid_isize i = 0; i < scope->idents.len; ++i) {
-        auto ident = &scope->idents.arr[i];
+        const struct midsema_Ident *ident = &scope->idents.arr[i];
 
         if (ident->type != MIDSEMA_IDENTTYPE_FUNC)
             continue;
 
-        if (!func_is_op_overload(&ident->decl->func_decl, op))
+        struct midpar_FuncDecl *func = &ident->decl->func_decl;
+        if (MIDPAR_GET_ERR(func))
+            continue;
+        if (!func_is_op_overload(func, op))
             continue;
 
         if (!already_found_func(funcs, &ident->decl->func_decl))
-            midgen_dynpush(funcs, &ident->decl->func_decl);
+            midgen_dynpush(funcs, func);
     }
 }
 
@@ -185,7 +193,8 @@ struct midpar_FuncDecl *midsema_find_func(const char *name,
     if (out_ambiguous)
         *out_ambiguous = false;
 
-    auto funcs = midsema_find_candidate_funcs(name, args, scope, is_qualified);
+    struct midpar_FuncDeclPVec funcs =
+        midsema_find_candidate_funcs(name, args, scope, is_qualified);
 
     struct midpar_FuncDecl *ret = midsema_best_viable_func(
         args, scope, &funcs, nullptr, true, out_ambiguous);
@@ -339,6 +348,9 @@ static enum midsema_TypeConvRank param_implicit_conv_rank(
 
 static bool should_ignore(const struct midpar_FuncDecl *func)
 {
+    if (MIDPAR_GET_ERR(func))
+        return true;
+
     // deleted implicitly-declared move assignments are ignored
     if (MIDPAR_GET_IS_IMPLICIT(func) && func->quals.is_delete &&
         midsema_func_is_move_assign(func))

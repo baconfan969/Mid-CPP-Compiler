@@ -71,7 +71,7 @@ void midpar_copy_var_decl(struct midpar_VarDecl *dest,
 {
     *dest = (struct midpar_VarDecl){};
 
-    auto inst_nodes =
+    struct midpar_ASTNodePVec inst_nodes =
         midpar_copy_nodepvec((const struct midpar_ASTNodePVec *)&src->insts,
                              MIDPAR_GET_NODE(dest), dest_scope, allocs);
     dest->insts = (struct midpar_VarDeclInstPVec){.arr = (void *)inst_nodes.arr,
@@ -85,7 +85,7 @@ static void resolve_auto(struct midpar_VarDeclInst *inst)
     assert(inst->type.spec == MIDPAR_TYPESPEC_AUTO);
     assert(midsema_n_indir(&inst->type) == 0); // "auto *" not supported yet
 
-    auto init_type = &inst->init.expr->ret;
+    struct midpar_Type *init_type = &inst->init.expr->ret;
 
     inst->type.spec = init_type->spec;
     if (init_type->spec == MIDPAR_TYPESPEC_FPTR) {
@@ -98,7 +98,7 @@ static void resolve_auto(struct midpar_VarDeclInst *inst)
         inst->type.named = init_type->named;
     }
 
-    // the top most CV qualifier is discarded
+    // the top-most CV qualifier of init_type is discarded
     for (mid_isize i = 1; i <= midsema_n_indir(init_type); ++i) {
         midgen_dynpush(&inst->type.dquals, init_type->dquals.arr[i]);
     }
@@ -155,6 +155,7 @@ static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
         midgen_dynpush(diags,
                        middiag_expected_token_err(
                            inst->init_list.braced ? "'}'" : "')'", lparen));
+        MIDPAR_GET_ERR(inst) = true;
         rparen = lparen;
     }
 
@@ -275,8 +276,10 @@ static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
             assert(!midsema_add_var_to_scope(self, scope));
     }
 
-    if (midsema_type_is_void(&self->type) && self->name)
+    if (midsema_type_is_void(&self->type) && self->name) {
         midgen_dynpush(diags, void_var_err(self->name, MIDPAR_GET_START(self)));
+        MIDPAR_GET_ERR(self) = true;
+    }
 }
 
 midlex_TokenIter midpar_parse_var_decl_inst(
@@ -317,6 +320,7 @@ midlex_TokenIter midpar_parse_var_decl_inst(
     } else if (self->type.spec == MIDPAR_TYPESPEC_AUTO) {
         midgen_dynpush(diags,
                        uninited_deduced_type_err(self->name, "auto", start));
+        MIDPAR_GET_ERR(self) = true;
     }
 
     midsema_typecheck_var_decl_inst(self, parent_scope, allocs, diags);

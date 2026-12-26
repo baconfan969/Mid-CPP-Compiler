@@ -275,9 +275,11 @@ static void parse_tmplt_nontype_param(struct midpar_TmpltNonTypeParam *self,
     if (name_idx) {
         self->name = name_idx->ident;
         if (add_ident(self->name, MIDPAR_GET_NODE(self), scope,
-                      MIDSEMA_IDENTTYPE_VAR))
+                      MIDSEMA_IDENTTYPE_VAR)) {
             midgen_dynpush(diags,
                            middiag_ident_redefined_err(self->name, name_idx));
+            MIDPAR_GET_ERR(self) = true;
+        }
     }
 
     // default argument
@@ -305,9 +307,11 @@ static void parse_tmplt_type_param(struct midpar_TmpltTypeParam *self,
         ++assign_idx;
         self->name = name_idx->ident;
         if (add_ident(self->name, MIDPAR_GET_NODE(self), scope,
-                      MIDSEMA_IDENTTYPE_TYPEDEF))
+                      MIDSEMA_IDENTTYPE_TYPEDEF)) {
             midgen_dynpush(diags,
                            middiag_ident_redefined_err(self->name, name_idx));
+            MIDPAR_GET_ERR(self) = true;
+        }
     }
 
     // default argument
@@ -344,9 +348,11 @@ static void parse_tmplt_tmplt_param(struct midpar_TmpltTmpltParam *self,
         ++assign_idx;
         self->name = name_idx->ident;
         if (add_ident(self->name, MIDPAR_GET_NODE(self), scope,
-                      MIDSEMA_IDENTTYPE_TMPLT_CLASS))
+                      MIDSEMA_IDENTTYPE_TMPLT_CLASS)) {
             midgen_dynpush(diags,
                            middiag_ident_redefined_err(self->name, name_idx));
+            MIDPAR_GET_ERR(self) = true;
+        }
     }
 
     // no default argument
@@ -442,6 +448,7 @@ parse_tmplt_impl(struct midpar_Tmplt *self, struct midsema_Scope *parent_scope,
     midlex_TokenIter l_angle = start + 1;
     if (l_angle->type != MIDLEX_TTALIAS_L_ANGLE) {
         midgen_dynpush(diags, middiag_expected_token_err("<", start));
+        MIDPAR_GET_ERR(self) = true;
         return start;
     }
 
@@ -464,7 +471,7 @@ parse_tmplt_impl(struct midpar_Tmplt *self, struct midsema_Scope *parent_scope,
     }
 }
 
-static void check_child_valid(const struct midpar_Tmplt *tmplt,
+static void check_child_valid(struct midpar_Tmplt *tmplt,
                               struct mid_DiagVec *diags)
 {
     if (tmplt->child->type != MIDPAR_ASTNODETYPE_FUNC_DECL &&
@@ -472,6 +479,7 @@ static void check_child_valid(const struct midpar_Tmplt *tmplt,
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR, tmplt->child->start,
                                   "statement can not be a template"));
+        MIDPAR_GET_ERR(tmplt) = true;
     }
 }
 

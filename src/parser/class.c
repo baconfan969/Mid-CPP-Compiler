@@ -128,14 +128,15 @@ static midlex_TokenIter parse_class_inheritance(struct midpar_Class *self,
     struct midpar_Class *super =
         &midsema_find_ident(midpar_class_parent(self), super_name)->def->class_;
 
-    if (!super)
+    if (!super) {
         midgen_dynpush(diags, middiag_ident_undeclared_err(super_name, ident));
-    else if (MIDPAR_GET_TYPE(super) != MIDPAR_ASTNODETYPE_CLASS)
+    } else if (MIDPAR_GET_TYPE(super) != MIDPAR_ASTNODETYPE_CLASS) {
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR, ident,
                                   "'%s' is not a defined class", super_name));
-    else
+    } else {
         midgen_dynpush(&self->bases, super);
+    }
 
     return ident + 1;
 }
@@ -231,16 +232,6 @@ static void parse_node_def(struct midpar_ASTNode *node,
     }
 }
 
-static midlex_TokenIter find_rcurly(midlex_TokenIter lcurly,
-                                    struct mid_DiagVec *diags)
-{
-    midlex_TokenIter rcurly = midpar_find_twin_curly(lcurly, nullptr);
-    if (!rcurly)
-        midgen_dynpush(diags, middiag_expected_token_err("'}'", lcurly));
-
-    return !rcurly ? lcurly : rcurly;
-}
-
 static struct midsema_Scope *create_scope(struct midsema_Scope *scope,
                                           struct midpar_ASTNode *node,
                                           struct midpar_Allocators *allocs,
@@ -288,9 +279,10 @@ static void add_class_def(struct midpar_Class *self, struct mid_DiagVec *diags)
             diags, middiag_ident_redefined_err(self->name, self->def_start));
         midgen_dynpush(diags, middiag_ident_defined_here_note(
                                   self->name, ident->def->start));
+        MIDPAR_GET_ERR(self);
+    } else {
+        ident->def = MIDPAR_GET_NODE(self);
     }
-
-    ident->def = MIDPAR_GET_NODE(self);
 }
 
 static struct midsema_Scope *setup_def_scope(struct midpar_Class *self,
@@ -317,7 +309,8 @@ static void parse_decls(struct midpar_Class *self, midlex_TokenIter lcurly,
                                        ? MIDPAR_CLASSACCESS_PRIVATE
                                        : MIDPAR_CLASSACCESS_PUBLIC;
 
-    auto def_scope = midsema_deref_identptr(&self->ident)->class_info.def_scope;
+    struct midsema_Scope *def_scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
     for (midlex_TokenIter i = lcurly + 1; i < rcurly;) {
         if (midlex_is_accessspec(i->type)) {
@@ -359,11 +352,16 @@ static midlex_TokenIter parse_class_body_decls(struct midpar_Class *self,
     add_class_def(self, diags);
     setup_def_scope(self, allocs);
 
-    midlex_TokenIter rcurly = find_rcurly(lcurly, diags);
-
 #ifdef MIDPAR_DEBUG_LOG_NODES
     printf("CLASS DECLS PASS\n");
 #endif
+
+    midlex_TokenIter rcurly = midpar_find_twin_curly(lcurly, nullptr);
+    if (!rcurly) {
+        midgen_dynpush(diags, middiag_expected_token_err("'}'", lcurly));
+        MIDPAR_GET_ERR(self) = true;
+        return lcurly + 1;
+    }
 
     parse_decls(self, lcurly, rcurly, allocs, diags);
     midsema_class_implicitly_decl_special_memb_funcs(self, allocs);

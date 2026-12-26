@@ -12,6 +12,7 @@
 #include "parser/class.h"
 #include "parser/end_types.h"
 #include "parser/expr.h"
+#include "parser/expr_type.h"
 #include "parser/find_twin.h"
 #include "parser/scope.h"
 #include "parser/type.h"
@@ -435,6 +436,7 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
     auto rcurly = midpar_find_twin_curly(lcurly, nullptr);
     if (!rcurly) {
         midgen_dynpush(diags, middiag_expected_token_err("'}'", lcurly));
+        MIDPAR_GET_ERR(self) = true;
         return lcurly + 1;
     }
 
@@ -454,6 +456,7 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
 // Type operator+(const Type &a, const Type &b)
 //              ^
 //              op
+// returns MIDPAR_EXPRTYPE_INVALID if the operator cant be overloaded.
 // NOTE: can't capture information dependent on other stuff, like whether an
 //       increment overload is postfix or prefix. assumes postfix by default and
 //       binary operators instead of unary operators by default for stuff like
@@ -624,8 +627,7 @@ static enum midpar_ExprType parse_operator_overload(midlex_TokenIter op,
                                                     "can't overload operator"));
         if (out_end)
             --*out_end;
-        // just default to add for now
-        return MIDPAR_EXPRTYPE_ADD;
+        return MIDPAR_EXPRTYPE_INVALID;
     }
 }
 
@@ -654,17 +656,22 @@ static midlex_TokenIter parse_func_type(struct midpar_FuncDecl *self,
             if (out_res_scope)
                 *out_res_scope = ident->parent;
             self->has_qualified_name = true;
+        } else {
+            MIDPAR_GET_ERR(self) = true;
         }
     } else if (name_start) {
         assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
         self->name = name_start->ident;
     } else {
         midgen_dynpush(diags, middiag_expected_token_err("identifier", start));
+        MIDPAR_GET_ERR(self) = true;
     }
 
     if (self->name && !strcmp(self->name, "operator")) {
         self->is_op_overload = true;
         self->op_overload = parse_operator_overload(type_end, &type_end, diags);
+        if (self->op_overload == MIDPAR_EXPRTYPE_INVALID)
+            MIDPAR_GET_ERR(self) = true;
     }
 
     return type_end;
@@ -815,12 +822,14 @@ static void register_default_args(struct midpar_FuncDecl *decl,
     }
 
     mid_isize bad;
-    if (missing_default_args(default_args, decl->params.len, &bad))
+    if (missing_default_args(default_args, decl->params.len, &bad)) {
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR,
                                   MIDPAR_GET_START(decl->params.arr[bad]),
-                                  "function '%s' missing default argument",
+                                  "function '%s' is missing default arguments",
                                   decl->name));
+        MIDPAR_GET_ERR(decl) = true;
+    }
 }
 
 static midlex_TokenIter skip_func_body(midlex_TokenIter tok)

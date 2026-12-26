@@ -383,6 +383,8 @@ get_class_ctors(const struct midpar_Class *self, bool only_implicit,
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         auto child = self->childs.arr[i];
 
+        if (child->err)
+            continue;
         if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
             continue;
         if (!child->func_decl.is_tor || child->func_decl.is_dtor)
@@ -2560,6 +2562,8 @@ midsema_class_nonstatic_methods(const struct midpar_Class *self)
 
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         struct midpar_ASTNode *child = self->childs.arr[i];
+        if (child->err)
+            continue;
         if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
             continue;
 

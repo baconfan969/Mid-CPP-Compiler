@@ -155,6 +155,11 @@ static struct midlit_Value eval_regular_func_call(
     const struct midpar_FuncDecl *func, const struct FuncArgValVec *args,
     struct midlit_ValueVec *deinit_queue, bool *failed, int recursion_depth)
 {
+    if (MIDPAR_GET_ERR(func)) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
+
     const struct midpar_Return *ret_stmt = find_constexpr_func_ret(func);
     if (!ret_stmt) {
         *failed = true;
@@ -431,7 +436,8 @@ static struct midlit_Value eval_ctor_call(const struct midpar_FuncDecl *ctor,
                                           struct midlit_ValueVec *deinit_queue,
                                           bool *failed, int recursion_depth)
 {
-    if (midpar_func_parent(ctor)->type != MIDSEMA_SCOPETYPE_CLASS) {
+    if (MIDPAR_GET_ERR(ctor) ||
+        midpar_func_parent(ctor)->type != MIDSEMA_SCOPETYPE_CLASS) {
         *failed = true;
         return (struct midlit_Value){};
     }
@@ -451,7 +457,8 @@ static struct midlit_Value eval_call_to_func(
     bool *failed, int recursion_depth)
 {
     func = midsema_get_func_definition(func);
-    if (!func || !func->quals.is_constexpr || func->quals.is_delete) {
+    if (!func || !func->quals.is_constexpr || func->quals.is_delete ||
+        MIDPAR_GET_ERR(func)) {
         *failed = true;
         return (struct midlit_Value){};
     }

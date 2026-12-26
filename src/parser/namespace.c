@@ -23,7 +23,7 @@ void midpar_copy_namespace(struct midpar_Namespace *dest,
 {
     *dest = *src;
 
-    auto old_ident = midsema_add_ident_copy(
+    struct midsema_Ident *old_ident = midsema_add_ident_copy(
         dest_scope, midsema_deref_identptr(&src->ident), false, allocs);
     if (old_ident)
         dest->ident = midsema_create_identptr(old_ident);
@@ -48,11 +48,12 @@ static void add_nmspace_to_scope(struct midsema_Scope *scope,
                                        .def = MIDPAR_GET_NODE(self),
                                        .type = MIDSEMA_IDENTTYPE_NAMESPACE});
 
-    if (old)
+    if (old) {
         midgen_dynpush(diags, middiag_ident_redefined_err(
                                   self->name, MIDPAR_GET_START(self)));
-    else
+    } else {
         self->ident = midsema_identptr_to_last(scope);
+    }
 }
 
 //   namespace Name { ... }
@@ -66,6 +67,7 @@ static midlex_TokenIter parse_entry(struct midpar_Namespace *self,
     midlex_TokenIter name_idx = start + 1;
     if (name_idx->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
         midgen_dynpush(diags, middiag_expected_token_err("identifier", start));
+        MIDPAR_GET_ERR(self) = true;
         return name_idx;
     }
 
@@ -73,16 +75,6 @@ static midlex_TokenIter parse_entry(struct midpar_Namespace *self,
 
     add_nmspace_to_scope(scope, self, diags);
     return name_idx + 1;
-}
-
-static midlex_TokenIter find_rcurly(midlex_TokenIter lcurly,
-                                    struct mid_DiagVec *diags)
-{
-    midlex_TokenIter rcurly = midpar_find_twin_curly(lcurly, nullptr);
-    if (!rcurly)
-        midgen_dynpush(diags, middiag_expected_token_err("'}'", lcurly));
-
-    return !rcurly ? lcurly : rcurly;
 }
 
 static void setup_scope(struct midsema_Scope *parent,
@@ -108,10 +100,16 @@ midlex_TokenIter midpar_parse_namespace(struct midpar_Namespace *self,
     midlex_TokenIter lcurly = parse_entry(self, parent, start, diags);
     if (lcurly->type != MIDLEX_TOKENTYPE_L_CURLY) {
         midgen_dynpush(diags, middiag_expected_token_err("'{'", start));
+        MIDPAR_GET_ERR(self) = true;
         return lcurly;
     }
 
-    midlex_TokenIter rcurly = find_rcurly(lcurly, diags);
+    midlex_TokenIter rcurly = midpar_find_twin_curly(lcurly, nullptr);
+    if (!rcurly) {
+        midgen_dynpush(diags, middiag_expected_token_err("'}'", start));
+        MIDPAR_GET_ERR(self) = true;
+        return lcurly + 1;
+    }
 
     for (midlex_TokenIter i = lcurly + 1; i < rcurly;) {
         struct midpar_ASTNode *child = midpar_parse_node(

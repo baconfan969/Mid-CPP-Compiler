@@ -653,9 +653,14 @@ enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec)
 
 bool midsema_type_is_scalar(const struct midpar_Type *type)
 {
-    return midsema_n_indir(type) > 0 ||
+    return midsema_n_indir(type) > 0 || type->spec == MIDPAR_TYPESPEC_ENUM ||
            midsema_typespec_is_integral(type->spec) ||
            midsema_typespec_is_floating(type->spec);
+}
+
+bool midsema_type_is_arithmetic(const struct midpar_Type *type)
+{
+    return midsema_type_is_integral(type) || midsema_type_is_floating(type);
 }
 
 bool midsema_type_is_integral(const struct midpar_Type *type)

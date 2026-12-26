@@ -38,6 +38,7 @@ bool midsema_type_is_const(const struct midpar_Type *type);
 bool midsema_type_is_volatile(const struct midpar_Type *type);
 bool midsema_type_is_incomplete(const struct midpar_Type *type);
 bool midsema_type_is_scalar(const struct midpar_Type *type);
+bool midsema_type_is_arithmetic(const struct midpar_Type *type);
 bool midsema_type_is_integral(const struct midpar_Type *type);
 bool midsema_type_is_floating(const struct midpar_Type *type);
 bool midsema_type_is_bool(const struct midpar_Type *type);
