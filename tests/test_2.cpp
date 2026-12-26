@@ -1,4 +1,3 @@
-/*
 class NonMovable {
 public:
     NonMovable() = default;
@@ -9,7 +8,6 @@ class Derivative : NonMovable {
 public:
     Derivative() = default; // warns abt the ctor being implicitly deleted
 };
-*/
 
 class Literal {
 public:
@@ -28,8 +26,12 @@ int main()
     /*
     Derivative a, b;
     a = b; // detects the copy assignment is deleted
+
+    NonMovable nm_a = NonMovable(); // detects the move ctor is deleted
     */
 
     constexpr Literal l_a(1, 2), l_b(3, 4);
     constexpr Literal l_c = l_a + l_b;
+
+    constexpr bool var = !false;
 }

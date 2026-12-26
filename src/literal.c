@@ -47,6 +47,9 @@ void midlit_value_deinit(struct midlit_Value *self)
             midflt_deinit(&self->raw_v.flt);
         break;
 
+    case MIDLIT_VALUE_BOOL:
+        break;
+
     case MIDLIT_VALUE_STR:
         break;
 
@@ -200,6 +203,10 @@ struct midlit_Value midlit_copy_value(const struct midlit_Value *src)
     case MIDLIT_VALUE_UNSIGNED_INT:
         if (!ret.is_rtval)
             ret.raw_v.i = midint_copy(&midlit_v(src)->i);
+        break;
+
+    case MIDLIT_VALUE_BOOL:
+        ret.raw_v.bool_ = midlit_v(src)->bool_;
         break;
 
     case MIDLIT_VALUE_FLOAT:
@@ -513,6 +520,13 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val)
         midflt_print(&val->raw_v.flt, out);
         break;
 
+    case MIDLIT_VALUE_BOOL:
+        if (val->raw_v.bool_)
+            fprintf(out, "true");
+        else
+            fprintf(out, "false");
+        break;
+
     case MIDLIT_VALUE_STR:
         midlit_fprint_strlit(out, &val->raw_v.str);
         break;
@@ -584,7 +598,7 @@ void midlit_fprint_expr_type(FILE *out, const union midlit_ValueUnion *val,
         break;
 
     case MIDPAR_EXPRTYPE_BOOL_LIT:
-        fprintf(out, "%s", midint_is_zero(&val->i) ? "false" : "true");
+        fprintf(out, "%s", val->bool_ ? "false" : "true");
         break;
 
     case MIDPAR_EXPRTYPE_NULLPTR_LIT:
@@ -601,99 +615,6 @@ void midlit_print_expr_type(const union midlit_ValueUnion *val,
 {
     midlit_fprint_expr_type(stdout, val, type);
 }
-
-/*
-void midlit_fprint_toktype(FILE *out, const union midlit_Value *val,
-                           enum midlex_TokenType type)
-{
-    switch (type) {
-    case MIDLEX_TOKENTYPE_CHAR_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_CHAR_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_WCHAR_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_WCHAR_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_CHAR16_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_CHAR16_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_CHAR32_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_CHAR32_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_STRING_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_STRING_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_WSTRING_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_WSTRING_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_STRING16_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_STRING16_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_STRING32_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_STRING32_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_INT_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_INT_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_UINT_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_UINT_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_LONG_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_LONG_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_ULONG_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_ULONG_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_LONGLONG_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_LONGLONG_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_ULONGLONG_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_ULONGLONG_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_FLOAT_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_FLOAT_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_DOUBLE_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_DOUBLE_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_LONGDOUBLE_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_LONGDOUBLE_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_BOOL_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_BOOL_LIT);
-        break;
-
-    case MIDLEX_TOKENTYPE_NULLPTR_LIT:
-        midlit_fprint(out, val, MIDPAR_EXPRTYPE_NULLPTR_LIT);
-        break;
-
-    default:
-        MID_CRASH("token is not literal");
-    }
-}
-
-void midlit_print_toktype(const union midlit_Value *val,
-                          enum midlex_TokenType type)
-{
-    midlit_fprint_toktype(stdout, val, type);
-}
-*/
 
 static bool is_hex_digit(char c)
 {
@@ -935,11 +856,6 @@ static void convert_str_value(struct midlit_Value *str,
     *str = midlit_ref_val(&str->raw_v.str.nums[0]);
 }
 
-static bool can_convert_str_value(enum midlit_ValueKind target_kind)
-{
-    return target_kind == MIDLIT_VALUE_STR || target_kind == MIDLIT_VALUE_PTR;
-}
-
 static void convert_arr_value(struct midlit_Value *arr,
                               enum midlit_ValueKind target_kind,
                               struct midlit_ValueVec *deinit_queue)
@@ -952,22 +868,6 @@ static void convert_arr_value(struct midlit_Value *arr,
     midgen_dynpush(deinit_queue, *arr);
 
     *arr = midlit_ref_val(&arr->raw_v.arr.elems[0]);
-}
-
-static bool can_convert_arr_value(enum midlit_ValueKind target_kind)
-{
-    return target_kind == MIDLIT_VALUE_ARRAY || target_kind == MIDLIT_VALUE_PTR;
-}
-
-static bool can_convert_class_value(const struct midlit_Value *val,
-                                    const struct midpar_Type *target)
-{
-    const struct midpar_Class *class = val->raw_kind == MIDLIT_VALUE_STRUCT
-                                           ? midlit_v(val)->struct_.class_
-                                           : midlit_v(val)->union_.class_;
-
-    return midsema_deref_identptr(&class->ident) ==
-           midsema_deref_identptr(&target->named);
 }
 
 void midlit_convert_value(struct midlit_Value *val,
@@ -1032,6 +932,12 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
             val->raw_v.flt = tmp;
         } break;
 
+        case MIDLIT_VALUE_BOOL: {
+            bool zero = midint_is_zero(&val->raw_v.i);
+            midint_deinit(&val->raw_v.i);
+            val->raw_v.bool_ = !zero;
+        } break;
+
         case MIDLIT_VALUE_STR:
             MID_CRASH("can't convert integer to string");
 
@@ -1072,6 +978,12 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
             midflt_change_kind(&val->raw_v.flt, target_flt_kind);
             break;
 
+        case MIDLIT_VALUE_BOOL: {
+            bool zero = midflt_is_zero(&val->raw_v.flt);
+            midflt_deinit(&val->raw_v.flt);
+            val->raw_v.bool_ = !zero;
+        } break;
+
         case MIDLIT_VALUE_STR:
             MID_CRASH("can't convert float to string");
 
@@ -1089,6 +1001,45 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
         }
         break;
     }
+
+    case MIDLIT_VALUE_BOOL: {
+        switch (target_kind) {
+        case MIDLIT_VALUE_NONE:
+            MID_CRASH("can't convert bool to none");
+
+        case MIDLIT_VALUE_REF:
+            MID_CRASH("can't convert bool to ref");
+
+        case MIDLIT_VALUE_SIGNED_INT:
+        case MIDLIT_VALUE_UNSIGNED_INT:
+            val->raw_v.i = midint_init(midsema_typespec_size(target->spec) * 8,
+                                       val->raw_v.bool_, false);
+            break;
+
+        case MIDLIT_VALUE_FLOAT:
+            val->raw_v.flt = midflt_init(val->raw_v.bool_, target_flt_kind,
+                                         midcmd_get_fpu()->rmode);
+            break;
+
+        case MIDLIT_VALUE_BOOL:
+            break;
+
+        case MIDLIT_VALUE_STR:
+            MID_CRASH("can't convert bool to str");
+
+        case MIDLIT_VALUE_ARRAY:
+            MID_CRASH("can't convert bool to array");
+
+        case MIDLIT_VALUE_STRUCT:
+            MID_CRASH("can't convert bool to struct");
+
+        case MIDLIT_VALUE_UNION:
+            MID_CRASH("can't convert bool to union");
+
+        case MIDLIT_VALUE_PTR:
+            MID_CRASH("can't convert bool to ptr");
+        }
+    } break;
 
     case MIDLIT_VALUE_STR:
         convert_str_value(val, target_kind, deinit_queue);
@@ -1109,51 +1060,18 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
         break;
 
     case MIDLIT_VALUE_PTR:
-        if (target_kind != MIDLIT_VALUE_PTR)
+        if (target_kind == MIDLIT_VALUE_BOOL) {
+            bool is_null = val->raw_v.ptr.is_null;
+            val->raw_v.bool_ = !is_null;
+        }
+        if (target_kind != MIDLIT_VALUE_PTR) {
             MID_CRASH("can't convert ptrs");
+        }
         break;
     }
 
     val->raw_kind = target_kind;
     val->raw_ident = (struct midsema_IdentPtr){};
-}
-
-bool midlit_can_convert_value(const struct midlit_Value *val,
-                              const struct midpar_Type *target)
-{
-    enum midlit_ValueKind target_kind = midsema_type_lit_value_kind(target);
-
-    switch (val->raw_kind) {
-    case MIDLIT_VALUE_NONE:
-        return false;
-
-    case MIDLIT_VALUE_REF:
-        return midlit_can_convert_value(val->raw_v.ref.child, target);
-
-    case MIDLIT_VALUE_SIGNED_INT:
-    case MIDLIT_VALUE_UNSIGNED_INT:
-        return target_kind == MIDLIT_VALUE_SIGNED_INT ||
-               target_kind == MIDLIT_VALUE_UNSIGNED_INT ||
-               target_kind == MIDLIT_VALUE_FLOAT;
-
-    case MIDLIT_VALUE_FLOAT:
-        return target_kind == MIDLIT_VALUE_SIGNED_INT ||
-               target_kind == MIDLIT_VALUE_UNSIGNED_INT ||
-               target_kind == MIDLIT_VALUE_FLOAT;
-
-    case MIDLIT_VALUE_STR:
-        return can_convert_str_value(target_kind);
-
-    case MIDLIT_VALUE_ARRAY:
-        return can_convert_arr_value(target_kind);
-
-    case MIDLIT_VALUE_UNION:
-    case MIDLIT_VALUE_STRUCT:
-        return can_convert_class_value(val, target);
-
-    case MIDLIT_VALUE_PTR:
-        return target_kind == MIDLIT_VALUE_PTR;
-    }
 }
 
 static struct midlit_Value create_rtval_array(const struct midpar_Type *type)
@@ -1248,6 +1166,10 @@ struct midlit_Value midlit_create_rtval(const struct midpar_Type *type)
     }
 
     switch (type->spec) {
+    case MIDPAR_TYPESPEC_BOOL:
+        ret.raw_kind = MIDLIT_VALUE_BOOL;
+        break;
+
     case MIDPAR_TYPESPEC_CHAR:
         ret.raw_kind = midtype_char_signed ? MIDLIT_VALUE_SIGNED_INT
                                            : MIDLIT_VALUE_UNSIGNED_INT;
@@ -1291,6 +1213,9 @@ struct midlit_Value midlit_create_rtval(const struct midpar_Type *type)
     case MIDPAR_TYPESPEC_ARRAY:
         ret = create_rtval_array(type);
         break;
+
+    case MIDPAR_TYPESPEC_NULLPTR:
+        MID_CRASH("nullptr cant be a runtime value");
 
     default:
         MID_CRASH("cant create a runtime value from type");
@@ -1378,4 +1303,10 @@ void midlit_ref_deinit(struct midlit_Ref *self)
         midlit_value_deinit(child);
         free(child);
     }
+}
+
+struct midlit_Value midlit_create_bool(bool value)
+{
+    return (struct midlit_Value){.raw_kind = MIDLIT_VALUE_BOOL,
+                                 .raw_v.bool_ = value};
 }

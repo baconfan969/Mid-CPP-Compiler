@@ -882,20 +882,18 @@ create_identifier_tok(char *id, struct mid_Position pos, const char *line)
         return (struct midlex_Token){.pos = pos,
                                      .line = line,
                                      .type = MIDLEX_TOKENTYPE_BOOL_LIT,
-                                     .val.i =
-                                         midint_one(midtype_bool_size * 8)};
+                                     .val.bool_ = true};
     else if (!strcmp(id, "false"))
         return (struct midlex_Token){.pos = pos,
                                      .line = line,
                                      .type = MIDLEX_TOKENTYPE_BOOL_LIT,
-                                     .val.i =
-                                         midint_zero(midtype_bool_size * 8)};
+                                     .val.bool_ = false};
+
     else if (!strcmp(id, "nullptr"))
         return (struct midlex_Token){.pos = pos,
                                      .line = line,
                                      .type = MIDLEX_TOKENTYPE_NULLPTR_LIT,
-                                     .val.i =
-                                         midint_zero(midtype_ptr_size * 8)};
+                                     .val.ptr.is_null = true};
 
     else if (!strcmp(id, "public"))
         return (struct midlex_Token){

@@ -164,14 +164,15 @@ enum midlit_ValueKind midsema_lit_expr_value_kind(enum midpar_ExprType type)
     case MIDPAR_EXPRTYPE_UINT_LIT:
     case MIDPAR_EXPRTYPE_ULONG_LIT:
     case MIDPAR_EXPRTYPE_ULONGLONG_LIT:
-    case MIDPAR_EXPRTYPE_NULLPTR_LIT:
         return MIDLIT_VALUE_UNSIGNED_INT;
 
     case MIDPAR_EXPRTYPE_INT_LIT:
     case MIDPAR_EXPRTYPE_LONG_LIT:
     case MIDPAR_EXPRTYPE_LONGLONG_LIT:
-    case MIDPAR_EXPRTYPE_BOOL_LIT:
         return MIDLIT_VALUE_SIGNED_INT;
+
+    case MIDPAR_EXPRTYPE_BOOL_LIT:
+        return MIDLIT_VALUE_BOOL;
 
     case MIDPAR_EXPRTYPE_FLOAT_LIT:
     case MIDPAR_EXPRTYPE_DOUBLE_LIT:
@@ -183,6 +184,9 @@ enum midlit_ValueKind midsema_lit_expr_value_kind(enum midpar_ExprType type)
     case MIDPAR_EXPRTYPE_STRING16_LIT:
     case MIDPAR_EXPRTYPE_STRING32_LIT:
         return MIDLIT_VALUE_STR;
+
+    case MIDPAR_EXPRTYPE_NULLPTR_LIT:
+        return MIDLIT_VALUE_PTR;
 
     default:
         MID_CRASH("expr type is not a literal");

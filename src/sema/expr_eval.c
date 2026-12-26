@@ -26,7 +26,6 @@
 #include "sema/type.h"
 #include "sema/type_conv.h"
 #include "sema/var.h"
-#include "types.h"
 #include <string.h>
 
 struct FuncArgVal {
@@ -896,21 +895,7 @@ static struct midlit_Value eval_unaryop_basic(
         break;
 
     case MIDPAR_EXPRTYPE_LOGICAL_NOT:
-        if (is_integral) {
-            midint_assign_uimm(&res.raw_v.i, !midint_is_zero(&res.raw_v.i));
-        } else if (res.raw_kind == MIDLIT_VALUE_FLOAT) {
-            bool is_zero = midflt_is_zero(&res.raw_v.flt);
-            enum midflt_Kind kind = res.raw_v.flt.kind;
-            enum midflt_Rounding rounding = midflt_get_rounding(&res.raw_v.flt);
-            midflt_deinit(&res.raw_v.flt);
-            res.raw_v.flt = midflt_init(!is_zero, kind, rounding);
-        } else {
-            assert(res.raw_kind == MIDLIT_VALUE_STR);
-            // !"asdf" is always false
-            midgen_dynpush(deinit_queue, res);
-            res.raw_kind = MIDLIT_VALUE_SIGNED_INT;
-            res.raw_v.i = midint_init(midtype_bool_size * 8, 0, true);
-        }
+        --res.raw_v.bool_;
         break;
 
     case MIDPAR_EXPRTYPE_UNARY_PLUS:
@@ -1102,6 +1087,34 @@ static bool binop_has_rtval_arg(const struct midlit_Value *lhs,
     return lhs->is_rtval || rhs->is_rtval;
 }
 
+static struct midlit_Value eval_logical_binop(const struct midpar_Expr *expr,
+                                              struct midlit_Value *lhs,
+                                              struct midlit_Value *rhs,
+                                              bool *failed)
+{
+    if (binop_has_rtval_arg(lhs, rhs)) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
+
+    struct midlit_Value res = {.raw_kind = MIDLIT_VALUE_BOOL};
+
+    switch (expr->type) {
+    case MIDPAR_EXPRTYPE_LOGICAL_AND:
+        res.raw_v.bool_ = midlit_v(lhs)->bool_ && midlit_v(rhs)->bool_;
+        break;
+
+    case MIDPAR_EXPRTYPE_LOGICAL_OR:
+        res.raw_v.bool_ = midlit_v(lhs)->bool_ || midlit_v(rhs)->bool_;
+        break;
+
+    default:
+        MID_CRASH("expr type is not a binary logical operator");
+    }
+
+    return res;
+}
+
 static struct midlit_Value
 eval_arith_binop(const struct midpar_Expr *expr, struct midlit_Value *lhs,
                  struct midlit_Value *rhs, struct midlit_ValueVec *deinit_queue,
@@ -1249,6 +1262,8 @@ static struct midlit_Value eval_binop(const struct midpar_Expr *expr,
 
     if (midsema_is_arith_op(expr->type))
         res = eval_arith_binop(expr, &res_lhs, &res_rhs, deinit_queue, failed);
+    else if (midsema_is_logical_op(expr->type))
+        res = eval_logical_binop(expr, &res_lhs, &res_rhs, failed);
     else if (midsema_is_memb_sel(expr->type))
         res = eval_memb_sel(expr, &res_lhs, failed);
     else if (expr->type == MIDPAR_EXPRTYPE_ARRAY_SUBSCR)

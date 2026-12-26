@@ -4,7 +4,6 @@
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "lexer/token.h"
-#include "lexer/token_type.h"
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
@@ -1078,40 +1077,82 @@ static void typecheck_arith_op_expr(struct midpar_Expr *expr,
         typecheck_arith_bin_op_expr(expr, scope, allocs, diags);
 }
 
-// TODO: implement these
+static struct mid_Diag
+no_contextual_conv_to_bool_err(const struct midpar_Type *src,
+                               const struct midlex_Token *tok)
+{
+    char *src_str = midsema_type_to_str(src, nullptr);
+
+    struct mid_Diag diag = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "no contextual conversion from type '%s' to bool", src_str);
+
+    free(src_str);
+    return diag;
+}
+
+// assumes logical_op->ret currently holds a bool type
+static void conv_logical_arg_to_bool(struct midpar_Expr *logical_op,
+                                     struct midpar_Expr *arg,
+                                     const struct midsema_Scope *scope,
+                                     struct midpar_Allocators *allocs,
+                                     struct mid_DiagVec *diags)
+{
+    struct midpar_FuncDecl *conv;
+    enum midsema_TypeConvRank rank = midsema_get_explicit_conv_rank(
+        &logical_op->ret, arg, true, true, &conv, scope, diags);
+    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        midgen_dynpush(diags, no_contextual_conv_to_bool_err(
+                                  &arg->ret, MIDPAR_GET_START(arg)));
+        set_err(logical_op);
+    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+        midsema_add_implicit_cast(&logical_op->ret, arg, conv, rank, scope,
+                                  allocs);
+    }
+}
+
 static void typecheck_logical_unary_op_expr(struct midpar_Expr *expr,
+                                            const struct midsema_Scope *scope,
+                                            struct midpar_Allocators *allocs,
                                             struct mid_DiagVec *diags)
 {
-    (void)expr;
-    (void)diags;
+    expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+    expr->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_BOOL, 0);
+
+    conv_logical_arg_to_bool(expr, expr->info.child, scope, allocs, diags);
 }
 
 static void typecheck_logical_bin_op_expr(struct midpar_Expr *expr,
+                                          const struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
                                           struct mid_DiagVec *diags)
 {
-    (void)expr;
-    (void)diags;
+    expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+    expr->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_BOOL, 0);
+
+    struct midpar_Expr *lhs = expr->info.bin.lhs;
+    struct midpar_Expr *rhs = expr->info.bin.rhs;
+
+    conv_logical_arg_to_bool(expr, lhs, scope, allocs, diags);
+    conv_logical_arg_to_bool(expr, rhs, scope, allocs, diags);
 }
 
 static void typecheck_logical_op_expr(struct midpar_Expr *expr,
+                                      const struct midsema_Scope *scope,
+                                      struct midpar_Allocators *allocs,
                                       struct mid_DiagVec *diags)
 {
-    MID_CRASH("typechecking logical op exprs hasn't been implemented yet");
-
-    expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
-    expr->ret = midpar_toktype_to_type(MIDLEX_TOKENTYPE_BOOL);
-
     if (midsema_is_unaryop(expr->type))
-        typecheck_logical_unary_op_expr(expr, diags);
+        typecheck_logical_unary_op_expr(expr, scope, allocs, diags);
     else
-        typecheck_logical_bin_op_expr(expr, diags);
+        typecheck_logical_bin_op_expr(expr, scope, allocs, diags);
 }
 
 static void typecheck_comp_op_expr(struct midpar_Expr *expr,
                                    struct mid_DiagVec *diags)
 {
     expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
-    expr->ret = midpar_toktype_to_type(MIDLEX_TOKENTYPE_BOOL);
+    expr->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_BOOL, 0);
 
     const struct midpar_Expr *lhs = expr->info.bin.lhs;
     const struct midpar_Expr *rhs = expr->info.bin.rhs;
@@ -1394,7 +1435,7 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
     else if (midsema_is_arith_op(expr->type))
         typecheck_arith_op_expr(expr, scope, allocs, diags);
     else if (midsema_is_logical_op(expr->type))
-        typecheck_logical_op_expr(expr, diags);
+        typecheck_logical_op_expr(expr, scope, allocs, diags);
     else if (midsema_is_comp_op(expr->type))
         typecheck_comp_op_expr(expr, diags);
     else if (midsema_is_scope_res(expr->type))
@@ -1953,6 +1994,16 @@ static bool typecheck_aggregate_init(const struct midpar_Type *type,
                                          diags);
 }
 
+static bool args_have_err(const struct midpar_ExprPVec *args)
+{
+    for (mid_isize i = 0; i < args->len; ++i) {
+        if (MIDPAR_GET_ERR(args->arr[i]))
+            return true;
+    }
+
+    return false;
+}
+
 static bool check_aggregate_init(struct midpar_VarDeclInst *inst,
                                  const struct midsema_Scope *scope,
                                  struct midpar_Allocators *allocs,
@@ -1964,6 +2015,11 @@ static bool check_aggregate_init(struct midpar_VarDeclInst *inst,
         return false;
 
     inst->init_kind = MIDSEMA_INIT_AGGREGATE_INIT;
+
+    if (args_have_err(&inst->init_list.args)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     if (!typecheck_aggregate_init(
             &inst->type, &MIDPAR_EXPRSPAN(inst->init_list.args),
@@ -1992,6 +2048,10 @@ static bool check_copy_aggregate_init(struct midpar_VarDeclInst *inst,
     inst->init_kind = MIDSEMA_INIT_COPY_AGGREGATE_INIT;
 
     struct midpar_ExprPVec *args = &inst->init.expr->info.args;
+    if (args_have_err(args)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     if (!typecheck_aggregate_init(&inst->type, &MIDPAR_EXPRSPAN(*args),
                                   MIDPAR_GET_START(inst), scope, allocs,
@@ -2077,6 +2137,10 @@ static bool check_copy_init(struct midpar_VarDeclInst *inst,
     inst->init_kind = MIDSEMA_INIT_COPY_INIT;
 
     struct midpar_Expr *src = inst->init.expr;
+    if (MIDPAR_GET_ERR(src)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     if (!apply_copy_init(&inst->type, src, &inst->ctor, scope, allocs, diags)) {
         midgen_dynpush(diags, var_not_initable_err(inst, "copy"));
@@ -2104,6 +2168,10 @@ static bool check_ref_copy_init(struct midpar_VarDeclInst *inst,
     inst->init_kind = MIDSEMA_INIT_REF_COPY_INIT;
 
     struct midpar_Expr *other = inst->init.expr;
+    if (MIDPAR_GET_ERR(other)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     struct midpar_FuncDecl *conv;
     enum midsema_TypeConvRank rank = midsema_get_implicit_ref_bind_rank(
@@ -2235,6 +2303,10 @@ static bool check_direct_init(struct midpar_VarDeclInst *inst,
         is_list ? MIDSEMA_INIT_DIRECT_LIST_INIT : MIDSEMA_INIT_DIRECT_INIT;
 
     struct midpar_ExprPVec *args = &inst->init_list.args;
+    if (args_have_err(args)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     if (!generic_direct_init(&inst->type, &MIDPAR_EXPRSPAN(*args), &inst->ctor,
                              is_list, MIDPAR_GET_START(inst), scope, allocs,
@@ -2312,6 +2384,10 @@ static bool check_ref_direct_init(struct midpar_VarDeclInst *inst,
                               : MIDSEMA_INIT_REF_DIRECT_INIT;
 
     struct midpar_ExprPVec *args = &inst->init_list.args;
+    if (args_have_err(args)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     if (!generic_ref_direct_init(&inst->type, &MIDPAR_EXPRSPAN(*args),
                                  &inst->ctor, is_list, MIDPAR_GET_START(inst),
@@ -2363,6 +2439,10 @@ static bool check_copy_direct_list_init(struct midpar_VarDeclInst *inst,
     inst->init_kind = MIDSEMA_INIT_COPY_DIRECT_LIST_INIT;
 
     struct midpar_ExprPVec *args = &inst->init.expr->info.args;
+    if (args_have_err(args)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     struct midpar_FuncDecl *direct_ctor;
     if (!generic_direct_init(&inst->type, &MIDPAR_EXPRSPAN(*args), &direct_ctor,
@@ -2404,6 +2484,10 @@ static bool check_ref_copy_direct_list_init(struct midpar_VarDeclInst *inst,
     inst->init_kind = MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT;
 
     struct midpar_ExprPVec *args = &inst->init.expr->info.args;
+    if (args_have_err(args)) {
+        MIDPAR_GET_ERR(inst) = true;
+        return true;
+    }
 
     struct midpar_FuncDecl *direct_ctor;
     if (!generic_direct_init(&inst->type, &MIDPAR_EXPRSPAN(*args), &direct_ctor,

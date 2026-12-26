@@ -562,6 +562,10 @@ parse_pre_unary(struct midpar_ASTNode *parent, midlex_TokenIter start,
         op_type = MIDPAR_EXPRTYPE_UNARY_PLUS;
     else if (start->type == MIDLEX_TOKENTYPE_SUB)
         op_type = MIDPAR_EXPRTYPE_UNARY_MINUS;
+    else if (start->type == MIDLEX_TOKENTYPE_LOGICAL_NOT)
+        op_type = MIDPAR_EXPRTYPE_LOGICAL_NOT;
+    else if (start->type == MIDLEX_TOKENTYPE_BITWISE_NOT)
+        op_type = MIDPAR_EXPRTYPE_BITWISE_NOT;
     else if (start->type == MIDLEX_TOKENTYPE_MUL)
         op_type = MIDPAR_EXPRTYPE_DEREF;
     else if (start->type == MIDLEX_TOKENTYPE_BITWISE_AND)

@@ -70,6 +70,7 @@ enum midlit_ValueKind {
     MIDLIT_VALUE_SIGNED_INT,
     MIDLIT_VALUE_UNSIGNED_INT,
     MIDLIT_VALUE_FLOAT,
+    MIDLIT_VALUE_BOOL,
     MIDLIT_VALUE_STR,
     MIDLIT_VALUE_ARRAY,
     MIDLIT_VALUE_STRUCT,
@@ -137,6 +138,8 @@ void midlit_ref_deinit(struct midlit_Ref *self);
 union midlit_ValueUnion {
     struct mid_APInt i;     // empty for runtime values
     struct mid_APFloat flt; // empty for runtime values
+
+    bool bool_;
 
     struct midlit_String str;
 
@@ -229,6 +232,8 @@ union midlit_ValueInfo *midlit_info(const struct midlit_Value *self);
 // doesnt unwrap references
 bool midlit_raw_is_rtval(const struct midlit_Value *self);
 
+struct midlit_Value midlit_create_bool(bool value);
+
 void midlit_fprint(FILE *out, const struct midlit_Value *val);
 void midlit_print(const struct midlit_Value *val);
 // switches the union based on an expr type
@@ -244,8 +249,6 @@ void midlit_convert_value(struct midlit_Value *val,
 void midlit_convert_value_deinit_queue(struct midlit_Value *val,
                                        const struct midpar_Type *target,
                                        struct midlit_ValueVec *deinit_queue);
-bool midlit_can_convert_value(const struct midlit_Value *val,
-                              const struct midpar_Type *target);
 
 // creates a weak reference to another value. not to be confused with a
 // midlit_Ptr.

@@ -774,6 +774,9 @@ midsema_type_lit_value_kind(const struct midpar_Type *type)
         return midtype_wchar_signed ? MIDLIT_VALUE_SIGNED_INT
                                     : MIDLIT_VALUE_UNSIGNED_INT;
 
+    case MIDPAR_TYPESPEC_BOOL:
+        return MIDLIT_VALUE_BOOL;
+
     case MIDPAR_TYPESPEC_SCHAR:
     case MIDPAR_TYPESPEC_UCHAR:
     case MIDPAR_TYPESPEC_CHAR16:
@@ -782,7 +785,6 @@ midsema_type_lit_value_kind(const struct midpar_Type *type)
     case MIDPAR_TYPESPEC_INT:
     case MIDPAR_TYPESPEC_LONG:
     case MIDPAR_TYPESPEC_LONGLONG:
-    case MIDPAR_TYPESPEC_BOOL:
         return MIDLIT_VALUE_SIGNED_INT;
 
     case MIDPAR_TYPESPEC_USHORT:
@@ -795,6 +797,9 @@ midsema_type_lit_value_kind(const struct midpar_Type *type)
     case MIDPAR_TYPESPEC_DOUBLE:
     case MIDPAR_TYPESPEC_LONGDOUBLE:
         return MIDLIT_VALUE_FLOAT;
+
+    case MIDPAR_TYPESPEC_NULLPTR:
+        return MIDLIT_VALUE_PTR;
 
     case MIDPAR_TYPESPEC_STRUCT:
         if (midsema_type_is_literal(type))
@@ -839,6 +844,12 @@ enum midflt_Kind midsema_typespec_get_flt_kind(enum midpar_TypeSpec spec)
 int_least32_t midsema_typespec_size(enum midpar_TypeSpec spec)
 {
     switch (spec) {
+    case MIDPAR_TYPESPEC_BOOL:
+        return midtype_bool_size;
+
+    case MIDPAR_TYPESPEC_NULLPTR:
+        return midtype_ptr_size;
+
     case MIDPAR_TYPESPEC_CHAR:
     case MIDPAR_TYPESPEC_SCHAR:
     case MIDPAR_TYPESPEC_UCHAR:
