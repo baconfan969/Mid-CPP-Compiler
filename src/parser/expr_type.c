@@ -84,17 +84,17 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
     case MIDPAR_EXPRTYPE_THIS:
         return "THIS";
 
-    case MIDPAR_EXPRTYPE_TERNARYOP_START:
-        return "TERNARYOP_START";
+    case MIDPAR_EXPRTYPE_TERNARY_OP_START:
+        return "TERNARY_OP_START";
 
     case MIDPAR_EXPRTYPE_CONDITIONAL:
         return "CONDITIONAL";
 
-    case MIDPAR_EXPRTYPE_TERNARYOP_END:
-        return "TERNARYOP_END";
+    case MIDPAR_EXPRTYPE_TERNARY_OP_END:
+        return "TERNARY_OP_END";
 
-    case MIDPAR_EXPRTYPE_BINOP_START:
-        return "BINOP_START";
+    case MIDPAR_EXPRTYPE_BIN_OP_START:
+        return "BIN_OP_START";
 
     case MIDPAR_EXPRTYPE_BIN_SCOPE_RES:
         return "BIN_SCOPE_RES";
@@ -210,10 +210,10 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
     case MIDPAR_EXPRTYPE_COMMA:
         return "COMMA";
 
-    case MIDPAR_EXPRTYPE_BINOP_END:
+    case MIDPAR_EXPRTYPE_BIN_OP_END:
         return "BINOP_END";
 
-    case MIDPAR_EXPRTYPE_UNARYOP_START:
+    case MIDPAR_EXPRTYPE_UNARY_OP_START:
         return "UNARYOP_START";
 
     case MIDPAR_EXPRTYPE_IMPLICIT_CAST:
@@ -291,8 +291,14 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
     case MIDPAR_EXPRTYPE_THROW:
         return "THROW";
 
-    case MIDPAR_EXPRTYPE_UNARYOP_END:
+    case MIDPAR_EXPRTYPE_UNARY_OP_END:
         return "UNARYOP_END";
+
+    case MIDPAR_EXPRTYPE_MISC_OP_START:
+        return "MISC_OP_START";
+
+    case MIDPAR_EXPRTYPE_MISC_OP_END:
+        return "MISC_OP_END";
 
     case MIDPAR_EXPRTYPE_INIT_LIST:
         return "INIT_LIST";

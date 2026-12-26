@@ -22,6 +22,7 @@ bool midsema_is_lit(enum midpar_ExprType type);
 bool midsema_is_ternaryop(enum midpar_ExprType type);
 bool midsema_is_binop(enum midpar_ExprType type);
 bool midsema_is_unaryop(enum midpar_ExprType type);
+bool midsema_is_miscop(enum midpar_ExprType type);
 bool midsema_is_scope_res(enum midpar_ExprType type);
 bool midsema_is_op(enum midpar_ExprType type);
 bool midsema_is_arith_op(enum midpar_ExprType type);
@@ -43,6 +44,8 @@ bool midsema_op_ltr_assoc(enum midpar_ExprType op);
 bool midsema_expr_uses_args(enum midpar_ExprType type);
 bool midsema_expr_uses_val(enum midpar_ExprType type);
 
+bool midsema_is_root_of_expr_tree(const struct midpar_Expr *self);
+
 // replaces src with an implicit cast from src to (cvref unqualified if rank
 // is not MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH) dest.
 // conv                 - if the cast uses a user-declared function, conv is the
@@ -51,11 +54,13 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                struct midpar_Expr *src,
                                struct midpar_FuncDecl *conv,
                                enum midsema_TypeConvRank rank,
-                               const struct midsema_Scope *scope);
+                               const struct midsema_Scope *scope,
+                               struct midpar_Allocators *allocs);
 // replaces src with an implicit ctor call taking src as its argument.
 void midsema_add_implicit_ctor_call(struct midpar_Expr *src,
                                     struct midpar_FuncDecl *ctor,
-                                    const struct midsema_Scope *scope);
+                                    const struct midsema_Scope *scope,
+                                    struct midpar_Allocators *allocs);
 // src                  - an initializer list to be replaced with an implicit
 //                        ctor call.
 void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
@@ -63,7 +68,8 @@ void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
                                              const struct midsema_Scope *scope);
 // creates an expr tree constituting "this-><field>"
 void midsema_add_this_memb_sel(struct midpar_Expr *field,
-                               struct midsema_Scope *scope);
+                               struct midsema_Scope *scope,
+                               struct midpar_Allocators *allocs);
 
 #ifdef __cplusplus
 }

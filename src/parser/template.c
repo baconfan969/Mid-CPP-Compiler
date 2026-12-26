@@ -28,7 +28,8 @@ struct midpar_TmpltArg midpar_copy_tmplt_arg(struct midpar_TmpltArg *src)
 
     switch (src->kind) {
     case MIDPAR_TMPLTARG_NONTYPE:
-        ret.non_type = midpar_copy_expr(&src->non_type);
+        // FIXME: implement this
+        // ret.non_type = midpar_copy_expr(&src->non_type);
         break;
 
     case MIDPAR_TMPLTARG_TYPE:
@@ -183,8 +184,9 @@ static void copy_tmplt_nontype_param(struct midpar_TmpltNonTypeParam *dest,
     dest->type = midpar_copy_type(&src->type);
 
     if (src->def_arg) {
-        midgen_bumpmalloc(&allocs->expr, &dest->def_arg);
-        *dest->def_arg = midpar_copy_expr(src->def_arg);
+        dest->def_arg = midpar_create_expr_node(
+            MIDPAR_GET_NODE(dest), MIDPAR_GET_START(src->def_arg), allocs);
+        midpar_copy_expr(dest->def_arg, src->def_arg, allocs);
     }
 }
 
@@ -281,9 +283,8 @@ static void parse_tmplt_nontype_param(struct midpar_TmpltNonTypeParam *self,
     // default argument
     if (type_end->type == MIDLEX_TOKENTYPE_ASSIGN) {
         midlex_TokenIter expr_start = type_end + 1;
-        midgen_bumpmalloc(&allocs->expr, &self->def_arg);
-        *self->def_arg =
-            midpar_parse_assign_expr(expr_start, out_end, scope, allocs, diags);
+        self->def_arg = midpar_parse_assign_expr(
+            MIDPAR_GET_NODE(self), expr_start, out_end, scope, allocs, diags);
     } else if (out_end) {
         *out_end = type_end;
     }
@@ -367,8 +368,6 @@ void parse_tmplt_param(struct midpar_TmpltParam *self,
 {
     MIDPAR_GET_START(self) = start;
     MIDPAR_GET_TYPE(self) = MIDPAR_ASTNODETYPE_TMPLT_PARAM;
-
-    printf("start at %d:%d\n", start->pos.line, start->pos.column);
 
     if (start->type == MIDLEX_TOKENTYPE_TEMPLATE) {
         self->kind = MIDPAR_TMPLTPARAM_TMPLT;
@@ -545,8 +544,11 @@ static struct midpar_TmpltArg parse_tmplt_arg(midlex_TokenIter start,
             midpar_parse_type(start, out_end, scope, NULL, true, allocs, diags);
     } else {
         arg.kind = MIDPAR_TMPLTARG_NONTYPE;
+        // FIXME: implement this
+        /*
         arg.non_type =
             midpar_parse_assign_expr(start, out_end, scope, allocs, diags);
+            */
     }
 
     return arg;

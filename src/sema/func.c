@@ -39,7 +39,10 @@ midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
         } else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
             if (!decl_is_typedef(&node->var_decl))
                 return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
-        } else if (node->type != MIDPAR_ASTNODETYPE_NULL) {
+        } else if (node->type == MIDPAR_ASTNODETYPE_EXPR_STMT) {
+            if (node->expr_stmt.expr_tree)
+                return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
+        } else {
             return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
         }
     }

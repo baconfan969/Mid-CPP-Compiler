@@ -214,7 +214,7 @@ static void parse_node_def(struct midpar_ASTNode *node,
                            struct mid_DiagVec *diags)
 {
     if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
-        midpar_parse_var_decl_def(&node->var_decl, false, scope, allocs, diags);
+        midpar_parse_var_decl_def(&node->var_decl, scope, allocs, diags);
     } else if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
         if (node->is_implicit)
             return;
@@ -386,7 +386,7 @@ void midpar_parse_class_def(struct midpar_Class *self,
     parse_defs(self, allocs, diags);
 
     if (self->var)
-        midpar_parse_var_decl_def(self->var, false, scope, allocs, diags);
+        midpar_parse_var_decl_def(self->var, scope, allocs, diags);
 }
 
 static midlex_TokenIter parse_class_till_instances(

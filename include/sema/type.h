@@ -130,8 +130,24 @@ enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
 // out_conv_func            - optional, gets set to the function holding the
 //                            conversion if its user defined or user deleted,
 //                            otherwise its set to NULL.
+// diags                    - optional.
 enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool expects_prvalue, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags);
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
+// src_tok                  - token to use for diagnostics
+// expects_prvalue          - does the destination specifically expect a
+//                            prvalue?
+// out_conv_func            - optional, gets set to the function holding the
+//                            conversion if its user defined or user deleted,
+//                            otherwise its set to NULL.
+// diags                    - optional.
+enum midsema_TypeConvRank midsema_get_implicit_conv_rank_ex(
+    const struct midpar_Type *dest, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     bool expects_prvalue, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
@@ -142,8 +158,24 @@ enum midsema_TypeConvRank midsema_get_implicit_conv_rank(
 // out_conv_func            - optional, gets set to the function holding the
 //                            conversion if its user defined or user deleted,
 //                            otherwise its set to NULL.
+// diags                    - optional.
 enum midsema_TypeConvRank midsema_get_explicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool expects_prvalue, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags);
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
+// src_tok                  - token to use for diagnostics
+// expects_prvalue          - does the destination specifically expect a
+//                            prvalue?
+// out_conv_func            - optional, gets set to the function holding the
+//                            conversion if its user defined or user deleted,
+//                            otherwise its set to NULL.
+// diags                    - optional.
+enum midsema_TypeConvRank midsema_get_explicit_conv_rank_ex(
+    const struct midpar_Type *dest, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     bool expects_prvalue, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
@@ -157,6 +189,7 @@ bool midsema_is_conv_narrowing(const struct midpar_Type *dest,
 // out_conv_func            - optional, gets set to the function holding the
 //                            conversion if its user defined or user deleted,
 //                            otherwise its set to NULL.
+// diags                    - optional.
 enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool expects_prvalue, bool allow_user_defined_conv,
@@ -169,6 +202,7 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_conv_rank(
 // out_conv_func            - optional, gets set to the function holding the
 //                            conversion if its user defined or user deleted,
 //                            otherwise its set to NULL.
+// diags                    - optional.
 enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool expects_prvalue, bool allow_user_defined_conv,
@@ -181,19 +215,23 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_conv_rank(
 //                            this is set to the function holding the conversion
 //                            if its user defined or user deleted, otherwise its
 //                            set to NULL.
+// diags                    - optional.
 enum midsema_TypeConvRank midsema_get_implicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool is_lv_ref, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
+// src_tok                  - token to use for diagnostics
 // is_lv_ref                - true if we're binding to an lvalue reference,
 //                            false if we're binding to an rvalue reference.
 // out_conv_func            - optional, if a type conversion needed to be done,
 //                            this is set to the function holding the conversion
 //                            if its user defined or user deleted, otherwise its
 //                            set to NULL.
-enum midsema_TypeConvRank midsema_get_explicit_ref_bind_rank(
-    const struct midpar_Type *dest, const struct midpar_Expr *src,
+// diags                    - optional.
+enum midsema_TypeConvRank midsema_get_implicit_ref_bind_rank_ex(
+    const struct midpar_Type *dest, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     bool is_lv_ref, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
@@ -203,6 +241,33 @@ enum midsema_TypeConvRank midsema_get_explicit_ref_bind_rank(
 //                            this is set to the function holding the conversion
 //                            if its user defined or user deleted, otherwise its
 //                            set to NULL.
+// diags                    - optional.
+enum midsema_TypeConvRank midsema_get_explicit_ref_bind_rank(
+    const struct midpar_Type *dest, const struct midpar_Expr *src,
+    bool is_lv_ref, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags);
+// src_tok                  - token to use for diagnostics
+// is_lv_ref                - true if we're binding to an lvalue reference,
+//                            false if we're binding to an rvalue reference.
+// out_conv_func            - optional, if a type conversion needed to be done,
+//                            this is set to the function holding the conversion
+//                            if its user defined or user deleted, otherwise its
+//                            set to NULL.
+// diags                    - optional.
+enum midsema_TypeConvRank midsema_get_explicit_ref_bind_rank_ex(
+    const struct midpar_Type *dest, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    bool is_lv_ref, bool allow_user_defined_conv,
+    struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
+    struct mid_DiagVec *diags);
+// is_lv_ref                - true if we're binding to an lvalue reference,
+//                            false if we're binding to an rvalue reference.
+// out_conv_func            - optional, if a type conversion needed to be done,
+//                            this is set to the function holding the conversion
+//                            if its user defined or user deleted, otherwise its
+//                            set to NULL.
+// diags                    - optional.
 enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool is_lv_ref, bool allow_user_defined_conv,
@@ -214,6 +279,7 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_implicit_ref_bind_rank(
 //                            this is set to the function holding the conversion
 //                            if its user defined or user deleted, otherwise its
 //                            set to NULL.
+// diags                    - optional.
 enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     bool is_lv_ref, bool allow_user_defined_conv,
@@ -242,16 +308,14 @@ bool midsema_type_constexpr_copy_init(const struct midpar_Type *type,
 // returns whether or not the initialization succeeded.
 // out_val        - must not be NULL.
 bool midsema_type_constexpr_direct_init(const struct midpar_Type *type,
-                                        const struct midpar_Expr *args,
-                                        mid_isize n_args,
+                                        const struct midpar_ExprSpan *args,
                                         const struct midpar_FuncDecl *ctor,
                                         const struct midsema_Scope *scope,
                                         struct midlit_Value *out_val);
 // returns whether or not the initialization succeeded.
 // out_val        - must not be NULL.
 bool midsema_type_constexpr_aggregate_init(const struct midpar_Type *type,
-                                           const struct midpar_Expr *args,
-                                           mid_isize n_args,
+                                           const struct midpar_ExprSpan *args,
                                            const struct midsema_Scope *scope,
                                            struct midlit_Value *out_val);
 

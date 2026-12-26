@@ -1,7 +1,9 @@
 #include "sema/expr.h"
 #include "diag.h"
+#include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
 #include "macros.h"
+#include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/expr.h"
 #include "parser/expr_type.h"
@@ -61,20 +63,26 @@ bool midsema_is_lit(enum midpar_ExprType type)
 
 bool midsema_is_ternaryop(enum midpar_ExprType type)
 {
-    return type > MIDPAR_EXPRTYPE_TERNARYOP_START &&
-           type < MIDPAR_EXPRTYPE_TERNARYOP_END;
+    return type > MIDPAR_EXPRTYPE_TERNARY_OP_START &&
+           type < MIDPAR_EXPRTYPE_TERNARY_OP_END;
 }
 
 bool midsema_is_binop(enum midpar_ExprType type)
 {
-    return type > MIDPAR_EXPRTYPE_BINOP_START &&
-           type < MIDPAR_EXPRTYPE_BINOP_END;
+    return type > MIDPAR_EXPRTYPE_BIN_OP_START &&
+           type < MIDPAR_EXPRTYPE_BIN_OP_END;
 }
 
 bool midsema_is_unaryop(enum midpar_ExprType type)
 {
-    return type > MIDPAR_EXPRTYPE_UNARYOP_START &&
-           type < MIDPAR_EXPRTYPE_UNARYOP_END;
+    return type > MIDPAR_EXPRTYPE_UNARY_OP_START &&
+           type < MIDPAR_EXPRTYPE_UNARY_OP_END;
+}
+
+bool midsema_is_miscop(enum midpar_ExprType type)
+{
+    return type > MIDPAR_EXPRTYPE_MISC_OP_START &&
+           type < MIDPAR_EXPRTYPE_MISC_OP_END;
 }
 
 bool midsema_is_scope_res(enum midpar_ExprType type)
@@ -85,7 +93,8 @@ bool midsema_is_scope_res(enum midpar_ExprType type)
 
 bool midsema_is_op(enum midpar_ExprType type)
 {
-    return midsema_is_binop(type) || midsema_is_unaryop(type);
+    return midsema_is_ternaryop(type) || midsema_is_binop(type) ||
+           midsema_is_unaryop(type) || midsema_is_miscop(type);
 }
 
 bool midsema_is_arith_op(enum midpar_ExprType type)
@@ -308,9 +317,10 @@ bool midsema_op_ltr_assoc(enum midpar_ExprType op)
 
 bool midsema_expr_uses_args(enum midpar_ExprType type)
 {
-    return midsema_is_op(type) || type == MIDPAR_EXPRTYPE_INIT_LIST ||
-           type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL ||
-           type == MIDPAR_EXPRTYPE_AGGR_INIT;
+    return type == MIDPAR_EXPRTYPE_INIT_LIST ||
+           type == MIDPAR_EXPRTYPE_AGGR_INIT ||
+           type == MIDPAR_EXPRTYPE_FUNCTIONAL_CAST ||
+           type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL;
 }
 
 bool midsema_expr_uses_val(enum midpar_ExprType type)
@@ -329,11 +339,27 @@ bool midsema_is_cast(enum midpar_ExprType type)
            type == MIDPAR_EXPRTYPE_C_STYLE_CAST;
 }
 
+// creates a new expr node with src as its parent.
+// the new node is a shallow copy of src.
+static struct midpar_Expr *insert_new_expr(struct midpar_Expr *src,
+                                           struct midpar_Allocators *allocs)
+{
+    struct midpar_ASTNode *src_node = MIDPAR_GET_NODE(src);
+
+    struct midpar_ASTNode *child;
+    midgen_bumpmalloc(&allocs->ast, &child);
+    *child = *src_node;
+    child->parent = src_node;
+
+    return &child->expr;
+}
+
 void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                struct midpar_Expr *src,
                                struct midpar_FuncDecl *conv,
                                enum midsema_TypeConvRank rank,
-                               const struct midsema_Scope *scope)
+                               const struct midsema_Scope *scope,
+                               struct midpar_Allocators *allocs)
 {
     // if a conv function is passed then this has to be a user defined
     // conversion, and vice versa
@@ -348,39 +374,44 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
 
     bool preserve_quals = rank == MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH;
 
-    struct midpar_Expr cast = {.node = MIDPAR_GET_NODE(conv),
-                               .tok = src->tok,
-                               .ret = preserve_quals
-                                          ? midpar_copy_type(dest)
-                                          : midsema_cvref_unqualify_type(dest),
-                               .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
-                               .valtype = val_cat,
-                               .conv_rank = rank,
-                               .typechecked = true,
-                               .is_implicit = true};
-    midgen_dynpush(&cast.info.args, *src);
-    *src = cast;
+    struct midpar_Expr *child = insert_new_expr(src, allocs);
 
-    midsema_const_fold_expr(src, scope, true);
+    MIDPAR_GET_IS_IMPLICIT(src) = true;
+    *src = (struct midpar_Expr){.info.child = child,
+                                .node = MIDPAR_GET_NODE(conv),
+                                .ret = preserve_quals
+                                           ? midpar_copy_type(dest)
+                                           : midsema_cvref_unqualify_type(dest),
+                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CAST,
+                                .valtype = val_cat,
+                                .conv_rank = rank,
+                                .typechecked = true};
+
+    if (midsema_is_root_of_expr_tree(src))
+        midsema_const_fold_expr(src, scope, true);
 }
 
 void midsema_add_implicit_ctor_call(struct midpar_Expr *src,
                                     struct midpar_FuncDecl *ctor,
-                                    const struct midsema_Scope *scope)
+                                    const struct midsema_Scope *scope,
+                                    struct midpar_Allocators *allocs)
 {
     assert(ctor);
 
-    struct midpar_Expr call = {.node = MIDPAR_GET_NODE(ctor),
-                               .tok = src->tok,
-                               .ret = midpar_copy_type(&ctor->ret),
-                               .type = MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
-                               .valtype = MIDPAR_EXPRVALUE_PRVALUE,
-                               .typechecked = true,
-                               .is_implicit = true};
-    midgen_dynpush(&call.info.args, *src);
-    *src = call;
+    struct midpar_ASTNode *src_node = MIDPAR_GET_NODE(src);
 
-    midsema_const_fold_expr(&call, scope, true);
+    struct midpar_Expr *child = insert_new_expr(src, allocs);
+
+    src_node->is_implicit = true;
+    *src = (struct midpar_Expr){.node = MIDPAR_GET_NODE(ctor),
+                                .ret = midpar_copy_type(&ctor->ret),
+                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
+                                .valtype = MIDPAR_EXPRVALUE_PRVALUE,
+                                .typechecked = true};
+    midgen_dynpush(&src->info.args, child);
+
+    if (midsema_is_root_of_expr_tree(src))
+        midsema_const_fold_expr(src, scope, true);
 }
 
 void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
@@ -392,42 +423,45 @@ void midsema_init_list_to_implicit_ctor_call(struct midpar_FuncDecl *ctor,
 
     struct midpar_Expr call = {.info.args = src->info.args,
                                .node = MIDPAR_GET_NODE(ctor),
-                               .tok = src->tok,
                                .ret = midpar_copy_type(&ctor->ret),
                                .type = MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL,
                                .valtype = MIDPAR_EXPRVALUE_PRVALUE,
-                               .typechecked = true,
-                               .is_implicit = true};
-
+                               .typechecked = true};
     *src = call;
-    midsema_const_fold_expr(src, scope, true);
+    MIDPAR_GET_IS_IMPLICIT(src) = true;
+
+    if (midsema_is_root_of_expr_tree(src))
+        midsema_const_fold_expr(src, scope, true);
 }
 
 void midsema_add_this_memb_sel(struct midpar_Expr *field,
-                               struct midsema_Scope *scope)
+                               struct midsema_Scope *scope,
+                               struct midpar_Allocators *allocs)
 {
-    struct midpar_Expr this = {
-        .tok = field->tok,
-        .type = MIDPAR_EXPRTYPE_THIS,
-        .is_implicit = true,
-    };
+    struct midpar_Expr *const memb_sel = field;
+    field = insert_new_expr(memb_sel, allocs);
 
-    struct midpar_Expr memb_sel = {
-        .tok = field->tok,
-        .type = MIDPAR_EXPRTYPE_PTR_MEMB_SEL,
-        .is_implicit = true,
-    };
+    MIDPAR_GET_IS_IMPLICIT(memb_sel) = true;
+    *memb_sel = (struct midpar_Expr){.type = MIDPAR_EXPRTYPE_PTR_MEMB_SEL};
 
-    midgen_dynreserve(&memb_sel.info.args, 2);
-    midgen_dynpush(&memb_sel.info.args, this);
-    midgen_dynpush(&memb_sel.info.args, *field);
+    struct midpar_Expr *this = midpar_create_expr_node(
+        MIDPAR_GET_NODE(memb_sel), MIDPAR_GET_START(field), allocs);
+    MIDPAR_GET_IS_IMPLICIT(this) = true;
+    *this = (struct midpar_Expr){.type = MIDPAR_EXPRTYPE_THIS};
 
-    *field = memb_sel;
+    memb_sel->info.bin.lhs = this;
+    memb_sel->info.bin.rhs = field;
 
     struct mid_DiagVec diags_mask = {};
 
-    midsema_typecheck_expr(field, scope, &diags_mask);
+    midsema_typecheck_expr(memb_sel, scope, allocs, &diags_mask);
 
     assert(diags_mask.len == 0);
     midgen_dyndeinit(&diags_mask, middiag_deinit);
+}
+
+bool midsema_is_root_of_expr_tree(const struct midpar_Expr *self)
+{
+    struct midpar_ASTNode *parent = MIDPAR_GET_PARENT(self);
+    return !parent || parent->type != MIDPAR_ASTNODETYPE_EXPR;
 }

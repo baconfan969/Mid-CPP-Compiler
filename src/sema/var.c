@@ -2,6 +2,8 @@
 #include "literal.h"
 #include "macros.h"
 #include "parser/ast.h"
+#include "parser/expr.h"
+#include "parser/expr_type.h"
 #include "parser/type.h"
 #include "sema/ident.h"
 #include "sema/init_kind.h"
@@ -99,27 +101,30 @@ bool midsema_var_initialize(const struct midpar_VarDeclInst *self,
     case MIDSEMA_INIT_REF_DIRECT_INIT:
     case MIDSEMA_INIT_REF_DIRECT_LIST_INIT:
         success = midsema_type_constexpr_direct_init(
-            &self->type, self->init_list.args.arr, self->init_list.args.len,
-            self->ctor, scope, out_val);
+            &self->type, &MIDPAR_EXPRSPAN(self->init_list.args), self->ctor,
+            scope, out_val);
         break;
 
     case MIDSEMA_INIT_COPY_DIRECT_LIST_INIT:
     case MIDSEMA_INIT_REF_COPY_DIRECT_LIST_INIT: {
-        const struct midpar_Expr *src = self->init.expr;
+        struct midpar_Expr *src = self->init.expr;
+        struct midpar_FuncDecl *ctor = nullptr;
+        struct midpar_ExprSpan args;
         if (src->type == MIDPAR_EXPRTYPE_IMPLICIT_CTOR_CALL) {
-            success = midsema_type_constexpr_direct_init(
-                &self->type, src->info.args.arr, src->info.args.len,
-                &src->node->func_decl, scope, out_val);
+            args = MIDPAR_EXPRSPAN(src->info.args);
+            ctor = &src->node->func_decl;
         } else {
-            success = midsema_type_constexpr_direct_init(
-                &self->type, src, 1, nullptr, scope, out_val);
+            args = (struct midpar_ExprSpan){.arr = &src, .len = 1};
         }
+
+        success = midsema_type_constexpr_direct_init(&self->type, &args, ctor,
+                                                     scope, out_val);
     } break;
 
     case MIDSEMA_INIT_AGGREGATE_INIT:
         success = midsema_type_constexpr_aggregate_init(
-            &self->type, self->init_list.args.arr, self->init_list.args.len,
-            scope, out_val);
+            &self->type, &MIDPAR_EXPRSPAN(self->init_list.args), scope,
+            out_val);
         break;
 
     case MIDSEMA_INIT_COPY_AGGREGATE_INIT: {
@@ -127,8 +132,7 @@ bool midsema_var_initialize(const struct midpar_VarDeclInst *self,
         assert(src->type == MIDPAR_EXPRTYPE_INIT_LIST);
 
         success = midsema_type_constexpr_aggregate_init(
-            &self->type, src->info.args.arr, src->info.args.len, scope,
-            out_val);
+            &self->type, &MIDPAR_EXPRSPAN(src->info.args), scope, out_val);
     } break;
 
     case MIDSEMA_INIT_ARRAY_INIT:

@@ -31,7 +31,7 @@ void midpar_var_decl_inst_deinit(struct midpar_VarDeclInst *self)
     }
 
     if (self->uses_init_list)
-        midgen_dyndeinit(&self->init_list.args, midpar_expr_deinit);
+        midgen_dyndeinit(&self->init_list.args);
     midpar_type_deinit(&self->type);
 }
 
@@ -45,16 +45,14 @@ void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
     dest->type = midpar_copy_type(&src->type);
 
     if (src->uses_init_list) {
-        dest->init_list.args = (struct midpar_ExprVec){};
-        midgen_dynreserve(&dest->init_list.args, src->init_list.args.len);
-        for (mid_isize i = 0; i < src->init_list.args.len; ++i) {
-            midgen_dynpush(&dest->init_list.args,
-                           midpar_copy_expr(&src->init_list.args.arr[i]));
-        }
+        dest->init_list = src->init_list;
+        dest->init_list.args = midpar_copy_expr_vec(
+            MIDPAR_GET_NODE(dest), &src->init_list.args, allocs);
     } else {
         if (src->init.expr) {
-            midgen_bumpmalloc(&allocs->expr, &dest->init.expr);
-            *dest->init.expr = midpar_copy_expr(src->init.expr);
+            dest->init.expr =
+                midpar_create_expr_node(MIDPAR_GET_NODE(dest), nullptr, allocs);
+            midpar_copy_expr(dest->init.expr, src->init.expr, allocs);
         }
     }
 
@@ -107,19 +105,15 @@ static void resolve_auto(struct midpar_VarDeclInst *inst)
 }
 
 midlex_TokenIter midpar_parse_var_decl_inst_def(
-    struct midpar_VarDeclInst *inst, bool expr_prealloced,
-    struct midsema_Scope *scope, struct midpar_Allocators *allocs,
-    struct mid_DiagVec *diags)
+    struct midpar_VarDeclInst *inst, struct midsema_Scope *scope,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
     if (!inst->init.start)
         return nullptr;
 
-    if (!expr_prealloced)
-        midgen_bumpmalloc(&allocs->expr, &inst->init.expr);
-
     midlex_TokenIter end;
-    *inst->init.expr =
-        midpar_parse_assign_expr(inst->init.start, &end, scope, allocs, diags);
+    inst->init.expr = midpar_parse_assign_expr(
+        MIDPAR_GET_NODE(inst), inst->init.start, &end, scope, allocs, diags);
 
     if (inst->type.spec == MIDPAR_TYPESPEC_AUTO)
         resolve_auto(inst);
@@ -128,15 +122,13 @@ midlex_TokenIter midpar_parse_var_decl_inst_def(
 }
 
 void midpar_parse_var_decl_def(struct midpar_VarDecl *decl,
-                               bool exprs_prealloced,
                                struct midsema_Scope *scope,
                                struct midpar_Allocators *allocs,
                                struct mid_DiagVec *diags)
 {
     for (mid_isize i = 0; i < decl->insts.len; ++i) {
-        auto inst = decl->insts.arr[i];
-        midpar_parse_var_decl_inst_def(inst, exprs_prealloced, scope, allocs,
-                                       diags);
+        struct midpar_VarDeclInst *inst = decl->insts.arr[i];
+        midpar_parse_var_decl_inst_def(inst, scope, allocs, diags);
     }
 }
 
@@ -171,8 +163,8 @@ static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
                                          : MIDLEX_TOKENTYPE_R_PAREN;
 
     for (midlex_TokenIter i = lparen + 1; i < rparen; ++i) {
-        struct midpar_Expr arg =
-            midpar_parse_assign_expr(i, &i, scope, allocs, diags);
+        struct midpar_Expr *arg = midpar_parse_assign_expr(
+            MIDPAR_GET_NODE(inst), i, &i, scope, allocs, diags);
         midgen_dynpush(&inst->init_list.args, arg);
 
         if (i->type != end_type && i->type != MIDLEX_TOKENTYPE_COMMA) {
@@ -193,7 +185,7 @@ parse_inst_init(midlex_TokenIter start, const enum midlex_TokenType *end_types,
     if (skip_init) {
         return midpar_skip_expr(start, end_types, n_end_types, NULL);
     }
-    return midpar_parse_var_decl_inst_def(inst, false, scope, allocs, diags);
+    return midpar_parse_var_decl_inst_def(inst, scope, allocs, diags);
 }
 
 static struct mid_Diag void_var_err(const char *name, midlex_TokenIter tok)
@@ -327,7 +319,7 @@ midlex_TokenIter midpar_parse_var_decl_inst(
                        uninited_deduced_type_err(self->name, "auto", start));
     }
 
-    midsema_typecheck_var_decl_inst(self, parent_scope, diags);
+    midsema_typecheck_var_decl_inst(self, parent_scope, allocs, diags);
 
     return ret;
 }

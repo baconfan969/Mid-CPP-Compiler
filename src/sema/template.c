@@ -154,7 +154,7 @@ static void transform_node(struct midpar_ASTNode *node,
                            const struct midpar_TmpltArgVec *args)
 {
     switch (node->type) {
-    case MIDPAR_ASTNODETYPE_EXPR:
+    case MIDPAR_ASTNODETYPE_EXPR_STMT:
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL:

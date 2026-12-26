@@ -48,10 +48,8 @@ void midpar_type_deinit(struct midpar_Type *self)
         midpar_type_deinit(&self->fptr->ret);
         free(self->fptr);
     } else if (self->spec == MIDPAR_TYPESPEC_ARRAY) {
-        if (self->array->len_expr) {
+        if (self->array->len_expr)
             midpar_expr_deinit(self->array->len_expr);
-            free(self->array->len_expr);
-        }
         midpar_type_deinit(&self->array->elem);
         free(self->array);
     }
@@ -442,13 +440,14 @@ static void set_array_len(struct midpar_TypeArray *arr,
     arr->len = 0;
 
     if (!midsema_type_is_integral(&arr->len_expr->ret))
-        midgen_dynpush(diags, middiag_create_simple(
-                                  MIDDIAG_TYPE_ERROR, arr->len_expr->tok,
-                                  "the length of an array must be integral"));
+        midgen_dynpush(diags,
+                       middiag_create_simple(
+                           MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(arr->len_expr),
+                           "the length of an array must be integral"));
     else if (!arr->len_expr->constant)
         midgen_dynpush(
             diags, middiag_create_simple(
-                       MIDDIAG_TYPE_ERROR, arr->len_expr->tok,
+                       MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(arr->len_expr),
                        "the length of an array must be a constant expression"));
     else {
         bool failed;
@@ -458,10 +457,10 @@ static void set_array_len(struct midpar_TypeArray *arr,
 
         if (midlit_kind(&val) == MIDLIT_VALUE_SIGNED_INT &&
             midint_is_negative(&midlit_v(&val)->i))
-            midgen_dynpush(diags,
-                           middiag_create_simple(
-                               MIDDIAG_TYPE_ERROR, arr->len_expr->tok,
-                               "the length of an array can't be negative"));
+            midgen_dynpush(
+                diags, middiag_create_simple(
+                           MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(arr->len_expr),
+                           "the length of an array can't be negative"));
         else
             arr->len = midint_to_uint(&midlit_v(&val)->i);
     }
@@ -485,8 +484,9 @@ midpar_copy_array_type(const struct midpar_TypeArray *arr)
     ret.elem = midpar_copy_type(&arr->elem);
     ret.len = arr->len;
     if (arr->len_expr) {
-        ret.len_expr = mid_malloc(sizeof(*ret.len_expr));
-        *ret.len_expr = midpar_copy_expr(arr->len_expr);
+        // FIXME: implement copying the len expr
+        //        maybe make a separate deep copy function taking an allocator?
+        // *ret.len_expr = midpar_copy_expr(arr->len_expr);
     }
     return ret;
 }
@@ -515,9 +515,8 @@ static void parse_array_brackets(midlex_TokenIter lbracket,
 {
     midlex_TokenIter rbracket = lbracket + 1;
     if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET) {
-        res->array->len_expr = mid_malloc(sizeof(*res->array->len_expr));
-        *res->array->len_expr = midpar_parse_assign_expr(
-            lbracket + 1, &rbracket, scope, allocs, diags);
+        res->array->len_expr = midpar_parse_assign_expr(
+            nullptr, lbracket + 1, &rbracket, scope, allocs, diags);
     }
 
     if (rbracket->type != MIDLEX_TOKENTYPE_R_SQBRACKET)

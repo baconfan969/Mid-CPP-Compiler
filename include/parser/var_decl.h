@@ -41,7 +41,7 @@ struct midpar_VarDeclInst {
 
         // used if uses_init_list is true
         struct {
-            struct midpar_ExprVec args;
+            struct midpar_ExprPVec args;
             bool braced; // does the initializer list use curly braces
                          // instead of parentheses
         } init_list;
@@ -108,11 +108,9 @@ midlex_TokenIter midpar_parse_var_decl_inst_list(
 // expr_prealloced        - if true, inst->init.expr is assumed to be
 //                          preallocated to a valid ptr.
 midlex_TokenIter midpar_parse_var_decl_inst_def(
-    struct midpar_VarDeclInst *inst, bool expr_prealloced,
-    struct midsema_Scope *scope, struct midpar_Allocators *allocs,
-    struct mid_DiagVec *diags);
+    struct midpar_VarDeclInst *inst, struct midsema_Scope *scope,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
 void midpar_parse_var_decl_def(struct midpar_VarDecl *decl,
-                               bool exprs_prealloced,
                                struct midsema_Scope *scope,
                                struct midpar_Allocators *allocs,
                                struct mid_DiagVec *diags);

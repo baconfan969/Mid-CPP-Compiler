@@ -41,12 +41,11 @@ struct midlit_Value midsema_eval_expr_mut_ex(struct midpar_Expr *expr,
 // failed         - must be non-NULL, true on failure, false on success.
 struct midlit_Value
 midsema_eval_call_to_func(const struct midpar_FuncDecl *func,
-                          const struct midpar_Expr *args, mid_isize n_args,
+                          const struct midpar_ExprSpan *args,
                           const struct midsema_Scope *scope, bool *failed);
 // failed         - must be non-NULL, true on failure, false on success.
 struct midlit_Value midsema_eval_aggr_init(const struct midpar_Type *type,
-                                           const struct midpar_Expr *args,
-                                           mid_isize n_args,
+                                           const struct midpar_ExprSpan *args,
                                            const struct midsema_Scope *scope,
                                            bool *failed);
 struct midlit_Value

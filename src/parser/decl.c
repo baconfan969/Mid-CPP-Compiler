@@ -250,8 +250,8 @@ static bool decl_is_func_impl(midlex_TokenIter start,
 
     midlex_TokenIter type_end;
     midlex_TokenIter name_start;
-    auto type = midpar_parse_type(start, &type_end, scope, &name_start, false,
-                                  allocs, diags);
+    struct midpar_Type type = midpar_parse_type(
+        start, &type_end, scope, &name_start, false, allocs, diags);
 
     struct midsema_Scope *res_scope;
     if (!is_name_ambig(name_start, scope, &res_scope, &ret, diags))

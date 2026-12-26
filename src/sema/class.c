@@ -6,7 +6,6 @@
 #include "lexer/token.h"
 #include "literal.h"
 #include "macros.h"
-#include "mid_alloc.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
@@ -1157,7 +1156,9 @@ static bool can_access_field(const struct midpar_Class *self,
 }
 
 // returns true if the field could be access, false otherwise. automatically
-// logs an error on failure.
+// logs an error on failure if diags is provided.
+// tok                      - token to use for diagnostics.
+// diags                    - optional.
 static bool check_field_access(const struct midpar_Class *self,
                                const struct midpar_ASTNode *field,
                                enum midpar_ClassAccess priviledge,
@@ -1165,18 +1166,25 @@ static bool check_field_access(const struct midpar_Class *self,
                                struct mid_DiagVec *diags)
 {
     if (!can_access_field(self, field, priviledge)) {
-        midgen_dynpush(diags,
-                       middiag_field_not_visible_err(
-                           midsema_class_field_access(self, field), tok));
-        midgen_dynpush(diags, middiag_field_declared_here_note(field->start));
+        if (diags) {
+            midgen_dynpush(diags,
+                           middiag_field_not_visible_err(
+                               midsema_class_field_access(self, field), tok));
+            midgen_dynpush(diags,
+                           middiag_field_declared_here_note(field->start));
+        }
         return false;
     } else {
         return true;
     }
 }
 
+// src_tok              - only used if diags is provided.
+// diags                - optional.
 static bool can_convert_from(const struct midpar_Class *self,
-                             const struct midpar_Expr *src,
+                             const struct midpar_Type *src_type,
+                             enum midpar_ExprValueType src_val_cat,
+                             const struct midlex_Token *src_tok,
                              struct midpar_FuncDecl **out_conversion_func,
                              const struct midsema_Scope *scope,
                              struct mid_DiagVec *diags, bool only_implicit)
@@ -1184,22 +1192,27 @@ static bool can_convert_from(const struct midpar_Class *self,
     if (out_conversion_func)
         *out_conversion_func = nullptr;
 
-    if (type_is_of_class(&src->ret, self))
+    if (type_is_of_class(src_type, self))
         return true;
 
     struct midpar_FuncDeclPVec ctors =
         get_class_ctors(self, only_implicit, nullptr);
 
+    struct midpar_Expr *arg =
+        &(struct midpar_Expr){.ret = *src_type, .valtype = src_val_cat};
+
     bool ambiguous;
     struct midpar_FuncDecl *best = midsema_best_viable_func(
-        src, 1, scope, &ctors, nullptr, false, &ambiguous);
+        &(struct midpar_ExprSpan){.arr = &arg, .len = 1}, scope, &ctors,
+        nullptr, false, &ambiguous);
 
     midgen_dyndeinit(&ctors);
 
-    if (ambiguous)
+    if (ambiguous && diags) {
         midgen_dynpush(diags, middiag_create_simple(
-                                  MIDDIAG_TYPE_ERROR, src->tok,
+                                  MIDDIAG_TYPE_ERROR, src_tok,
                                   "ambiguous converting constructor call"));
+    }
 
     if (!best)
         return false;
@@ -1209,7 +1222,17 @@ static bool can_convert_from(const struct midpar_Class *self,
     return !best->quals.is_delete &&
            check_field_access(self, MIDPAR_GET_NODE(best),
                               midsema_class_get_priviledge(self, scope),
-                              src->tok, diags);
+                              src_tok, diags);
+}
+
+bool midsema_class_can_implicit_convert_from_ex(
+    const struct midpar_Class *self, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return can_convert_from(self, src_type, src_val_cat, src_tok,
+                            out_conversion_func, scope, diags, true);
 }
 
 bool midsema_class_can_implicit_convert_from(
@@ -1217,7 +1240,19 @@ bool midsema_class_can_implicit_convert_from(
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
-    return can_convert_from(self, src, out_conversion_func, scope, diags, true);
+    return midsema_class_can_implicit_convert_from_ex(
+        self, &src->ret, src->valtype, MIDPAR_GET_START(src),
+        out_conversion_func, scope, diags);
+}
+
+bool midsema_class_can_explicit_convert_from_ex(
+    const struct midpar_Class *self, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *scope, struct mid_DiagVec *diags)
+{
+    return can_convert_from(self, src_type, src_val_cat, src_tok,
+                            out_conversion_func, scope, diags, false);
 }
 
 bool midsema_class_can_explicit_convert_from(
@@ -1225,8 +1260,9 @@ bool midsema_class_can_explicit_convert_from(
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
-    return can_convert_from(self, src, out_conversion_func, scope, diags,
-                            false);
+    return midsema_class_can_explicit_convert_from_ex(
+        self, &src->ret, src->valtype, MIDPAR_GET_START(src),
+        out_conversion_func, scope, diags);
 }
 
 static bool is_move_or_copy_ctor(const struct midpar_FuncDecl *func)
@@ -1234,11 +1270,13 @@ static bool is_move_or_copy_ctor(const struct midpar_FuncDecl *func)
     return midsema_func_is_copy_ctor(func) || midsema_func_is_move_ctor(func);
 }
 
-bool midsema_class_can_copy_init(const struct midpar_Class *self,
-                                 const struct midpar_Expr *src,
-                                 struct midpar_FuncDecl **out_ctor,
-                                 const struct midsema_Scope *scope,
-                                 struct mid_DiagVec *diags)
+bool midsema_class_can_copy_init_ex(const struct midpar_Class *self,
+                                    const struct midpar_Type *src_type,
+                                    enum midpar_ExprValueType src_val_cat,
+                                    const struct midlex_Token *src_tok,
+                                    struct midpar_FuncDecl **out_ctor,
+                                    const struct midsema_Scope *scope,
+                                    struct mid_DiagVec *diags)
 {
     if (out_ctor)
         *out_ctor = nullptr;
@@ -1246,15 +1284,19 @@ bool midsema_class_can_copy_init(const struct midpar_Class *self,
     struct midpar_FuncDeclPVec ctors =
         get_class_ctors(self, false, is_move_or_copy_ctor);
 
+    struct midpar_Expr *arg =
+        &(struct midpar_Expr){.ret = *src_type, .valtype = src_val_cat};
+
     bool ambiguous;
     struct midpar_FuncDecl *best = midsema_best_viable_func(
-        src, 1, scope, &ctors, nullptr, false, &ambiguous);
+        &(struct midpar_ExprSpan){.arr = &arg, .len = 1}, scope, &ctors,
+        nullptr, false, &ambiguous);
 
     midgen_dyndeinit(&ctors);
 
-    if (ambiguous) {
+    if (ambiguous && diags) {
         midgen_dynpush(
-            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, src->tok,
+            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, src_tok,
                                          "ambiguous copy constructor call"));
     }
 
@@ -1266,25 +1308,42 @@ bool midsema_class_can_copy_init(const struct midpar_Class *self,
     return !best->quals.is_delete &&
            check_field_access(self, MIDPAR_GET_NODE(best),
                               midsema_class_get_priviledge(self, scope),
-                              src->tok, diags);
+                              src_tok, diags);
 }
 
-bool midsema_class_can_copy_assign(const struct midpar_Class *self,
-                                   const struct midpar_Expr *src,
-                                   struct midpar_FuncDecl **out_func,
-                                   const struct midsema_Scope *scope,
-                                   struct mid_DiagVec *diags)
+bool midsema_class_can_copy_init(const struct midpar_Class *self,
+                                 const struct midpar_Expr *src,
+                                 struct midpar_FuncDecl **out_ctor,
+                                 const struct midsema_Scope *scope,
+                                 struct mid_DiagVec *diags)
+{
+    return midsema_class_can_copy_init_ex(self, &src->ret, src->valtype,
+                                          MIDPAR_GET_START(src), out_ctor,
+                                          scope, diags);
+}
+
+bool midsema_class_can_copy_assign_ex(const struct midpar_Class *self,
+                                      const struct midpar_Type *src_type,
+                                      enum midpar_ExprValueType src_val_cat,
+                                      const struct midlex_Token *src_tok,
+                                      struct midpar_FuncDecl **out_func,
+                                      const struct midsema_Scope *scope,
+                                      struct mid_DiagVec *diags)
 {
     if (out_func)
         *out_func = nullptr;
 
+    struct midpar_Expr *arg =
+        &(struct midpar_Expr){.ret = *src_type, .valtype = src_val_cat};
+
     bool ambiguous = false;
     struct midpar_FuncDecl *best = midsema_find_op_overload(
-        MIDPAR_EXPRTYPE_ASSIGN, src, 1, scope, &ambiguous);
+        MIDPAR_EXPRTYPE_ASSIGN,
+        &(struct midpar_ExprSpan){.arr = &arg, .len = 1}, scope, &ambiguous);
 
-    if (ambiguous) {
+    if (ambiguous && diags) {
         midgen_dynpush(diags,
-                       middiag_create_simple(MIDDIAG_TYPE_ERROR, src->tok,
+                       middiag_create_simple(MIDDIAG_TYPE_ERROR, src_tok,
                                              "ambiguous copy assignment call"));
     }
 
@@ -1296,7 +1355,18 @@ bool midsema_class_can_copy_assign(const struct midpar_Class *self,
     return !best->quals.is_delete &&
            check_field_access(self, MIDPAR_GET_NODE(best),
                               midsema_class_get_priviledge(self, scope),
-                              src->tok, diags);
+                              src_tok, diags);
+}
+
+bool midsema_class_can_copy_assign(const struct midpar_Class *self,
+                                   const struct midpar_Expr *src,
+                                   struct midpar_FuncDecl **out_ctor,
+                                   const struct midsema_Scope *scope,
+                                   struct mid_DiagVec *diags)
+{
+    return midsema_class_can_copy_assign_ex(self, &src->ret, src->valtype,
+                                            MIDPAR_GET_START(src), out_ctor,
+                                            scope, diags);
 }
 
 static struct mid_Diag
@@ -1319,22 +1389,22 @@ can_not_narrow_type_in_list_init_err(const struct midpar_Type *dest,
 
 // checks for narrowing conversions in an initializer list
 static void check_for_narrowing_conv(const struct midpar_FuncDecl *ctor,
-                                     const struct midpar_Expr *args,
-                                     mid_isize n_args,
+                                     const struct midpar_ExprSpan *args,
                                      const struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
 {
     bool err = false;
 
-    for (mid_isize i = 0; i < n_args; ++i) {
+    for (mid_isize i = 0; i < args->len; ++i) {
         const struct midpar_Type *param =
             &ctor->params.arr[i]->insts.arr[0]->type;
         if (midsema_type_is_ref(param))
             continue;
 
-        if (midsema_is_conv_narrowing(param, &args[i], scope)) {
+        if (midsema_is_conv_narrowing(param, args->arr[i], scope)) {
             midgen_dynpush(diags, can_not_narrow_type_in_list_init_err(
-                                      param, &args[i].ret, args[i].tok));
+                                      param, &args->arr[i]->ret,
+                                      MIDPAR_GET_START(args->arr[i])));
             err = true;
         }
     }
@@ -1347,7 +1417,7 @@ static void check_for_narrowing_conv(const struct midpar_FuncDecl *ctor,
 //                            direct initialization.
 // only_implicit            - if true, only implicit ctors are examined.
 static bool can_direct_init(const struct midpar_Class *self,
-                            const struct midpar_Expr *args, mid_isize n_args,
+                            const struct midpar_ExprSpan *args,
                             const struct midlex_Token *start,
                             struct midpar_FuncDecl **out_ctor,
                             const struct midsema_Scope *scope,
@@ -1357,7 +1427,7 @@ static bool can_direct_init(const struct midpar_Class *self,
     enum midpar_ClassAccess priviledge =
         midsema_class_get_priviledge(self, scope);
 
-    if (n_args == 0) {
+    if (args->len == 0) {
         struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
         if (out_ctor)
             *out_ctor = ctor;
@@ -1373,11 +1443,11 @@ static bool can_direct_init(const struct midpar_Class *self,
 
     bool ambiguous;
     struct midpar_FuncDecl *best = midsema_best_viable_func(
-        args, n_args, scope, &ctors, nullptr, true, &ambiguous);
+        args, scope, &ctors, nullptr, true, &ambiguous);
 
     midgen_dyndeinit(&ctors);
 
-    if (ambiguous) {
+    if (ambiguous && diags) {
         midgen_dynpush(
             diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, start,
                                          "ambiguous direct constructor call"));
@@ -1387,7 +1457,7 @@ static bool can_direct_init(const struct midpar_Class *self,
         return false;
 
     if (is_list)
-        check_for_narrowing_conv(best, args, n_args, scope, diags);
+        check_for_narrowing_conv(best, args, scope, diags);
 
     if (out_ctor)
         *out_ctor = best;
@@ -1398,39 +1468,36 @@ static bool can_direct_init(const struct midpar_Class *self,
 }
 
 bool midsema_class_can_direct_init(const struct midpar_Class *self,
-                                   const struct midpar_Expr *args,
-                                   mid_isize n_args,
+                                   const struct midpar_ExprSpan *args,
                                    const struct midlex_Token *start,
                                    struct midpar_FuncDecl **out_ctor,
                                    const struct midsema_Scope *scope,
                                    struct mid_DiagVec *diags)
 {
-    return can_direct_init(self, args, n_args, start, out_ctor, scope, diags,
-                           false, false);
+    return can_direct_init(self, args, start, out_ctor, scope, diags, false,
+                           false);
 }
 
 bool midsema_class_can_implicit_direct_init(const struct midpar_Class *self,
-                                            const struct midpar_Expr *args,
-                                            mid_isize n_args,
+                                            const struct midpar_ExprSpan *args,
                                             const struct midlex_Token *start,
                                             struct midpar_FuncDecl **out_ctor,
                                             const struct midsema_Scope *scope,
                                             struct mid_DiagVec *diags)
 {
-    return can_direct_init(self, args, n_args, start, out_ctor, scope, diags,
-                           false, true);
+    return can_direct_init(self, args, start, out_ctor, scope, diags, false,
+                           true);
 }
 
 bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
-                                        const struct midpar_Expr *args,
-                                        mid_isize n_args,
+                                        const struct midpar_ExprSpan *args,
                                         const struct midlex_Token *start,
                                         struct midpar_FuncDecl **out_ctor,
                                         const struct midsema_Scope *scope,
                                         struct mid_DiagVec *diags)
 {
-    return can_direct_init(self, args, n_args, start, out_ctor, scope, diags,
-                           true, false);
+    return can_direct_init(self, args, start, out_ctor, scope, diags, true,
+                           false);
 }
 
 static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
@@ -1629,7 +1696,7 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
     midsema_typecheck_func_decl(ctor, &diags_mask);
-    midsema_typecheck_func_body(ctor, &diags_mask, allocs);
+    midsema_typecheck_func_body(ctor, allocs, &diags_mask);
 
     if (midsema_func_decl_constexpr_suitability(ctor) ==
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
@@ -1720,7 +1787,7 @@ static void implicitly_decl_dtor(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
     midsema_typecheck_func_decl(ctor, &diags_mask);
-    midsema_typecheck_func_body(ctor, &diags_mask, allocs);
+    midsema_typecheck_func_body(ctor, allocs, &diags_mask);
 
     if (midsema_func_decl_constexpr_suitability(ctor) ==
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
@@ -1741,31 +1808,28 @@ static bool method_is_direct_member(const struct midpar_Class *self,
 }
 
 // operation can be one of the following:
-//      midsema_class_can_copy_init, midsema_class_can_copy_assign
+//      midsema_class_can_copy_init_ex, midsema_class_can_copy_assign_ex
 struct midpar_FuncDecl *get_special_op_func(
     const struct midpar_Class *self, struct midpar_TypeDataQual dqual,
     const struct midsema_Scope *scope, enum midpar_ExprValueType arg_val_cat,
     bool operation(const struct midpar_Class *self,
-                   const struct midpar_Expr *src,
+                   const struct midpar_Type *src_type,
+                   enum midpar_ExprValueType src_val_cat,
+                   const struct midlex_Token *,
                    struct midpar_FuncDecl **out_ctor,
-                   const struct midsema_Scope *scope,
-                   struct mid_DiagVec *diags))
+                   const struct midsema_Scope *, struct mid_DiagVec *))
 {
-    struct midpar_Expr arg = {.tok = MIDPAR_GET_START(self),
-                              .valtype = arg_val_cat,
-                              .typechecked = true};
-    arg.ret = midpar_create_named_type(self->ident,
-                                       self->type == MIDPAR_CLASSTYPE_UNION
-                                           ? MIDPAR_TYPESPEC_UNION
-                                           : MIDPAR_TYPESPEC_STRUCT);
-    arg.ret.dquals.arr[0] = dqual;
+    struct midpar_Type arg = midpar_create_named_type(
+        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
+                         ? MIDPAR_TYPESPEC_UNION
+                         : MIDPAR_TYPESPEC_STRUCT);
+    arg.dquals.arr[0] = dqual;
 
-    struct mid_DiagVec diags_mask = {};
     struct midpar_FuncDecl *ctor;
-    bool success = operation(self, &arg, &ctor, scope, &diags_mask);
+    bool success =
+        operation(self, &arg, arg_val_cat, nullptr, &ctor, scope, nullptr);
 
-    midgen_dyndeinit(&diags_mask, middiag_deinit);
-    midpar_type_deinit(&arg.ret);
+    midpar_type_deinit(&arg);
     return success ? ctor : nullptr;
 }
 
@@ -1832,8 +1896,9 @@ static bool special_memb_func_is_trivial(const struct midpar_Class *self,
         midsema_func_is_copy_ctor(func) || midsema_func_is_copy_assign(func)
             ? MIDPAR_EXPRVALUE_LVALUE
             : MIDPAR_EXPRVALUE_PRVALUE;
-    auto operation = midsema_func_is_ctor(func) ? midsema_class_can_copy_init
-                                                : midsema_class_can_copy_assign;
+    auto operation = midsema_func_is_ctor(func)
+                         ? midsema_class_can_copy_init_ex
+                         : midsema_class_can_copy_assign_ex;
 
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         struct midpar_FuncDecl *child = get_special_op_func(
@@ -1886,7 +1951,7 @@ static bool can_copy_with_class_subobj(const struct midpar_Class *self,
 
     struct midpar_FuncDecl *ctor = get_special_op_func(
         subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_LVALUE,
-        midsema_class_can_copy_init);
+        midsema_class_can_copy_init_ex);
 
     if (!ctor)
         return false;
@@ -1911,7 +1976,7 @@ static bool can_move_with_class_subobj(const struct midpar_Class *self,
 
     struct midpar_FuncDecl *ctor = get_special_op_func(
         subobj, move_dqual, self_scope, MIDPAR_EXPRVALUE_PRVALUE,
-        midsema_class_can_copy_init);
+        midsema_class_can_copy_init_ex);
 
     if (!ctor)
         return false;
@@ -1932,7 +1997,7 @@ static bool can_copy_assign_with_class_subobj(
     //        one.
     struct midpar_FuncDecl *func = get_special_op_func(
         subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_LVALUE,
-        midsema_class_can_copy_assign);
+        midsema_class_can_copy_assign_ex);
 
     if (!func)
         return false;
@@ -1952,8 +2017,8 @@ static bool can_move_assign_with_class_subobj(
     // FIXME: do a qualified operator overload lookup instead of an unqualified
     //        one.
     struct midpar_FuncDecl *func = get_special_op_func(
-        subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_PRVALUE,
-        midsema_class_can_copy_assign);
+        subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_XVALUE,
+        midsema_class_can_copy_assign_ex);
 
     if (!func)
         return false;
@@ -2155,7 +2220,7 @@ static void create_func_param_inst(const struct midpar_Type *type,
     midsema_add_var_to_scope(var, param_scope);
 
     struct mid_DiagVec diags_mask = {};
-    midsema_typecheck_var_decl_inst(var, param_scope, &diags_mask);
+    midsema_typecheck_var_decl_inst(var, param_scope, allocs, &diags_mask);
 
     assert(diags_mask.len == 0); // no errors or warnings should have occurred
     midgen_dyndeinit(&diags_mask, middiag_deinit);
@@ -2311,7 +2376,7 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
     midsema_typecheck_func_decl(ctor, &diags_mask);
-    midsema_typecheck_func_body(ctor, &diags_mask, allocs);
+    midsema_typecheck_func_body(ctor, allocs, &diags_mask);
 
     if (midsema_func_decl_constexpr_suitability(ctor) ==
         MIDSEMA_FUNC_CONSTEXPR_SUITABLE)
@@ -2417,7 +2482,7 @@ static void implicitly_decl_assign(struct midpar_Class *self,
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, func, true, &diags_mask);
     midsema_typecheck_func_decl(func, &diags_mask);
-    midsema_typecheck_func_body(func, &diags_mask, allocs);
+    midsema_typecheck_func_body(func, allocs, &diags_mask);
 
     assert(diags_mask.len == 0); // no errors or warnings should have occurred
     midgen_dyndeinit(&diags_mask, middiag_deinit);
@@ -2588,20 +2653,23 @@ bool midsema_class_is_movable(const struct midpar_Class *self,
 // generates a <param_name>.<field> expression
 // tok                      - the token the expr will reference.
 // is_copy                  - is this a copy or a move function?
-static struct midpar_Expr create_field_expr(struct midpar_Class *parent,
-                                            struct midpar_VarDeclInst *field,
-                                            const struct midlex_Token *tok,
-                                            bool is_copy)
+static struct midpar_Expr *create_field_expr(struct midpar_ASTNode *parent,
+                                             struct midpar_Class *class,
+                                             struct midpar_VarDeclInst *field,
+                                             const struct midlex_Token *tok,
+                                             bool is_copy,
+                                             struct midpar_Allocators *allocs)
 {
-    struct midpar_Expr expr = {
-        .info.extra_node = MIDPAR_GET_NODE(parent),
+    struct midpar_Expr *expr = midpar_create_expr_node(parent, tok, allocs);
+    MIDPAR_GET_IS_IMPLICIT(expr) = true;
+
+    *expr = (struct midpar_Expr){
+        .info.extra_node = MIDPAR_GET_NODE(class),
         .node = MIDPAR_GET_NODE(field),
-        .tok = tok,
         .type = MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD,
         .ret = midpar_copy_type(&field->type),
         .valtype = is_copy ? MIDPAR_EXPRVALUE_LVALUE : MIDPAR_EXPRVALUE_XVALUE,
         .typechecked = true,
-        .is_implicit = true,
     };
 
     return expr;
@@ -2613,14 +2681,14 @@ static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
     struct midsema_Scope *scope = midsema_setup_func_def_scope(ctor, allocs);
     midpar_func_ident(ctor)->func_info.def_scope = scope;
 
-    struct midpar_Class *parent = midsema_get_method_class(ctor);
-    if (parent->type == MIDPAR_CLASSTYPE_UNION)
+    struct midpar_Class *class = midsema_get_method_class(ctor);
+    if (class->type == MIDPAR_CLASSTYPE_UNION)
         return;
 
     bool is_copy = midsema_func_is_copy_ctor(ctor);
 
     struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonvariant_nonstatic_dfields(parent);
+        midsema_class_nonvariant_nonstatic_dfields(class);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
         struct midpar_VarDeclInst *field = dfields.arr[i];
@@ -2637,16 +2705,16 @@ static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
         midgen_dynpush(&ctor->memb_inits, init);
 
         init->name = field->name;
-        init->n_args = 1;
-        init->args = mid_malloc(init->n_args * sizeof(*init->args));
-        init->args[0] =
-            create_field_expr(parent, field, MIDPAR_GET_START(ctor), is_copy);
+        midgen_dynpush(&init->args,
+                       create_field_expr(MIDPAR_GET_NODE(init), class, field,
+                                         MIDPAR_GET_START(ctor), is_copy,
+                                         allocs));
         if (midsema_type_is_array(&field->type))
             init->init_kind = MIDSEMA_INIT_ARRAY_INIT;
     }
 
     struct mid_DiagVec diags_mask = {};
-    midsema_typecheck_ctor_memb_init_list(ctor, &diags_mask);
+    midsema_typecheck_ctor_memb_init_list(ctor, allocs, &diags_mask);
 
     for (int i = 0; i < diags_mask.len; ++i)
         middiag_print(&diags_mask.arr[i]);

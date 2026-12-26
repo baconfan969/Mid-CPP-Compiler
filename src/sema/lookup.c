@@ -9,6 +9,7 @@
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
+#include "parser/var_decl.h"
 #include "sema/class.h"
 #include "sema/func.h"
 #include "sema/ident.h"
@@ -84,26 +85,15 @@ static void get_assoc_scopes_class(const struct midpar_Expr *arg,
     add_super_classes(class_, scopes);
 }
 
-static void get_assoc_scopes(const struct midpar_Expr *args, mid_isize n_args,
+static void get_assoc_scopes(const struct midpar_ExprSpan *args,
                              struct midsema_ScopePVec *scopes)
 {
-    for (mid_isize i = 0; i < n_args; ++i) {
-        if (args[i].ret.spec == MIDPAR_TYPESPEC_STRUCT ||
-            args[i].ret.spec == MIDPAR_TYPESPEC_UNION)
-            get_assoc_scopes_class(&args[i], scopes);
+    for (mid_isize i = 0; i < args->len; ++i) {
+        if (args->arr[i]->ret.spec == MIDPAR_TYPESPEC_STRUCT ||
+            args->arr[i]->ret.spec == MIDPAR_TYPESPEC_UNION)
+            get_assoc_scopes_class(args->arr[i], scopes);
     }
 }
-
-/*
-static void add_class_ctors(const struct midpar_Class *class_,
-                            struct midpar_FuncDeclPVec *funcs)
-{
-    auto ctors = midsema_class_ctors(class_);
-    for (mid_isize j = 0; j < ctors.len; ++j)
-        midgen_dynpush(funcs, ctors.arr[j]);
-    midgen_dyndeinit(&ctors);
-}
-*/
 
 static bool already_found_func(const struct midpar_FuncDeclPVec *found,
                                const struct midpar_FuncDecl *func)
@@ -167,7 +157,7 @@ static void find_op_overloads_in_scope(enum midpar_ExprType op,
 }
 
 struct midpar_FuncDeclPVec midsema_find_candidate_funcs(
-    const char *name, const struct midpar_Expr *args, mid_isize n_args,
+    const char *name, const struct midpar_ExprSpan *args,
     const struct midsema_Scope *scope, bool is_qualified)
 {
     struct midsema_ScopePVec scopes = {};
@@ -175,7 +165,7 @@ struct midpar_FuncDeclPVec midsema_find_candidate_funcs(
         midgen_dynpush(&scopes, (struct midsema_Scope *)scope);
     } else {
         add_nmspace_scope(scope, &scopes);
-        get_assoc_scopes(args, n_args, &scopes);
+        get_assoc_scopes(args, &scopes);
     }
 
     struct midpar_FuncDeclPVec funcs = {};
@@ -186,19 +176,19 @@ struct midpar_FuncDeclPVec midsema_find_candidate_funcs(
     return funcs;
 }
 
-struct midpar_FuncDecl *
-midsema_find_func(const char *name, const struct midpar_Expr *args,
-                  mid_isize n_args, const struct midsema_Scope *scope,
-                  bool is_qualified, bool *out_ambiguous)
+struct midpar_FuncDecl *midsema_find_func(const char *name,
+                                          const struct midpar_ExprSpan *args,
+                                          const struct midsema_Scope *scope,
+                                          bool is_qualified,
+                                          bool *out_ambiguous)
 {
     if (out_ambiguous)
         *out_ambiguous = false;
 
-    auto funcs =
-        midsema_find_candidate_funcs(name, args, n_args, scope, is_qualified);
+    auto funcs = midsema_find_candidate_funcs(name, args, scope, is_qualified);
 
     struct midpar_FuncDecl *ret = midsema_best_viable_func(
-        args, n_args, scope, &funcs, nullptr, true, out_ambiguous);
+        args, scope, &funcs, nullptr, true, out_ambiguous);
 
     midgen_dyndeinit(&funcs);
     return ret;
@@ -217,8 +207,8 @@ midsema_find_candidate_methods(const char *name,
 }
 
 struct midpar_FuncDecl *
-midsema_find_method(const char *name, const struct midpar_Expr *args,
-                    mid_isize n_args, const struct midsema_Scope *scope,
+midsema_find_method(const char *name, const struct midpar_ExprSpan *args,
+                    const struct midsema_Scope *scope,
                     const struct midpar_TypeDataQual *this_quals,
                     bool *out_ambiguous)
 {
@@ -230,10 +220,10 @@ midsema_find_method(const char *name, const struct midpar_Expr *args,
 
     auto funcs = midsema_find_candidate_methods(name, scope);
 
-    struct midpar_FuncDecl *ret = NULL;
+    struct midpar_FuncDecl *ret = nullptr;
     if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, scope, &funcs, this_quals,
-                                       true, out_ambiguous);
+        ret = midsema_best_viable_func(args, scope, &funcs, this_quals, true,
+                                       out_ambiguous);
 
     midgen_dyndeinit(&funcs);
     return ret;
@@ -241,7 +231,7 @@ midsema_find_method(const char *name, const struct midpar_Expr *args,
 
 struct midpar_FuncDecl *
 midsema_find_op_overload(enum midpar_ExprType op,
-                         const struct midpar_Expr *args, mid_isize n_args,
+                         const struct midpar_ExprSpan *args,
                          const struct midsema_Scope *scope, bool *out_ambiguous)
 {
     if (out_ambiguous)
@@ -249,17 +239,17 @@ midsema_find_op_overload(enum midpar_ExprType op,
 
     struct midsema_ScopePVec scopes = {};
     add_nmspace_scope(scope, &scopes);
-    get_assoc_scopes(args, n_args, &scopes);
+    get_assoc_scopes(args, &scopes);
 
     struct midpar_FuncDeclPVec funcs = {};
     for (mid_isize i = 0; i < scopes.len; ++i) {
         find_op_overloads_in_scope(op, scopes.arr[i], &funcs);
     }
 
-    struct midpar_FuncDecl *ret = NULL;
+    struct midpar_FuncDecl *ret = nullptr;
     if (funcs.len > 0)
-        ret = midsema_best_viable_func(args, n_args, scope, &funcs, nullptr,
-                                       true, out_ambiguous);
+        ret = midsema_best_viable_func(args, scope, &funcs, nullptr, true,
+                                       out_ambiguous);
 
     midgen_dyndeinit(&funcs);
     midgen_dyndeinit(&scopes);
@@ -269,7 +259,7 @@ midsema_find_op_overload(enum midpar_ExprType op,
 static bool param_has_default(const struct midpar_FuncDecl *func,
                               mid_isize param)
 {
-    return midpar_func_ident(func)->func_info.default_args[param] != NULL;
+    return midpar_func_ident(func)->func_info.default_args[param] != nullptr;
 }
 
 static bool valid_this_arg(const struct midpar_FuncDecl *func,
@@ -293,8 +283,8 @@ static bool valid_this_arg(const struct midpar_FuncDecl *func,
     return true;
 }
 
-static bool func_params_viable(mid_isize n_args, bool implicit_this,
-                               const struct midpar_FuncDecl *func)
+static bool func_n_params_viable(mid_isize n_args, bool implicit_this,
+                                 const struct midpar_FuncDecl *func)
 {
     mid_isize n_params = func->params.len;
 
@@ -315,21 +305,15 @@ static enum midsema_TypeConvRank param_implicit_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Expr *src,
     const struct midsema_Scope *scope, bool allow_user_defined_conv)
 {
-    // mask the diagnostics to prevent clogging the output with a bunch of the
-    // same diagnostics due to getting the conversion rank of the same
-    // parameters multiple times
-    struct mid_DiagVec diags_mask = {};
-
     enum midsema_TypeConvRank rank;
     if (midsema_type_is_ref(dest)) {
         rank = midsema_get_implicit_ref_bind_rank(dest, src, dest->lv_ref,
                                                   allow_user_defined_conv,
-                                                  nullptr, scope, &diags_mask);
+                                                  nullptr, scope, nullptr);
     } else {
         struct midpar_FuncDecl *conv;
-        rank = midsema_get_implicit_conv_rank(dest, src, true,
-                                              allow_user_defined_conv, &conv,
-                                              scope, &diags_mask);
+        rank = midsema_get_implicit_conv_rank(
+            dest, src, true, allow_user_defined_conv, &conv, scope, nullptr);
 
         if (midsema_type_is_class(dest) && conv && midsema_func_is_ctor(conv)) {
             assert(rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION);
@@ -339,11 +323,9 @@ static enum midsema_TypeConvRank param_implicit_conv_rank(
 
             struct midpar_Class *class_ =
                 &midsema_deref_identptr(&dest->named)->def->class_;
-            struct midpar_Expr tmp_expr = {.tok = src->tok,
-                                           .ret = tmp,
-                                           .valtype = MIDPAR_EXPRVALUE_PRVALUE};
-            if (!class_ || !midsema_class_can_copy_init(
-                               class_, &tmp_expr, nullptr, scope, &diags_mask))
+            if (!class_ || !midsema_class_can_copy_init_ex(
+                               class_, &tmp, MIDPAR_EXPRVALUE_PRVALUE,
+                               MIDPAR_GET_START(src), nullptr, scope, nullptr))
                 rank = MIDSEMA_TYPE_CONV_FAILURE;
 
             midpar_type_deinit(&tmp);
@@ -352,7 +334,6 @@ static enum midsema_TypeConvRank param_implicit_conv_rank(
         }
     }
 
-    midgen_dyndeinit(&diags_mask, middiag_deinit);
     return rank;
 }
 
@@ -366,7 +347,7 @@ static bool should_ignore(const struct midpar_FuncDecl *func)
     return false;
 }
 
-bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
+bool midsema_is_func_viable(const struct midpar_ExprSpan *args,
                             const struct midsema_Scope *call_scope,
                             const struct midpar_FuncDecl *func,
                             const struct midpar_TypeDataQual *this_quals,
@@ -377,12 +358,12 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
 
     bool implicit_this = this_quals;
 
-    if (!func_params_viable(n_args, implicit_this, func)) {
+    if (!func_n_params_viable(args->len, implicit_this, func)) {
         return false;
     }
 
     if (!implicit_this && midsema_func_takes_implicit_this(func) &&
-        !valid_this_arg(func, &args[0])) {
+        !valid_this_arg(func, args->arr[0])) {
         return false;
     } else if (implicit_this) {
         if (!midsema_func_takes_implicit_this(func)) {
@@ -393,14 +374,14 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
         }
     }
 
-    mid_isize n = MID_MIN(n_args, func->params.len);
+    mid_isize n = MID_MIN(args->len, func->params.len);
     for (mid_isize param_i = 0; param_i < n; ++param_i) {
         // if this is passed and the function implicitly takes this we can skip
         // the first arg
         const struct midpar_Expr *cur_arg =
             !implicit_this && midsema_func_takes_implicit_this(func)
-                ? &args[param_i + 1]
-                : &args[param_i];
+                ? args->arr[param_i + 1]
+                : args->arr[param_i];
 
         const struct midpar_Type *param =
             &func->params.arr[param_i]->insts.arr[0]->type;
@@ -415,18 +396,16 @@ bool midsema_is_func_viable(const struct midpar_Expr *args, mid_isize n_args,
     return true;
 }
 
-struct midpar_FuncDeclPVec
-midsema_viable_funcs(const struct midpar_Expr *args, mid_isize n_args,
-                     const struct midsema_Scope *call_scope,
-                     const struct midpar_FuncDeclPVec *funcs,
-                     const struct midpar_TypeDataQual *this_quals,
-                     bool allow_user_defined_conv)
+struct midpar_FuncDeclPVec midsema_viable_funcs(
+    const struct midpar_ExprSpan *args, const struct midsema_Scope *call_scope,
+    const struct midpar_FuncDeclPVec *funcs,
+    const struct midpar_TypeDataQual *this_quals, bool allow_user_defined_conv)
 {
     struct midpar_FuncDeclPVec ret = {};
 
     for (mid_isize i = 0; i < funcs->len; ++i) {
         auto func = funcs->arr[i];
-        if (midsema_is_func_viable(args, n_args, call_scope, func, this_quals,
+        if (midsema_is_func_viable(args, call_scope, func, this_quals,
                                    allow_user_defined_conv))
             midgen_dynpush(&ret, func);
     }
@@ -436,8 +415,7 @@ midsema_viable_funcs(const struct midpar_Expr *args, mid_isize n_args,
 
 struct CmpViableFuncsInfo {
     const struct midsema_Scope *call_scope;
-    const struct midpar_Expr *args;
-    mid_isize n_args;
+    const struct midpar_ExprSpan *args;
     bool allow_user_defined_conv;
 };
 
@@ -453,7 +431,7 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
 
     bool b_has_better = false;
     bool a_has_better = false;
-    for (mid_isize i = 0; i < info->n_args; ++i) {
+    for (mid_isize i = 0; i < info->args->len; ++i) {
         // keep in mind that variadic params have the lowest conversion rank
         bool in_a_variadic = i >= a->params.len;
         bool in_b_variadic = i >= b->params.len;
@@ -467,9 +445,11 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
             continue;
         }
 
-        auto arg = &info->args[i];
-        auto a_param = a->params.arr[i]->insts.arr[0];
-        auto b_param = b->params.arr[i]->insts.arr[0];
+        const struct midpar_Expr *arg = info->args->arr[i];
+        const struct midpar_VarDeclInst *a_param =
+            a->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *b_param =
+            b->params.arr[i]->insts.arr[0];
 
         enum midsema_TypeConvRank a_rank =
             param_implicit_conv_rank(&a_param->type, arg, info->call_scope,
@@ -493,7 +473,7 @@ static int compare_viable_funcs(const void *a_raw, const void *b_raw,
 }
 
 struct midpar_FuncDecl *
-midsema_best_viable_func(const struct midpar_Expr *args, mid_isize n_args,
+midsema_best_viable_func(const struct midpar_ExprSpan *args,
                          const struct midsema_Scope *call_scope,
                          const struct midpar_FuncDeclPVec *funcs,
                          const struct midpar_TypeDataQual *this_quals,
@@ -506,13 +486,12 @@ midsema_best_viable_func(const struct midpar_Expr *args, mid_isize n_args,
         return nullptr;
 
     struct midpar_FuncDeclPVec viable = midsema_viable_funcs(
-        args, n_args, call_scope, funcs, this_quals, allow_user_defined_conv);
+        args, call_scope, funcs, this_quals, allow_user_defined_conv);
     if (viable.len == 0)
         return nullptr;
 
     struct CmpViableFuncsInfo info = {.call_scope = call_scope,
                                       .args = args,
-                                      .n_args = n_args,
                                       .allow_user_defined_conv =
                                           allow_user_defined_conv};
 

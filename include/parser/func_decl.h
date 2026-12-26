@@ -32,13 +32,12 @@ struct midpar_FuncQuals {
 
 // represents a member intializer in a ctor
 struct midpar_CtorMemberInit {
+    struct midpar_ExprPVec args;
+
     const char *name;
     struct midpar_VarDeclInst *field;
 
     struct midpar_FuncDecl *ctor;
-
-    struct midpar_Expr *args;
-    mid_isize n_args;
 
     enum midsema_InitKind init_kind;
 
@@ -50,7 +49,8 @@ midgen_dynarray_struct_named(midpar_CtorMemberInitPVec,
 
 void midpar_ctor_member_init_deinit(struct midpar_CtorMemberInit *self);
 void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,
-                                const struct midpar_CtorMemberInit *src);
+                                const struct midpar_CtorMemberInit *src,
+                                struct midpar_Allocators *allocs);
 
 struct midpar_FuncDecl {
     struct midpar_Type ret; // for ctors this is the type of the

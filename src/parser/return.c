@@ -1,7 +1,7 @@
 #include "parser/return.h"
-#include "generics/bumpalloc.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
+#include "parser/ast.h"
 #include "parser/expr.h"
 #include "sema/typecheck.h"
 
@@ -10,8 +10,9 @@ void midpar_copy_return(struct midpar_Return *dest,
                         struct midpar_Allocators *allocs)
 {
     if (src->expr) {
-        midgen_bumpmalloc(&allocs->expr, &dest->expr);
-        *dest->expr = midpar_copy_expr(src->expr);
+        dest->expr = midpar_create_expr_node(
+            MIDPAR_GET_NODE(dest), MIDPAR_GET_START(src->expr), allocs);
+        midpar_copy_expr(dest->expr, src->expr, allocs);
     }
 }
 
@@ -28,12 +29,11 @@ midlex_TokenIter midpar_parse_return(struct midpar_Return *self,
     midlex_TokenIter end = start + 1;
 
     if (end->type != MIDLEX_TOKENTYPE_SEMICOLON) {
-        midgen_bumpmalloc(&allocs->expr, &self->expr);
-        *self->expr =
-            midpar_parse_full_expr(start + 1, &end, scope, allocs, diags);
+        self->expr = midpar_parse_full_expr(MIDPAR_GET_NODE(self), start + 1,
+                                            &end, scope, allocs, diags);
     }
 
-    midsema_typecheck_return(self, scope, diags);
+    midsema_typecheck_return(self, scope, allocs, diags);
 
     return end;
 }

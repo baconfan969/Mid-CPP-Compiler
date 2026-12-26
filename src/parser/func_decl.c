@@ -6,7 +6,6 @@
 #include "lexer/token.h"
 #include "lexer/token_type.h"
 #include "macros.h"
-#include "mid_alloc.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
@@ -26,10 +25,7 @@
 
 void midpar_ctor_member_init_deinit(struct midpar_CtorMemberInit *self)
 {
-    for (mid_isize i = 0; i < self->n_args; ++i) {
-        midpar_expr_deinit(&self->args[i]);
-    }
-    free(self->args);
+    midgen_dyndeinit(&self->args);
 }
 
 void midpar_func_decl_deinit(struct midpar_FuncDecl *self)
@@ -41,13 +37,13 @@ void midpar_func_decl_deinit(struct midpar_FuncDecl *self)
 }
 
 void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,
-                                const struct midpar_CtorMemberInit *src)
+                                const struct midpar_CtorMemberInit *src,
+                                struct midpar_Allocators *allocs)
 {
     *dest = *src;
 
-    dest->args = mid_malloc(src->n_args * sizeof(*dest->args));
-    for (mid_isize i = 0; i < src->n_args; ++i)
-        dest->args[i] = midpar_copy_expr(&src->args[i]);
+    dest->args =
+        midpar_copy_expr_vec(MIDPAR_GET_NODE(dest), &src->args, allocs);
 }
 
 void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
@@ -55,6 +51,8 @@ void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
                            struct midsema_Scope *dest_scope,
                            struct midpar_Allocators *allocs)
 {
+    // FIXME: copy ctor memb inits and use midsema_add_func_to_scope
+
     *dest = *src;
 
     auto old_ident = midsema_add_ident_copy(dest_scope, midpar_func_ident(src),
@@ -231,16 +229,15 @@ parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
                       struct midpar_Allocators *allocs,
                       struct mid_DiagVec *diags)
 {
-    struct midpar_ExprVec exprs = {};
-
     enum midlex_TokenType end_type = init->uses_curlies
                                          ? MIDLEX_TOKENTYPE_R_CURLY
                                          : MIDLEX_TOKENTYPE_R_PAREN;
 
     midlex_TokenIter i;
     for (i = lparen + 1; i->type != end_type; ++i) {
-        midgen_dynpush(&exprs,
-                       midpar_parse_assign_expr(i, &i, scope, allocs, diags));
+        midgen_dynpush(&init->args,
+                       midpar_parse_assign_expr(MIDPAR_GET_NODE(init), i, &i,
+                                                scope, allocs, diags));
 
         if (i->type == MIDLEX_TOKENTYPE_COMMA)
             continue;
@@ -250,9 +247,6 @@ parse_ctor_init_exprs(struct midpar_CtorMemberInit *init,
                                init->uses_curlies ? "'}'" : "')'", i - 1));
         break;
     }
-
-    init->args = exprs.arr;
-    init->n_args = exprs.len;
 
     if (i->type == end_type)
         return i + 1;
@@ -431,7 +425,7 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
 
     if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
         midlex_TokenIter end = parse_def_spec(self, start, diags);
-        midsema_typecheck_func_body(self, diags, allocs);
+        midsema_typecheck_func_body(self, allocs, diags);
         return end;
     } else if (start->type == MIDLEX_TOKENTYPE_COLON) {
         start = parse_ctor_init_list(self, start, allocs, diags);
@@ -451,7 +445,7 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
         midgen_dynpush(&self->nodes, child);
     }
 
-    midsema_typecheck_func_body(self, diags, allocs);
+    midsema_typecheck_func_body(self, allocs, diags);
 
     return rcurly;
 }

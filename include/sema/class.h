@@ -5,6 +5,7 @@
 #include "literal.h"
 #include "parser/allocator.h"
 #include "parser/class.h"
+#include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
@@ -109,8 +110,18 @@ bool midsema_class_can_value_init(const struct midpar_Class *self,
 // out_conversion_func      - optional, set to the function holding the
 //                            conversion if there is one, otherwise set to NULL.
 // conversion_scope         - the scope the conversion occurs in.
+// diags                    - optional.
 bool midsema_class_can_implicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Expr *src,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
+// out_conversion_func      - optional, set to the function holding the
+//                            conversion if there is one, otherwise set to NULL.
+// conversion_scope         - the scope the conversion occurs in.
+// diags                    - optional.
+bool midsema_class_can_implicit_convert_from_ex(
+    const struct midpar_Class *self, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
 // out_conversion_func      - optional, set to the function holding the
@@ -120,28 +131,60 @@ bool midsema_class_can_explicit_convert_from(
     const struct midpar_Class *self, const struct midpar_Expr *src,
     struct midpar_FuncDecl **out_conversion_func,
     const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
+// out_conversion_func      - optional, set to the function holding the
+//                            conversion if there is one, otherwise set to NULL.
+// conversion_scope         - the scope the conversion occurs in.
+// diags                    - optional.
+bool midsema_class_can_explicit_convert_from_ex(
+    const struct midpar_Class *self, const struct midpar_Type *src_type,
+    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
+    struct midpar_FuncDecl **out_conversion_func,
+    const struct midsema_Scope *conversion_scope, struct mid_DiagVec *diags);
 bool midsema_class_is_copyable(const struct midpar_Class *self,
                                enum midpar_ClassAccess priviledge);
 bool midsema_class_is_movable(const struct midpar_Class *self,
                               enum midpar_ClassAccess priviledge);
-// out_ctor                 - optional, the ctor to be used
+// out_ctor                 - optional, the ctor to be used.
+// diags                    - optional.
 bool midsema_class_can_copy_init(const struct midpar_Class *self,
                                  const struct midpar_Expr *src,
                                  struct midpar_FuncDecl **out_ctor,
                                  const struct midsema_Scope *scope,
                                  struct mid_DiagVec *diags);
-// out_func                 - optional, the assignment overload to be used
+// src_tok                  - token to use for diagnostics
+// out_ctor                 - optional, the ctor to be used.
+// diags                    - optional.
+bool midsema_class_can_copy_init_ex(const struct midpar_Class *self,
+                                    const struct midpar_Type *src_type,
+                                    enum midpar_ExprValueType src_val_cat,
+                                    const struct midlex_Token *src_tok,
+                                    struct midpar_FuncDecl **out_ctor,
+                                    const struct midsema_Scope *scope,
+                                    struct mid_DiagVec *diags);
+// src_tok                  - token to use for diagnostics
+// out_func                 - optional, the assignment overload to be used.
+// diags                    - optional.
 bool midsema_class_can_copy_assign(const struct midpar_Class *self,
                                    const struct midpar_Expr *src,
                                    struct midpar_FuncDecl **out_func,
                                    const struct midsema_Scope *scope,
                                    struct mid_DiagVec *diags);
+// src_tok                  - token to use for diagnostics
+// out_func                 - optional, the assignment overload to be used.
+// diags                    - optional.
+bool midsema_class_can_copy_assign_ex(const struct midpar_Class *self,
+                                      const struct midpar_Type *src_type,
+                                      enum midpar_ExprValueType src_val_cat,
+                                      const struct midlex_Token *src_tok,
+                                      struct midpar_FuncDecl **out_ctor,
+                                      const struct midsema_Scope *scope,
+                                      struct mid_DiagVec *diags);
 // start                    - start of the direct constructor call, used for
 //                            diagnostics.
-// out_ctor                 - optional, the ctor to be used
+// out_ctor                 - optional, the ctor to be used.
+// diags                    - optional.
 bool midsema_class_can_direct_init(const struct midpar_Class *self,
-                                   const struct midpar_Expr *args,
-                                   mid_isize n_args,
+                                   const struct midpar_ExprSpan *args,
                                    const struct midlex_Token *start,
                                    struct midpar_FuncDecl **out_ctor,
                                    const struct midsema_Scope *scope,
@@ -149,20 +192,20 @@ bool midsema_class_can_direct_init(const struct midpar_Class *self,
 // only examines non-explicit ctors.
 // start                    - start of the direct constructor call, used for
 //                            diagnostics.
-// out_ctor                 - optional, the ctor to be used
+// out_ctor                 - optional, the ctor to be used.
+// diags                    - optional.
 bool midsema_class_can_implicit_direct_init(const struct midpar_Class *self,
-                                            const struct midpar_Expr *args,
-                                            mid_isize n_args,
+                                            const struct midpar_ExprSpan *args,
                                             const struct midlex_Token *start,
                                             struct midpar_FuncDecl **out_ctor,
                                             const struct midsema_Scope *scope,
                                             struct mid_DiagVec *diags);
 // start                    - start of the direct constructor call, used for
 //                            diagnostics.
-// out_ctor                 - optional, the ctor to be used
+// out_ctor                 - optional, the ctor to be used.
+// diags                    - optional.
 bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
-                                        const struct midpar_Expr *args,
-                                        mid_isize n_args,
+                                        const struct midpar_ExprSpan *args,
                                         const struct midlex_Token *start,
                                         struct midpar_FuncDecl **out_ctor,
                                         const struct midsema_Scope *scope,

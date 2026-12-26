@@ -22,19 +22,23 @@ struct midpar_Type midsema_node_type(const struct midpar_ASTNode *node);
 
 void midsema_typecheck_expr(struct midpar_Expr *expr,
                             struct midsema_Scope *scope,
+                            struct midpar_Allocators *allocs,
                             struct mid_DiagVec *diags);
 void midsema_typecheck_return(struct midpar_Return *self,
                               const struct midsema_Scope *scope,
+                              struct midpar_Allocators *allocs,
                               struct mid_DiagVec *diags);
 void midsema_typecheck_var_decl_inst(struct midpar_VarDeclInst *inst,
                                      struct midsema_Scope *scope,
+                                     struct midpar_Allocators *allocs,
                                      struct mid_DiagVec *diags);
 void midsema_typecheck_func_decl(struct midpar_FuncDecl *func,
                                  struct mid_DiagVec *diags);
 void midsema_typecheck_func_body(struct midpar_FuncDecl *func,
-                                 struct mid_DiagVec *diags,
-                                 struct midpar_Allocators *allocs);
+                                 struct midpar_Allocators *allocs,
+                                 struct mid_DiagVec *diags);
 void midsema_typecheck_ctor_memb_init_list(const struct midpar_FuncDecl *func,
+                                           struct midpar_Allocators *allocs,
                                            struct mid_DiagVec *diags);
 
 #ifdef __cplusplus
