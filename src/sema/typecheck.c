@@ -437,7 +437,8 @@ static bool apply_copy_init(const struct midpar_Type *dest,
         }
     } else {
         enum midsema_TypeConvRank rank =
-            midsema_get_std_type_conv_rank(dest, &src->ret, src->valtype, true);
+            midsema_get_implicit_std_type_conv_rank(dest, &src->ret,
+                                                    src->valtype, true);
 
         if (rank == MIDSEMA_TYPE_CONV_FAILURE)
             return false;

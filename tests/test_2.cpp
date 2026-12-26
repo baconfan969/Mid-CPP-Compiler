@@ -32,6 +32,4 @@ int main()
 
     constexpr Literal l_a(1, 2), l_b(3, 4);
     constexpr Literal l_c = l_a + l_b;
-
-    constexpr bool var = !false;
 }

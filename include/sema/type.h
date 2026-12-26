@@ -52,6 +52,7 @@ bool midsema_type_is_class(const struct midpar_Type *type);
 bool midsema_type_is_union(const struct midpar_Type *type);
 bool midsema_type_is_struct(const struct midpar_Type *type);
 bool midsema_type_is_enum(const struct midpar_Type *type);
+bool midsema_type_is_unscoped_enum(const struct midpar_Type *type);
 bool midsema_type_is_array(const struct midpar_Type *type);
 bool midsema_type_is_array_of_class(const struct midpar_Type *type);
 // is the type a (possibly multi-dimensional) array of a class type?
@@ -120,7 +121,14 @@ enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec);
 //       rank functions instead.
 // expects_prvalue          - does the destination specifically expect a
 //                            prvalue?
-enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
+enum midsema_TypeConvRank midsema_get_implicit_std_type_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue);
+// NOTE: ignores references. if dest is a reference use the reference binding
+//       rank functions instead.
+// expects_prvalue          - does the destination specifically expect a
+//                            prvalue?
+enum midsema_TypeConvRank midsema_get_explicit_std_type_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
     enum midpar_ExprValueType src_val_cat, bool expects_prvalue);
 

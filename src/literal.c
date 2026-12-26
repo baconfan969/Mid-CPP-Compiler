@@ -1063,8 +1063,7 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
         if (target_kind == MIDLIT_VALUE_BOOL) {
             bool is_null = val->raw_v.ptr.is_null;
             val->raw_v.bool_ = !is_null;
-        }
-        if (target_kind != MIDLIT_VALUE_PTR) {
+        } else if (target_kind != MIDLIT_VALUE_PTR) {
             MID_CRASH("can't convert ptrs");
         }
         break;

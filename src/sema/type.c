@@ -1291,6 +1291,12 @@ bool midsema_type_is_enum(const struct midpar_Type *type)
     return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_ENUM;
 }
 
+bool midsema_type_is_unscoped_enum(const struct midpar_Type *type)
+{
+    // TODO: implement this once i implement enums
+    return midsema_type_is_enum(type);
+}
+
 static bool constexpr_default_init_arr(const struct midpar_Type *type,
                                        struct midlit_Array *out_val)
 {
@@ -2118,9 +2124,24 @@ lvalue_to_rvalue_conv(const struct midpar_Type *type,
     }
 }
 
-enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
+static bool can_conv_to_bool(const struct midpar_Type *src,
+                             enum midpar_ExprValueType src_val_cat,
+                             bool implicit)
+{
+    if (midsema_type_is_integral(src) || midsema_type_is_floating(src) ||
+        midsema_type_is_unscoped_enum(src) || midsema_n_indir(src) > 0) {
+        return true;
+    } else if (!implicit && src_val_cat == MIDPAR_EXPRVALUE_PRVALUE &&
+               midsema_type_is_nullptr_t(src)) {
+        return true;
+    }
+
+    return false;
+}
+
+static enum midsema_TypeConvRank get_std_type_conv_rank(
     const struct midpar_Type *dest, const struct midpar_Type *src,
-    enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue, bool implicit)
 {
     enum midsema_TypeConvRank rank = MIDSEMA_TYPE_CONV_FAILURE;
     struct midpar_Type cur = {};
@@ -2151,20 +2172,41 @@ enum midsema_TypeConvRank midsema_get_std_type_conv_rank(
         goto end;
     }
 
-    if (midsema_n_indir(&cur) > 0 || cur.spec == MIDPAR_TYPESPEC_NULLPTR) {
+    enum midpar_ExprValueType cur_val_cat =
+        expects_prvalue || src_val_cat == MIDPAR_EXPRVALUE_PRVALUE;
+
+    if (midsema_type_is_bool(dest)) {
+        if (can_conv_to_bool(&cur, cur_val_cat, implicit))
+            rank = MIDSEMA_TYPE_CONV_CONVERSION;
+    } else if (midsema_n_indir(&cur) > 0 ||
+               cur.spec == MIDPAR_TYPESPEC_NULLPTR) {
         if (can_do_ptr_conversion(dest, &cur) &&
             can_do_qual_conversion(dest, &cur))
             rank = MIDSEMA_TYPE_CONV_CONVERSION;
-    } else if ((midsema_type_is_integral(&cur) ||
-                midsema_type_is_floating(&cur)) &&
-               (midsema_type_is_integral(dest) ||
-                midsema_type_is_floating(dest))) {
+    } else if (midsema_type_is_arithmetic(&cur) &&
+               midsema_type_is_arithmetic(dest)) {
         rank = MIDSEMA_TYPE_CONV_CONVERSION;
     }
 
 end:
     midpar_type_deinit(&cur);
     return rank;
+}
+
+enum midsema_TypeConvRank midsema_get_implicit_std_type_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
+{
+    return get_std_type_conv_rank(dest, src, src_val_cat, expects_prvalue,
+                                  true);
+}
+
+enum midsema_TypeConvRank midsema_get_explicit_std_type_conv_rank(
+    const struct midpar_Type *dest, const struct midpar_Type *src,
+    enum midpar_ExprValueType src_val_cat, bool expects_prvalue)
+{
+    return get_std_type_conv_rank(dest, src, src_val_cat, expects_prvalue,
+                                  false);
 }
 
 bool midsema_type_is_func(const struct midpar_Type *type)
@@ -2199,8 +2241,8 @@ static enum midsema_TypeConvRank get_conv_rank(
     if (out_conv_func)
         *out_conv_func = nullptr;
 
-    enum midsema_TypeConvRank rank = midsema_get_std_type_conv_rank(
-        dest, src_type, src_val_cat, expects_prvalue);
+    enum midsema_TypeConvRank rank = get_std_type_conv_rank(
+        dest, src_type, src_val_cat, expects_prvalue, implicit_conv);
     if (rank != MIDSEMA_TYPE_CONV_FAILURE)
         return rank;
     if (!allow_user_defined_conv)
