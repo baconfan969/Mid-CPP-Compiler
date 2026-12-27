@@ -950,11 +950,15 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
         case MIDLIT_VALUE_UNION:
             MID_CRASH("can't convert integer to union");
 
-        case MIDLIT_VALUE_PTR:
-            MID_CRASH("can't convert integer to ptr");
+        case MIDLIT_VALUE_PTR: {
+            bool zero = midint_is_zero(&val->raw_v.i);
+            if (!zero)
+                MID_CRASH("can't convert a non-zero integer to ptr");
+            midint_deinit(&val->raw_v.i);
+            val->raw_v.ptr = (struct midlit_Ptr){.is_null = true};
+        } break;
         }
-        break;
-    }
+    } break;
 
     case MIDLIT_VALUE_FLOAT: {
         int_least64_t target_width = midsema_typespec_size(target->spec) * 8;
@@ -999,8 +1003,7 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
         case MIDLIT_VALUE_PTR:
             MID_CRASH("can't convert float to ptr");
         }
-        break;
-    }
+    } break;
 
     case MIDLIT_VALUE_BOOL: {
         switch (target_kind) {
@@ -1308,4 +1311,34 @@ struct midlit_Value midlit_create_bool(bool value)
 {
     return (struct midlit_Value){.raw_kind = MIDLIT_VALUE_BOOL,
                                  .raw_v.bool_ = value};
+}
+
+bool midlit_cmp_ptrs(const struct midlit_Ptr *lhs, const struct midlit_Ptr *rhs,
+                     int *out_res)
+{
+    if (lhs->idx_used != rhs->idx_used) {
+        return false;
+    } else if (lhs->idx_used && lhs->arr_info.elems != rhs->arr_info.elems) {
+        return false;
+    } else if (lhs->idx_used) {
+        if (lhs->past_end && rhs->past_end) {
+            *out_res = 0;
+        } else if (lhs->past_end) {
+            *out_res = 1;
+        } else if (rhs->past_end) {
+            *out_res = -1;
+        } else {
+            *out_res =
+                lhs->val_idx < rhs->val_idx ? -1 : lhs->val_idx > rhs->val_idx;
+        }
+        return true;
+    } else {
+        if (lhs->past_end == rhs->past_end)
+            *out_res = 0;
+        else if (lhs->past_end)
+            *out_res = 1;
+        else
+            *out_res = -1;
+        return true;
+    }
 }

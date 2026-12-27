@@ -1115,6 +1115,94 @@ static struct midlit_Value eval_logical_binop(const struct midpar_Expr *expr,
     return res;
 }
 
+static struct midlit_Value eval_comp_binop(const struct midpar_Expr *expr,
+                                           struct midlit_Value *lhs,
+                                           struct midlit_Value *rhs,
+                                           bool *failed)
+{
+    if (binop_has_rtval_arg(lhs, rhs)) {
+        *failed = true;
+        return (struct midlit_Value){};
+    }
+
+    struct midlit_Value res = {.raw_kind = MIDLIT_VALUE_BOOL};
+
+    int cmp;
+    if (midlit_kind(lhs) == MIDLIT_VALUE_SIGNED_INT) {
+        cmp = midint_signed_cmp(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
+    } else if (midlit_kind(lhs) == MIDLIT_VALUE_UNSIGNED_INT) {
+        cmp = midint_unsigned_cmp(&midlit_v(lhs)->i, &midlit_v(rhs)->i);
+    } else if (midlit_kind(lhs) == MIDLIT_VALUE_PTR) {
+        *failed =
+            midlit_cmp_ptrs(&midlit_v(lhs)->ptr, &midlit_v(rhs)->ptr, &cmp);
+        if (*failed)
+            return (struct midlit_Value){};
+    }
+
+    bool flt = midlit_kind(lhs) == MIDLIT_VALUE_FLOAT;
+
+    switch (expr->type) {
+    case MIDPAR_EXPRTYPE_LT:
+        if (flt) {
+            res.raw_v.bool_ =
+                midflt_is_lt(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
+        } else {
+            res.raw_v.bool_ = cmp < 0;
+        }
+        break;
+
+    case MIDPAR_EXPRTYPE_LTEQ:
+        if (flt) {
+            res.raw_v.bool_ =
+                midflt_is_lteq(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
+        } else {
+            res.raw_v.bool_ = cmp <= 0;
+        }
+        break;
+
+    case MIDPAR_EXPRTYPE_GT:
+        if (flt) {
+            res.raw_v.bool_ =
+                midflt_is_gt(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
+        } else {
+            res.raw_v.bool_ = cmp > 0;
+        }
+        break;
+
+    case MIDPAR_EXPRTYPE_GTEQ:
+        if (flt) {
+            res.raw_v.bool_ =
+                midflt_is_gteq(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
+        } else {
+            res.raw_v.bool_ = cmp >= 0;
+        }
+        break;
+
+    case MIDPAR_EXPRTYPE_EQ:
+        if (flt) {
+            res.raw_v.bool_ =
+                midflt_is_eq(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
+        } else {
+            res.raw_v.bool_ = cmp == 0;
+        }
+        break;
+
+    case MIDPAR_EXPRTYPE_NEQ:
+        if (flt) {
+            res.raw_v.bool_ =
+                !midflt_is_eq(&midlit_v(lhs)->flt, &midlit_v(rhs)->flt);
+        } else {
+            res.raw_v.bool_ = cmp != 0;
+        }
+        break;
+
+    default:
+        MID_CRASH("expr type is not a comparison operator");
+    }
+
+    return res;
+}
+
 static struct midlit_Value
 eval_arith_binop(const struct midpar_Expr *expr, struct midlit_Value *lhs,
                  struct midlit_Value *rhs, struct midlit_ValueVec *deinit_queue,
@@ -1264,6 +1352,8 @@ static struct midlit_Value eval_binop(const struct midpar_Expr *expr,
         res = eval_arith_binop(expr, &res_lhs, &res_rhs, deinit_queue, failed);
     else if (midsema_is_logical_op(expr->type))
         res = eval_logical_binop(expr, &res_lhs, &res_rhs, failed);
+    else if (midsema_is_comp_op(expr->type))
+        res = eval_comp_binop(expr, &res_lhs, &res_rhs, failed);
     else if (midsema_is_memb_sel(expr->type))
         res = eval_memb_sel(expr, &res_lhs, failed);
     else if (expr->type == MIDPAR_EXPRTYPE_ARRAY_SUBSCR)
@@ -1294,39 +1384,37 @@ static struct midlit_Value eval_ternaryop(const struct midpar_Expr *expr,
     const struct midpar_Expr *e2_expr = expr->info.tri.args[1];
     const struct midpar_Expr *e3_expr = expr->info.tri.args[2];
 
-    struct midlit_Value e1 = {}, e2 = {}, e3 = {};
+    struct midlit_Value e1 = {};
+    struct midlit_Value res = {};
 
     e1 = eval_expr(e1_expr, scope, deinit_queue, f_args, failed,
                    recursion_depth);
-    if (*failed)
+    if (*failed || e1.is_rtval) {
+        *failed = true;
         goto failure;
-
-    e2 = eval_expr(e2_expr, scope, deinit_queue, f_args, failed,
-                   recursion_depth);
-    if (*failed)
-        goto failure;
-
-    e3 = eval_expr(e3_expr, scope, deinit_queue, f_args, failed,
-                   recursion_depth);
-    if (*failed)
-        goto failure;
+    }
 
     assert(expr->type == MIDPAR_EXPRTYPE_CONDITIONAL);
     assert(midlit_kind(&e1) == MIDLIT_VALUE_BOOL);
 
     if (midlit_v(&e1)->bool_) {
-        midgen_dynpush(deinit_queue, e1);
-        midgen_dynpush(deinit_queue, e3);
-        return e2;
+        res = eval_expr(e2_expr, scope, deinit_queue, f_args, failed,
+                        recursion_depth);
     } else {
-        midgen_dynpush(deinit_queue, e1);
-        midgen_dynpush(deinit_queue, e2);
-        return e3;
+        res = eval_expr(e3_expr, scope, deinit_queue, f_args, failed,
+                        recursion_depth);
     }
 
+    if (*failed || res.is_rtval) {
+        *failed = true;
+        goto failure;
+    }
+
+    midgen_dynpush(deinit_queue, e1);
+    return res;
+
 failure:
-    midlit_value_deinit(&e3);
-    midlit_value_deinit(&e2);
+    midlit_value_deinit(&res);
     midlit_value_deinit(&e1);
     return (struct midlit_Value){};
 }

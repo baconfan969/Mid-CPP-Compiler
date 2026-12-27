@@ -1496,30 +1496,28 @@ static void typecheck_logical_op_expr(struct midpar_Expr *expr,
 }
 
 static void typecheck_comp_op_expr(struct midpar_Expr *expr,
+                                   const struct midsema_Scope *scope,
+                                   struct midpar_Allocators *allocs,
                                    struct mid_DiagVec *diags)
 {
     expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
     expr->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_BOOL, 0);
 
-    const struct midpar_Expr *lhs = expr->info.bin.lhs;
-    const struct midpar_Expr *rhs = expr->info.bin.rhs;
+    struct midpar_Expr *lhs = expr->info.bin.lhs;
+    struct midpar_Expr *rhs = expr->info.bin.rhs;
 
-    bool lhs_ptr = midsema_n_indir(&lhs->ret) > 0;
-    bool lhs_void_ptr =
-        lhs->ret.spec == MIDPAR_TYPESPEC_VOID && midsema_n_indir(&lhs->ret);
-    bool rhs_ptr = midsema_n_indir(&rhs->ret) > 0;
-    bool rhs_void_ptr =
-        rhs->ret.spec == MIDPAR_TYPESPEC_VOID && midsema_n_indir(&rhs->ret);
+    bool lhs_arith = midsema_type_is_arithmetic(&lhs->ret) ||
+                     midsema_type_is_enum(&lhs->ret);
+    bool rhs_arith = midsema_type_is_arithmetic(&rhs->ret) ||
+                     midsema_type_is_enum(&rhs->ret);
 
-    bool eq = lhs->ret.spec == rhs->ret.spec && midsema_n_indir(&lhs->ret) &&
-              midsema_n_indir(&rhs->ret);
+    // TODO: implement ptr comparisons
 
-    // an arithmetic operator can operate on primitives, ptrs of the same type,
-    // or a ptr and a void ptr
-    bool bad_op_types =
-        (lhs_ptr || rhs_ptr) && (!eq && (!lhs_void_ptr && !rhs_void_ptr));
-
-    if (bad_op_types) {
+    if (lhs_arith && rhs_arith) {
+        struct midpar_Type tmp;
+        apply_implicit_bin_arith_conv(lhs, rhs, scope, allocs, diags, &tmp);
+        midpar_type_deinit(&tmp);
+    } else {
         midgen_dynpush(diags, bad_operands_err(expr, "comparison"));
         set_err(expr);
     }
@@ -1784,7 +1782,7 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
     else if (midsema_is_logical_op(expr->type))
         typecheck_logical_op_expr(expr, scope, allocs, diags);
     else if (midsema_is_comp_op(expr->type))
-        typecheck_comp_op_expr(expr, diags);
+        typecheck_comp_op_expr(expr, scope, allocs, diags);
     else if (midsema_is_scope_res(expr->type))
         typecheck_scope_res_expr(expr, scope, diags);
     else if (midsema_is_memb_sel(expr->type))

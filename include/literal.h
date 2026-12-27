@@ -124,6 +124,11 @@ struct midlit_Value midlit_ref_val(struct midlit_Value *self);
 bool midlit_inc_ptr(struct midlit_Ptr *self, int_least64_t inc);
 // returns true on success, false on failure
 bool midlit_dec_ptr(struct midlit_Ptr *self, int_least64_t dec);
+// returns true on success, false on failure.
+// out_res                  - required. set to 1 if lhs > rhs, set to 0 if
+//                            lhs == rhs, and set to -1 if lhs < rhs.
+bool midlit_cmp_ptrs(const struct midlit_Ptr *lhs, const struct midlit_Ptr *rhs,
+                     int *out_res);
 
 struct midlit_Ref {
     const struct midlit_Value *child; // must be non-NULL.
