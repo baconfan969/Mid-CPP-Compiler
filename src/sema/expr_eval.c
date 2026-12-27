@@ -1284,6 +1284,53 @@ failure:
     return (struct midlit_Value){};
 }
 
+static struct midlit_Value eval_ternaryop(const struct midpar_Expr *expr,
+                                          const struct midsema_Scope *scope,
+                                          struct midlit_ValueVec *deinit_queue,
+                                          const struct FuncArgValVec *f_args,
+                                          bool *failed, int recursion_depth)
+{
+    const struct midpar_Expr *e1_expr = expr->info.tri.args[0];
+    const struct midpar_Expr *e2_expr = expr->info.tri.args[1];
+    const struct midpar_Expr *e3_expr = expr->info.tri.args[2];
+
+    struct midlit_Value e1 = {}, e2 = {}, e3 = {};
+
+    e1 = eval_expr(e1_expr, scope, deinit_queue, f_args, failed,
+                   recursion_depth);
+    if (*failed)
+        goto failure;
+
+    e2 = eval_expr(e2_expr, scope, deinit_queue, f_args, failed,
+                   recursion_depth);
+    if (*failed)
+        goto failure;
+
+    e3 = eval_expr(e3_expr, scope, deinit_queue, f_args, failed,
+                   recursion_depth);
+    if (*failed)
+        goto failure;
+
+    assert(expr->type == MIDPAR_EXPRTYPE_CONDITIONAL);
+    assert(midlit_kind(&e1) == MIDLIT_VALUE_BOOL);
+
+    if (midlit_v(&e1)->bool_) {
+        midgen_dynpush(deinit_queue, e1);
+        midgen_dynpush(deinit_queue, e3);
+        return e2;
+    } else {
+        midgen_dynpush(deinit_queue, e1);
+        midgen_dynpush(deinit_queue, e2);
+        return e3;
+    }
+
+failure:
+    midlit_value_deinit(&e3);
+    midlit_value_deinit(&e2);
+    midlit_value_deinit(&e1);
+    return (struct midlit_Value){};
+}
+
 static struct midlit_Value eval_func_call(const struct midpar_Expr *call,
                                           const struct midsema_Scope *scope,
                                           struct midlit_ValueVec *deinit_queue,
@@ -1616,6 +1663,9 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
     else if (midsema_is_binop(expr->type))
         return eval_binop(expr, scope, deinit_queue, f_args, failed,
                           recursion_depth);
+    else if (midsema_is_ternaryop(expr->type))
+        return eval_ternaryop(expr, scope, deinit_queue, f_args, failed,
+                              recursion_depth);
     else if (expr->type != MIDPAR_EXPRTYPE_INVALID)
         return eval_leaf(expr, scope, f_args, failed);
 
