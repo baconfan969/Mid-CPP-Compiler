@@ -1879,8 +1879,10 @@ int midint_signed_cmp(const struct mid_APInt *a, const struct mid_APInt *b)
         int32_t n_words = get_n_words(a->n_bits);
         return cmp_bignums(a->v.words, b->v.words, n_words, n_words);
     } else {
-        auto a_ext = sign_ext_word(a->v.val, a->n_bits, midint_word_n_bits);
-        auto b_ext = sign_ext_word(b->v.val, b->n_bits, midint_word_n_bits);
+        long long a_ext =
+            sign_ext_word(a->v.val, a->n_bits, midint_word_n_bits);
+        long long b_ext =
+            sign_ext_word(b->v.val, b->n_bits, midint_word_n_bits);
         return a_ext < b_ext ? -1 : a_ext > b_ext;
     }
 }
