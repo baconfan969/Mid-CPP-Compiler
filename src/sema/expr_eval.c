@@ -1588,9 +1588,7 @@ static struct midlit_Value eval_expr(const struct midpar_Expr *expr,
     assert(expr->typechecked);
 
     if (expr->type == MIDPAR_EXPRTYPE_CONST_FOLD)
-        return expr->valtype == MIDPAR_EXPRVALUE_LVALUE
-                   ? midlit_create_weak_ref(&expr->info.val)
-                   : midlit_copy_value(&expr->info.val);
+        return midlit_create_weak_ref(&expr->info.val);
 
     // TODO: add support for operator overloading
     if (expr->overloaded) {

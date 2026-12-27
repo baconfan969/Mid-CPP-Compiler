@@ -19,7 +19,6 @@ bool midsema_var_is_class_field(const struct midpar_VarDeclInst *self);
 bool midsema_var_is_func_param(const struct midpar_VarDeclInst *self);
 
 // returns whether or not the initialization succeeded.
-// NOTE: does copy elision.
 // out_val                  - must be non-NULL.
 bool midsema_var_initialize(const struct midpar_VarDeclInst *self,
                             struct midlit_Value *out_val);
