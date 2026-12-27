@@ -468,3 +468,31 @@ midlex_TokenIter midpar_parse_class(struct midpar_Class *self,
     return parse_class_instances(self, parent_scope, &squals, &dquals, body_end,
                                  skip_def, allocs, diags);
 }
+
+const char *midpar_class_type_to_str(enum midpar_ClassType type)
+{
+    switch (type) {
+    case MIDPAR_CLASSTYPE_CLASS:
+        return "CLASS";
+
+    case MIDPAR_CLASSTYPE_STRUCT:
+        return "STRUCT";
+
+    case MIDPAR_CLASSTYPE_UNION:
+        return "UNION";
+    }
+}
+
+const char *midpar_class_access_to_str(enum midpar_ClassAccess access)
+{
+    switch (access) {
+    case MIDPAR_CLASSACCESS_PUBLIC:
+        return "PUBLIC";
+
+    case MIDPAR_CLASSACCESS_PROTECTED:
+        return "PROTECTED";
+
+    case MIDPAR_CLASSACCESS_PRIVATE:
+        return "PRIVATE";
+    }
+}

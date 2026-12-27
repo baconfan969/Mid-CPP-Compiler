@@ -335,6 +335,11 @@ bool midsema_expr_uses_val(enum midpar_ExprType type)
     return midsema_is_lit(type) || type == MIDPAR_EXPRTYPE_CONST_FOLD;
 }
 
+bool midsema_expr_uses_extra_node(enum midpar_ExprType type)
+{
+    return type == MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD;
+}
+
 bool midsema_is_cast(enum midpar_ExprType type)
 {
     return type == MIDPAR_EXPRTYPE_IMPLICIT_CAST ||

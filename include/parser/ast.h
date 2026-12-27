@@ -34,6 +34,8 @@ enum midpar_ASTNodeType {
     MIDPAR_ASTNODETYPE_TMPLT_PARAM,
 };
 
+const char *midpar_ast_node_type_to_str(enum midpar_ASTNodeType type);
+
 struct midpar_ASTNode {
     // NOTE: THIS UNION MUST GO FIRST TO ALLOW CASTING BETWEEN POINTER TYPES
     union {

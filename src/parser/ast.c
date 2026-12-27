@@ -280,3 +280,47 @@ bool midpar_node_is_templated(const struct midpar_ASTNode *node)
 {
     return node->parent && node->parent->type == MIDPAR_ASTNODETYPE_TMPLT;
 }
+
+const char *midpar_ast_node_type_to_str(enum midpar_ASTNodeType type)
+{
+    switch (type) {
+    case MIDPAR_ASTNODETYPE_ROOT:
+        return "ROOT";
+
+    case MIDPAR_ASTNODETYPE_EXPR:
+        return "EXPR";
+
+    case MIDPAR_ASTNODETYPE_EXPR_STMT:
+        return "EXPR_STMT";
+
+    case MIDPAR_ASTNODETYPE_VAR_DECL:
+        return "VAR_DECL";
+
+    case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
+        return "VAR_DECL_INST";
+
+    case MIDPAR_ASTNODETYPE_FUNC_DECL:
+        return "FUNC_DECL";
+
+    case MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT:
+        return "CTOR_MEMB_INIT";
+
+    case MIDPAR_ASTNODETYPE_CLASS:
+        return "CLASS";
+
+    case MIDPAR_ASTNODETYPE_ENUM:
+        return "ENUM";
+
+    case MIDPAR_ASTNODETYPE_NAMESPACE:
+        return "NAMESPACE";
+
+    case MIDPAR_ASTNODETYPE_RETURN:
+        return "RETURN";
+
+    case MIDPAR_ASTNODETYPE_TMPLT:
+        return "TMPLT";
+
+    case MIDPAR_ASTNODETYPE_TMPLT_PARAM:
+        return "TMPLT_PARAM";
+    }
+}

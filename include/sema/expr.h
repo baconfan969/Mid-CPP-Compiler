@@ -46,6 +46,7 @@ bool midsema_op_ltr_assoc(enum midpar_ExprType op);
 
 bool midsema_expr_uses_args(enum midpar_ExprType type);
 bool midsema_expr_uses_val(enum midpar_ExprType type);
+bool midsema_expr_uses_extra_node(enum midpar_ExprType type);
 
 bool midsema_is_root_of_expr_tree(const struct midpar_Expr *self);
 

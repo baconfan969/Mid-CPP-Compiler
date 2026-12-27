@@ -2,7 +2,6 @@
 
 #include "diag.h"
 #include "generics/dynarray.h"
-#include "ints.h"
 #include "lexer/token.h"
 #include "parser/allocator.h"
 #include "parser/astvec.h"

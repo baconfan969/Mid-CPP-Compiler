@@ -20,6 +20,8 @@ enum midpar_ExprValueType {
     MIDPAR_EXPRVALUE_XVALUE,
 };
 
+const char *midpar_expr_value_type_to_str(enum midpar_ExprValueType val_cat);
+
 struct midpar_Expr;
 midgen_dynarray_struct_named(midpar_ExprPVec, struct midpar_Expr *);
 

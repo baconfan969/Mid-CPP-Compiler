@@ -15,6 +15,7 @@ add_library(mcppc-lib
     diag.c
     dynstr.c
     lexer/token.c
+    lexer/token_type.c
     lexer/tokenize.c
     literal.c
     parser/allocator.c
@@ -37,6 +38,7 @@ add_library(mcppc-lib
     position.c
     sema/class.c
     sema/class_lit.c
+    sema/dump_json.c
     sema/expr.c
     sema/expr_eval.c
     sema/func.c

@@ -17,7 +17,9 @@ static void print_help_menu(void)
     printf("Usage: mcppc [options] file...\n\n");
     printf("Options:\n");
     printf("\t-h, --help\t\tPrint the help menu\n");
-    printf("\t--ast <file>\t\tLog the AST of the compilation unit to a file\n");
+    printf("\t--ast <file>\t\tLog the AST of the compilation unit to a file in "
+           "an easy to read format\n");
+    printf("\t-ast-dump\t\tDump the contents of the AST in JSON\n");
     printf("\t--log-tokens\t\tLog a list of every token in the compilation "
            "unit\n");
     printf("\t--log-symbols\t\tLog a list of every symbol in the compilation "
@@ -139,6 +141,8 @@ void midcmd_init_args(int argc, const char *const *argv)
             cmd_args.log_tokens = true;
         else if (!strcmp(argv[i], "--log-symbols"))
             cmd_args.log_symbols = true;
+        else if (!strcmp(argv[i], "-ast-dump"))
+            cmd_args.dump_ast = true;
         else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help"))
             help = true;
         else if (read_arg_with_eq(&cmd_args, argv[i]))

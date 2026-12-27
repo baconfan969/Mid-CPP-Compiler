@@ -1065,3 +1065,17 @@ void midpar_parse_expr_stmt(struct midpar_ExprStmt *self,
         *out_end = start;
     }
 }
+
+const char *midpar_expr_value_type_to_str(enum midpar_ExprValueType val_cat)
+{
+    switch (val_cat) {
+    case MIDPAR_EXPRVALUE_PRVALUE:
+        return "PRVALUE";
+
+    case MIDPAR_EXPRVALUE_LVALUE:
+        return "LVALUE";
+
+    case MIDPAR_EXPRVALUE_XVALUE:
+        return "XVALUE";
+    }
+}

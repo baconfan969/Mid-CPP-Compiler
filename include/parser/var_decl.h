@@ -22,6 +22,18 @@ struct midpar_VarDeclInstFlags {
     enum midsema_StorageDuration storage;
 };
 
+struct VarDeclInstInit {
+    struct midpar_Expr *expr;
+    midlex_TokenIter start; // points to the first token of the
+                            // initialization expr if there is one
+};
+
+struct VarDeclInstInitList {
+    struct midpar_ExprPVec args;
+    bool braced; // does the initializer list use curly braces
+                 // instead of parentheses
+};
+
 struct midpar_VarDeclInst {
     struct midpar_Type type;
     struct midsema_IdentPtr ident;
@@ -33,18 +45,10 @@ struct midpar_VarDeclInst {
 
     union {
         // used if uses_init_list is false
-        struct {
-            struct midpar_Expr *expr;
-            midlex_TokenIter start; // points to the first token of the
-                                    // initialization expr if there is one
-        } init;
+        struct VarDeclInstInit init;
 
         // used if uses_init_list is true
-        struct {
-            struct midpar_ExprPVec args;
-            bool braced; // does the initializer list use curly braces
-                         // instead of parentheses
-        } init_list;
+        struct VarDeclInstInitList init_list;
     };
 
     struct midpar_VarDeclInstFlags flags;

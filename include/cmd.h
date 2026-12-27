@@ -26,6 +26,7 @@ struct midcmd_Args {
     const char *asm_out;
     bool log_tokens;
     bool log_symbols;
+    bool dump_ast;
     int max_constexpr_recursion;
     int32_t max_constexpr_steps;
 };

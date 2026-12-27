@@ -18,11 +18,15 @@ enum midpar_ClassType {
     MIDPAR_CLASSTYPE_UNION,
 };
 
+const char *midpar_class_type_to_str(enum midpar_ClassType type);
+
 enum midpar_ClassAccess {
     MIDPAR_CLASSACCESS_PUBLIC,
     MIDPAR_CLASSACCESS_PRIVATE,
     MIDPAR_CLASSACCESS_PROTECTED,
 };
+
+const char *midpar_class_access_to_str(enum midpar_ClassAccess access);
 
 struct midpar_Class;
 midgen_dynarray_struct_named(midpar_ClassPVec, struct midpar_Class *);
@@ -38,10 +42,10 @@ struct midpar_Class {
                                    // specifically points to their definitions
     struct midpar_ClassPVec virt_bases; // every virtual base class. also points
                                         // to their definitions
-    struct midpar_VarDecl *var; // a class declaration can also act
-                                // as a variable declaration cuz why
-                                // tf not i guess.
-                                // class A {...} x, *y, *const z;
+    struct midpar_VarDecl *var;         // a class declaration can also act
+                                        // as a variable declaration cuz why
+                                        // tf not i guess.
+                                        // class A {...} x, *y, *const z;
     const char *name;
     midlex_TokenIter def_start; // the left curly '{'
     struct midsema_IdentPtr ident;

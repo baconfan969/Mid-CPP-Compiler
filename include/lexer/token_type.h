@@ -168,6 +168,8 @@ enum midlex_TokenType {
 #define MIDLEX_TTALIAS_L_ANGLE MIDLEX_TOKENTYPE_LT
 #define MIDLEX_TTALIAS_R_ANGLE MIDLEX_TOKENTYPE_GT
 
+const char *midlex_tok_type_to_str(enum midlex_TokenType type);
+
 #ifdef __cplusplus
 }
 #endif

@@ -15,6 +15,7 @@
 #include "parser/ast_log.h"
 #include "parser/type.h"
 #include "position.h"
+#include "sema/dump_json.h"
 #include "sema/scope.h"
 #include "symbol.h"
 #include "types.h"
@@ -222,6 +223,8 @@ int main(int argc, char **argv)
 
     if (midcmd_get_args()->ast_out)
         log_ast(midcmd_get_args()->ast_out, &root);
+    if (midcmd_get_args()->dump_ast)
+        midsema_dump_json(&root, stdout);
 
     // test_struct_lits(&root);
 
