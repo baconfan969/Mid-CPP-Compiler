@@ -8,6 +8,7 @@
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
+#include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/class.h"
 #include "parser/expr.h"
@@ -17,6 +18,7 @@
 #include "sema/class_lit.h"
 #include "sema/expr.h"
 #include "sema/expr_eval.h"
+#include "sema/func.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/type_conv.h"
@@ -2214,6 +2216,11 @@ bool midsema_type_is_func(const struct midpar_Type *type)
     return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_FUNC;
 }
 
+bool midsema_type_is_fptr(const struct midpar_Type *type)
+{
+    return midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_FPTR;
+}
+
 struct midpar_Type midsema_cv_unqualify_type(const struct midpar_Type *self)
 {
     struct midpar_Type ret = midpar_copy_type(self);
@@ -2494,6 +2501,266 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
     return ref_bind_rank_expr(dest, src, is_lv_ref, allow_user_defined_conv,
                               out_conv_func, scope, diags,
                               midsema_get_non_narrowing_explicit_conv_rank);
+}
+
+static struct midpar_Type *first_param_type(const struct midpar_FuncDecl *func)
+{
+    assert(func->params.len >= 1);
+    return &func->params.arr[0]->insts.arr[0]->type;
+}
+
+// doesn't apply user defined conversions.
+// returns whether or not it succeeded.
+static bool convert_to_first_param(const struct midpar_FuncDecl *func,
+                                   struct midpar_Expr *src,
+                                   const struct midsema_Scope *scope,
+                                   struct midpar_Allocators *allocs,
+                                   bool implicit)
+{
+    const struct midpar_Type *param_type = first_param_type(func);
+
+    enum midsema_TypeConvRank rank;
+    if (midsema_type_is_ref(param_type)) {
+        auto get_rank = implicit ? midsema_get_implicit_ref_bind_rank
+                                 : midsema_get_explicit_ref_bind_rank;
+        rank = get_rank(param_type, src, param_type->lv_ref, false, nullptr,
+                        scope, nullptr);
+    } else {
+        auto get_rank = implicit ? midsema_get_implicit_std_type_conv_rank
+                                 : midsema_get_explicit_std_type_conv_rank;
+        rank = get_rank(param_type, &src->ret, src->valtype, true);
+    }
+
+    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        return false;
+    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+        midsema_add_implicit_cast(param_type, src, nullptr, rank, scope,
+                                  allocs);
+    }
+
+    return true;
+}
+
+// inserts an implicit conversion from the return type of func to dest.
+// the implicit conversion gets inserted in src.
+// doesnt apply user defined conversions.
+// returns whether or not it succeeded.
+static bool convert_func_ret(const struct midpar_FuncDecl *func,
+                             const struct midpar_Type *dest,
+                             struct midpar_Expr *src, bool expects_prvalue,
+                             const struct midsema_Scope *scope,
+                             struct midpar_Allocators *allocs, bool implicit)
+{
+    enum midpar_ExprValueType val_cat = midsema_func_ret_val_cat(func);
+    auto get_rank = implicit ? midsema_get_implicit_conv_rank_ex
+                             : midsema_get_explicit_conv_rank_ex;
+    enum midsema_TypeConvRank rank =
+        get_rank(dest, &func->ret, val_cat, MIDPAR_GET_START(src),
+                 expects_prvalue, false, nullptr, scope, nullptr);
+
+    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        return false;
+    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+        midsema_add_implicit_cast(dest, src, nullptr, rank, scope, allocs);
+    }
+
+    return true;
+}
+
+// inserts an implicit ref bind conversion from the return type of func to dest.
+// the implicit conversion gets inserted in src.
+// doesnt apply user defined conversions.
+// returns whether or not it succeeded.
+static bool ref_bind_func_ret(const struct midpar_FuncDecl *func,
+                              const struct midpar_Type *dest,
+                              struct midpar_Expr *src, bool is_lv_ref,
+                              const struct midsema_Scope *scope,
+                              struct midpar_Allocators *allocs, bool implicit)
+{
+    enum midpar_ExprValueType val_cat = midsema_func_ret_val_cat(func);
+    auto get_rank = implicit ? midsema_get_implicit_ref_bind_rank_ex
+                             : midsema_get_explicit_ref_bind_rank_ex;
+    enum midsema_TypeConvRank rank =
+        get_rank(dest, &func->ret, val_cat, MIDPAR_GET_START(src), is_lv_ref,
+                 false, nullptr, scope, nullptr);
+
+    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        return false;
+    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+        midsema_add_implicit_cast(dest, src, nullptr, rank, scope, allocs);
+    }
+
+    return true;
+}
+
+static bool apply_conv_sequence(const struct midpar_Type *dest,
+                                struct midpar_Expr *src, bool expects_prvalue,
+                                bool allow_user_defined_conv,
+                                const struct midsema_Scope *scope,
+                                struct midpar_Allocators *allocs,
+                                struct mid_DiagVec *diags, bool implicit,
+                                bool non_narrowing)
+{
+    struct midpar_FuncDecl *conv;
+    auto get_rank =
+        implicit ? (non_narrowing ? midsema_get_non_narrowing_implicit_conv_rank
+                                  : midsema_get_implicit_conv_rank)
+                 : (non_narrowing ? midsema_get_non_narrowing_explicit_conv_rank
+                                  : midsema_get_explicit_conv_rank);
+    enum midsema_TypeConvRank rank =
+        get_rank(dest, src, expects_prvalue, allow_user_defined_conv, &conv,
+                 scope, diags);
+
+    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        MIDPAR_GET_ERR(src) = true;
+        return false;
+    } else if (rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION) {
+        if (midsema_func_is_ctor(conv)) {
+            assert(convert_to_first_param(conv, src, scope, allocs, implicit));
+            midsema_add_implicit_cast(dest, src, conv,
+                                      MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION,
+                                      scope, allocs);
+        } else {
+            midsema_add_implicit_cast(&conv->ret, src, conv,
+                                      MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION,
+                                      scope, allocs);
+            assert(convert_func_ret(conv, dest, src, expects_prvalue, scope,
+                                    allocs, implicit));
+        }
+    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+        midsema_add_implicit_cast(dest, src, nullptr, rank, scope, allocs);
+    }
+
+    return true;
+}
+
+static bool apply_ref_bind(const struct midpar_Type *dest,
+                           struct midpar_Expr *src, bool is_lv_ref,
+                           bool allow_user_defined_conv,
+                           const struct midsema_Scope *scope,
+                           struct midpar_Allocators *allocs,
+                           struct mid_DiagVec *diags, bool implicit,
+                           bool non_narrowing)
+{
+    struct midpar_FuncDecl *conv;
+    auto get_rank =
+        implicit
+            ? (non_narrowing ? midsema_get_non_narrowing_implicit_ref_bind_rank
+                             : midsema_get_implicit_ref_bind_rank)
+            : (non_narrowing ? midsema_get_non_narrowing_explicit_ref_bind_rank
+                             : midsema_get_explicit_ref_bind_rank);
+    enum midsema_TypeConvRank rank = get_rank(
+        dest, src, is_lv_ref, allow_user_defined_conv, &conv, scope, diags);
+
+    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+        MIDPAR_GET_ERR(src) = true;
+        return false;
+    } else if (rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION) {
+        if (midsema_func_is_ctor(conv)) {
+            assert(convert_to_first_param(conv, src, scope, allocs, implicit));
+            midsema_add_implicit_cast(dest, src, conv,
+                                      MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION,
+                                      scope, allocs);
+        } else {
+            midsema_add_implicit_cast(&conv->ret, src, conv,
+                                      MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION,
+                                      scope, allocs);
+            assert(ref_bind_func_ret(conv, dest, src, !is_lv_ref, scope, allocs,
+                                     implicit));
+        }
+    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
+        midsema_add_implicit_cast(dest, src, nullptr, rank, scope, allocs);
+    }
+
+    return true;
+}
+
+bool midsema_apply_implicit_conv_sequence(const struct midpar_Type *dest,
+                                          struct midpar_Expr *src,
+                                          bool expects_prvalue,
+                                          bool allow_user_defined_conv,
+                                          const struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags)
+{
+    return apply_conv_sequence(dest, src, expects_prvalue,
+                               allow_user_defined_conv, scope, allocs, diags,
+                               true, false);
+}
+
+bool midsema_apply_explicit_conv_sequence(const struct midpar_Type *dest,
+                                          struct midpar_Expr *src,
+                                          bool expects_prvalue,
+                                          bool allow_user_defined_conv,
+                                          const struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags)
+{
+    return apply_conv_sequence(dest, src, expects_prvalue,
+                               allow_user_defined_conv, scope, allocs, diags,
+                               false, false);
+}
+
+bool midsema_apply_non_narrowing_implicit_conv_sequence(
+    const struct midpar_Type *dest, struct midpar_Expr *src,
+    bool expects_prvalue, bool allow_user_defined_conv,
+    const struct midsema_Scope *scope, struct midpar_Allocators *allocs,
+    struct mid_DiagVec *diags)
+{
+    return apply_conv_sequence(dest, src, expects_prvalue,
+                               allow_user_defined_conv, scope, allocs, diags,
+                               true, true);
+}
+
+bool midsema_apply_non_narrowing_explicit_conv_sequence(
+    const struct midpar_Type *dest, struct midpar_Expr *src,
+    bool expects_prvalue, bool allow_user_defined_conv,
+    const struct midsema_Scope *scope, struct midpar_Allocators *allocs,
+    struct mid_DiagVec *diags)
+{
+    return apply_conv_sequence(dest, src, expects_prvalue,
+                               allow_user_defined_conv, scope, allocs, diags,
+                               false, true);
+}
+
+bool midsema_apply_implicit_ref_bind(const struct midpar_Type *dest,
+                                     struct midpar_Expr *src, bool is_lv_ref,
+                                     bool allow_user_defined_conv,
+                                     const struct midsema_Scope *scope,
+                                     struct midpar_Allocators *allocs,
+                                     struct mid_DiagVec *diags)
+{
+    return apply_ref_bind(dest, src, is_lv_ref, allow_user_defined_conv, scope,
+                          allocs, diags, true, false);
+}
+
+bool midsema_apply_explicit_ref_bind(const struct midpar_Type *dest,
+                                     struct midpar_Expr *src, bool is_lv_ref,
+                                     bool allow_user_defined_conv,
+                                     const struct midsema_Scope *scope,
+                                     struct midpar_Allocators *allocs,
+                                     struct mid_DiagVec *diags)
+{
+    return apply_ref_bind(dest, src, is_lv_ref, allow_user_defined_conv, scope,
+                          allocs, diags, false, false);
+}
+
+bool midsema_apply_non_narrowing_implicit_ref_bind(
+    const struct midpar_Type *dest, struct midpar_Expr *src, bool is_lv_ref,
+    bool allow_user_defined_conv, const struct midsema_Scope *scope,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+{
+    return apply_ref_bind(dest, src, is_lv_ref, allow_user_defined_conv, scope,
+                          allocs, diags, true, true);
+}
+
+bool midsema_apply_non_narrowing_explicit_ref_bind(
+    const struct midpar_Type *dest, struct midpar_Expr *src, bool is_lv_ref,
+    bool allow_user_defined_conv, const struct midsema_Scope *scope,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+{
+    return apply_ref_bind(dest, src, is_lv_ref, allow_user_defined_conv, scope,
+                          allocs, diags, false, true);
 }
 
 bool midsema_type_is_or_derives_from_base(const struct midpar_Type *type,

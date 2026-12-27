@@ -1,5 +1,6 @@
 #pragma once
 
+#include "parser/expr.h"
 #include "parser/func_decl.h"
 
 #ifdef __cplusplus
@@ -44,6 +45,9 @@ bool midsema_func_is_user_provided(const struct midpar_FuncDecl *self);
 // returns NULL if there isnt one
 struct midpar_FuncDecl *
 midsema_get_func_definition(const struct midpar_FuncDecl *self);
+// the value category of the function's return type
+enum midpar_ExprValueType
+midsema_func_ret_val_cat(const struct midpar_FuncDecl *self);
 
 #ifdef __cplusplus
 }

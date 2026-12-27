@@ -3,6 +3,7 @@
 #include "diag.h"
 #include "ints.h"
 #include "literal.h"
+#include "parser/allocator.h"
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
@@ -58,6 +59,7 @@ bool midsema_type_is_array_of_class(const struct midpar_Type *type);
 // is the type a (possibly multi-dimensional) array of a class type?
 bool midsema_type_is_n_dim_array_of_class(const struct midpar_Type *type);
 bool midsema_type_is_func(const struct midpar_Type *type);
+bool midsema_type_is_fptr(const struct midpar_Type *type);
 bool midsema_type_is_aggregate(const struct midpar_Type *type);
 // returns true if type and base both refer to the same class, or if type refers
 // to a class derived from base.
@@ -294,6 +296,66 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
     bool is_lv_ref, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_implicit_conv_sequence(const struct midpar_Type *dest,
+                                          struct midpar_Expr *src,
+                                          bool expects_prvalue,
+                                          bool allow_user_defined_conv,
+                                          const struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_explicit_conv_sequence(const struct midpar_Type *dest,
+                                          struct midpar_Expr *src,
+                                          bool expects_prvalue,
+                                          bool allow_user_defined_conv,
+                                          const struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_non_narrowing_implicit_conv_sequence(
+    const struct midpar_Type *dest, struct midpar_Expr *src,
+    bool expects_prvalue, bool allow_user_defined_conv,
+    const struct midsema_Scope *scope, struct midpar_Allocators *allocs,
+    struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_non_narrowing_explicit_conv_sequence(
+    const struct midpar_Type *dest, struct midpar_Expr *src,
+    bool expects_prvalue, bool allow_user_defined_conv,
+    const struct midsema_Scope *scope, struct midpar_Allocators *allocs,
+    struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_implicit_ref_bind(const struct midpar_Type *dest,
+                                     struct midpar_Expr *src, bool is_lv_ref,
+                                     bool allow_user_defined_conv,
+                                     const struct midsema_Scope *scope,
+                                     struct midpar_Allocators *allocs,
+                                     struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_explicit_ref_bind(const struct midpar_Type *dest,
+                                     struct midpar_Expr *src, bool is_lv_ref,
+                                     bool allow_user_defined_conv,
+                                     const struct midsema_Scope *scope,
+                                     struct midpar_Allocators *allocs,
+                                     struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_non_narrowing_implicit_ref_bind(
+    const struct midpar_Type *dest, struct midpar_Expr *src, bool is_lv_ref,
+    bool allow_user_defined_conv, const struct midsema_Scope *scope,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
+// sets src's error flag to true on failure.
+// also returns whether or not it succeeded.
+bool midsema_apply_non_narrowing_explicit_ref_bind(
+    const struct midpar_Type *dest, struct midpar_Expr *src, bool is_lv_ref,
+    bool allow_user_defined_conv, const struct midsema_Scope *scope,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
 
 // returns true on success, returns false if the type isn't constexpr default
 // initializable.

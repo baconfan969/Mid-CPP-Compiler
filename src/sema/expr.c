@@ -9,6 +9,7 @@
 #include "parser/expr_type.h"
 #include "parser/type.h"
 #include "sema/expr_eval.h"
+#include "sema/func.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
 #include "sema/typecheck.h"
@@ -365,6 +366,7 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
                                const struct midsema_Scope *scope,
                                struct midpar_Allocators *allocs)
 {
+    assert(rank != MIDSEMA_TYPE_CONV_EXACT_MATCH);
     // if a conv function is passed then this has to be a user defined
     // conversion, and vice versa
     assert((conv != nullptr) ==
@@ -375,6 +377,9 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
                 rank == MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH
             ? MIDPAR_EXPRVALUE_LVALUE
             : MIDPAR_EXPRVALUE_PRVALUE;
+
+    if (conv && !midsema_func_is_ctor(conv))
+        val_cat = midsema_func_ret_val_cat(conv);
 
     bool preserve_quals = rank == MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH;
 

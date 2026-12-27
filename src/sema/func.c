@@ -2,6 +2,7 @@
 #include "ints.h"
 #include "parser/ast.h"
 #include "parser/class.h"
+#include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
@@ -268,4 +269,17 @@ midsema_get_method_class(const struct midpar_FuncDecl *self)
     assert(parent->node->type == MIDPAR_ASTNODETYPE_CLASS);
 
     return &parent->node->class_;
+}
+
+enum midpar_ExprValueType
+midsema_func_ret_val_cat(const struct midpar_FuncDecl *self)
+{
+    if (midsema_type_is_func(&self->ret) || midsema_type_is_fptr(&self->ret))
+        return MIDPAR_EXPRVALUE_LVALUE;
+    else if (self->ret.lv_ref)
+        return MIDPAR_EXPRVALUE_LVALUE;
+    else if (self->ret.rv_ref)
+        return MIDPAR_EXPRVALUE_XVALUE;
+    else
+        return MIDPAR_EXPRVALUE_PRVALUE;
 }
