@@ -39,6 +39,15 @@ typedef enum midsema_TypeConvRank (*GetConvRank)(
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *,
     struct mid_DiagVec *);
 
+bool midsema_dquals_are_gteq(const struct midpar_TypeDataQual *lhs,
+                             const struct midpar_TypeDataQual *rhs)
+{
+    bool const_gteq = !rhs->is_const || lhs->is_const;
+    bool volatile_gteq = !rhs->is_volatile || lhs->is_volatile;
+
+    return const_gteq && volatile_gteq;
+}
+
 bool midsema_typespec_is_typecheckable(enum midpar_TypeSpec spec)
 {
     return spec != MIDPAR_TYPESPEC_TEMPLATED && spec != MIDPAR_TYPESPEC_UNKNOWN;
@@ -1673,7 +1682,7 @@ bool midsema_can_constexpr_implicit_cast_type(const struct midpar_Type *src,
 static bool func_types_are_same(const struct midpar_TypeFunc *a,
                                 const struct midpar_TypeFunc *b)
 {
-    return !memcmp(a, b, sizeof(*a));
+    return a->scope != b->scope || a->is_tor != b->is_tor || a->name != b->name;
 }
 
 static bool fptr_types_are_same(const struct midpar_TypeFPtr *a,
@@ -1687,7 +1696,14 @@ static bool fptr_types_are_same(const struct midpar_TypeFPtr *a,
         return false;
 
     for (mid_isize i = 0; i < a->params.len; ++i) {
-        if (!midsema_types_are_same(&a->params.arr[i], &b->params.arr[i]))
+        const struct midpar_Type *a_param = &a->params.arr[i];
+        const struct midpar_Type *b_param = &b->params.arr[i];
+
+        if (!midsema_types_have_same_base(a_param, b_param, true))
+            return false;
+        else if (a_param->lv_ref != b_param->lv_ref)
+            return false;
+        else if (a_param->rv_ref != b_param->rv_ref)
             return false;
     }
 
@@ -1697,8 +1713,6 @@ static bool fptr_types_are_same(const struct midpar_TypeFPtr *a,
 static bool array_types_are_same(const struct midpar_TypeArray *a,
                                  const struct midpar_TypeArray *b)
 {
-    if (!a->len_expr->constant || !b->len_expr->constant)
-        return false; // impossible to know so just assume they're not the same
     if (a->len != b->len)
         return false;
 
@@ -1735,6 +1749,36 @@ bool midsema_types_have_same_base(const struct midpar_Type *a,
         return fptr_types_are_same(a->fptr, b->fptr);
     else if (a->spec == MIDPAR_TYPESPEC_FUNC)
         return func_types_are_same(&a->func, &b->func);
+
+    return true;
+}
+
+bool midsema_type_is_ref_related(const struct midpar_Type *a,
+                                 const struct midpar_Type *b)
+{
+    if (midsema_types_have_same_base(a, b, true))
+        return true;
+
+    return midsema_type_is_or_derives_from_base(a, b);
+}
+
+bool midsema_types_are_similar(const struct midpar_Type *a,
+                               const struct midpar_Type *b)
+{
+    if (midsema_n_indir(a) != midsema_n_indir(b))
+        return false;
+    else if (a->spec != b->spec)
+        return false;
+
+    if (a->spec == MIDPAR_TYPESPEC_ARRAY)
+        return midsema_types_are_similar(&a->array->elem, &b->array->elem);
+    else if (a->spec == MIDPAR_TYPESPEC_FPTR)
+        return fptr_types_are_same(a->fptr, b->fptr);
+    else if (a->spec == MIDPAR_TYPESPEC_FUNC)
+        return func_types_are_same(&a->func, &b->func);
+    else if (midsema_typespec_is_named(a->spec))
+        return named_types_are_same(midsema_deref_identptr(&a->named),
+                                    midsema_deref_identptr(&b->named));
 
     return true;
 }
@@ -1992,7 +2036,7 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_conv_rank(
     return rank;
 }
 
-static struct midpar_Type arr_to_ptr_conv(const struct midpar_Type *arr)
+struct midpar_Type midsema_conv_arr_to_ptr(const struct midpar_Type *arr)
 {
     struct midpar_Type ptr = midpar_copy_type(&arr->array->elem);
     midgen_dyninsert(&ptr.dquals, 0, (struct midpar_TypeDataQual){});
@@ -2096,6 +2140,153 @@ static bool can_do_qual_conversion(const struct midpar_Type *dest,
     return true;
 }
 
+bool midsema_type_is_object(const struct midpar_Type *type)
+{
+    return !midsema_type_is_void(type) && !midsema_type_is_func(type) &&
+           !midsema_type_is_ref(type);
+}
+
+bool midsema_type_is_object_ptr(const struct midpar_Type *type)
+{
+    if (midsema_n_indir(type) == 0)
+        return false;
+    else if (midsema_n_indir(type) > 1)
+        return true;
+
+    return type->spec != MIDPAR_TYPESPEC_VOID &&
+           type->spec != MIDPAR_TYPESPEC_FUNC;
+}
+
+struct midpar_TypeDataQual
+midsema_combine_dquals(const struct midpar_TypeDataQual *a,
+                       const struct midpar_TypeDataQual *b)
+{
+    return (struct midpar_TypeDataQual){
+        .is_const = a->is_const || b->is_const,
+        .is_volatile = a->is_volatile || b->is_volatile,
+    };
+}
+
+struct midpar_Type midsema_qual_combine_types(const struct midpar_Type *a,
+                                              const struct midpar_Type *b)
+{
+    struct midpar_Type ret =
+        midpar_create_simple_type(MIDPAR_TYPESPEC_INVALID, 0);
+
+    struct midpar_Type *cur = &ret;
+
+    mid_isize a_i = 1, b_i = 1;
+    for (; a_i < a->dquals.len && b_i < b->dquals.len; ++a_i, ++b_i) {
+        struct midpar_TypeDataQual comb =
+            midsema_combine_dquals(&a->dquals.arr[a_i], &b->dquals.arr[b_i]);
+        midgen_dynpush(&cur->dquals, comb);
+
+        bool a_is_unknown_len_arr =
+            a->spec == MIDPAR_TYPESPEC_ARRAY && a->array->len < 0;
+        bool b_is_unknown_len_arr =
+            b->spec == MIDPAR_TYPESPEC_ARRAY && b->array->len < 0;
+
+        bool a_reached_arr = false;
+        if (a_i == a->dquals.len - 1 && a_is_unknown_len_arr) {
+            a = &a->array->elem;
+            a_i = 0;
+            a_reached_arr = true;
+        }
+
+        bool b_reached_arr = false;
+        if (b_i == b->dquals.len - 1 && b_is_unknown_len_arr) {
+            b = &b->array->elem;
+            b_i = 0;
+            b_reached_arr = true;
+        }
+
+        if (a_reached_arr || b_reached_arr) {
+            cur->spec = MIDPAR_TYPESPEC_ARRAY;
+            cur->array = mid_calloc(1, sizeof(*cur->array));
+            cur->array->len = -1;
+            cur = &cur->array->elem;
+        }
+    }
+
+    bool a_reached_end = a_i == a->dquals.len;
+    bool b_reached_end = b_i == b->dquals.len;
+    assert(a_reached_end && b_reached_end &&
+           "a and b dont have the same number of dquals");
+
+    midpar_copy_type_base(cur, a);
+    return ret;
+}
+
+bool midsema_composite_ptr(struct midpar_Type *out_dest,
+                           const struct midpar_Expr *a,
+                           const struct midpar_Expr *b)
+{
+    if (out_dest)
+        *out_dest = (struct midpar_Type){};
+
+    struct midpar_Type deref_a = {}, deref_b = {};
+
+    bool a_nullptr = midsema_is_null_pointer_constant(a);
+    bool b_nullptr = midsema_is_null_pointer_constant(b);
+
+    if (a_nullptr && b_nullptr) {
+        if (out_dest)
+            *out_dest = midpar_create_simple_type(MIDPAR_TYPESPEC_NULLPTR, 0);
+        goto success;
+    } else if (a_nullptr) {
+        if (out_dest)
+            *out_dest = midpar_copy_type(&b->ret);
+        goto success;
+    } else if (b_nullptr) {
+        if (out_dest)
+            *out_dest = midpar_copy_type(&a->ret);
+        goto success;
+    }
+
+    bool a_void_ptr = midsema_type_is_void_ptr(&a->ret);
+    bool b_void_ptr = midsema_type_is_void_ptr(&b->ret);
+    bool a_obj_ptr = midsema_type_is_object_ptr(&a->ret);
+    bool b_obj_ptr = midsema_type_is_object_ptr(&b->ret);
+
+    if ((a_void_ptr && (b_void_ptr || b_obj_ptr)) ||
+        (b_void_ptr && (a_void_ptr || a_obj_ptr))) {
+        if (out_dest) {
+            *out_dest = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 1);
+            out_dest->dquals.arr[1] = midsema_combine_dquals(
+                &a->ret.dquals.arr[1], &b->ret.dquals.arr[1]);
+        }
+        goto success;
+    }
+
+    deref_a = midsema_deref_type(&a->ret, nullptr);
+    deref_b = midsema_deref_type(&b->ret, nullptr);
+
+    if (midsema_type_is_ref_related(&deref_a, &deref_b)) {
+        if (out_dest)
+            *out_dest = midsema_qual_combine_types(&a->ret, &b->ret);
+        goto success;
+    } else if (midsema_type_is_ref_related(&deref_b, &deref_a)) {
+        if (out_dest)
+            *out_dest = midsema_qual_combine_types(&b->ret, &a->ret);
+        goto success;
+    }
+
+    if (midsema_types_are_similar(&a->ret, &b->ret)) {
+        if (out_dest)
+            *out_dest = midsema_qual_combine_types(&a->ret, &b->ret);
+        goto success;
+    }
+
+    midpar_type_deinit(&deref_b);
+    midpar_type_deinit(&deref_a);
+    return false;
+
+success:
+    midpar_type_deinit(&deref_b);
+    midpar_type_deinit(&deref_a);
+    return true;
+}
+
 // out_conv_type            - the converted to type, can NOT be NULL.
 // returns:
 // MIDSEMA_TYPE_CONV_EXACT_MATCH    - if the type was unchanged (excluding cv
@@ -2104,8 +2295,8 @@ static bool can_do_qual_conversion(const struct midpar_Type *dest,
 //                                        decay).
 // MIDSEMA_TYPE_CONV_FAILURE        - if the conversion failed.
 static enum midsema_TypeConvRank
-lvalue_to_rvalue_conv(const struct midpar_Type *type,
-                      struct midpar_Type *out_conv_type)
+lvalue_transform(const struct midpar_Type *type,
+                 struct midpar_Type *out_conv_type)
 {
     *out_conv_type = (struct midpar_Type){};
 
@@ -2113,7 +2304,7 @@ lvalue_to_rvalue_conv(const struct midpar_Type *type,
         // FIXME: implement func to fptr conversion
         return MIDSEMA_TYPE_CONV_FAILURE;
     } else if (midsema_type_is_array(type)) {
-        *out_conv_type = arr_to_ptr_conv(type);
+        *out_conv_type = midsema_conv_arr_to_ptr(type);
         return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
     } else {
         if (midsema_type_is_incomplete(type))
@@ -2124,6 +2315,12 @@ lvalue_to_rvalue_conv(const struct midpar_Type *type,
             *out_conv_type = midsema_cv_unqualify_type(type);
         return MIDSEMA_TYPE_CONV_EXACT_MATCH;
     }
+}
+
+bool midsema_lvalue_transform(struct midpar_Type *out_dest,
+                              const struct midpar_Type *src)
+{
+    return lvalue_transform(src, out_dest) != MIDSEMA_TYPE_CONV_FAILURE;
 }
 
 static bool can_conv_to_bool(const struct midpar_Type *src,
@@ -2149,8 +2346,7 @@ static enum midsema_TypeConvRank get_std_type_conv_rank(
     struct midpar_Type cur = {};
 
     if (expects_prvalue && midsema_is_glvalue(src_val_cat)) {
-        enum midsema_TypeConvRank cat_conv_rank =
-            lvalue_to_rvalue_conv(src, &cur);
+        enum midsema_TypeConvRank cat_conv_rank = lvalue_transform(src, &cur);
         if (cat_conv_rank == MIDSEMA_TYPE_CONV_FAILURE) {
             goto end;
         } else if (midsema_types_have_same_base(dest, &cur, true)) {
@@ -2593,6 +2789,7 @@ static bool ref_bind_func_ret(const struct midpar_FuncDecl *func,
     return true;
 }
 
+// diags                - optional.
 static bool apply_conv_sequence(const struct midpar_Type *dest,
                                 struct midpar_Expr *src, bool expects_prvalue,
                                 bool allow_user_defined_conv,
@@ -2612,7 +2809,6 @@ static bool apply_conv_sequence(const struct midpar_Type *dest,
                  scope, diags);
 
     if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
-        MIDPAR_GET_ERR(src) = true;
         return false;
     } else if (rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION) {
         if (midsema_func_is_ctor(conv)) {
@@ -2653,7 +2849,6 @@ static bool apply_ref_bind(const struct midpar_Type *dest,
         dest, src, is_lv_ref, allow_user_defined_conv, &conv, scope, diags);
 
     if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
-        MIDPAR_GET_ERR(src) = true;
         return false;
     } else if (rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION) {
         if (midsema_func_is_ctor(conv)) {

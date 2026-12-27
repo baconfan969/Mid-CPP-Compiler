@@ -152,7 +152,11 @@ struct midpar_Type midpar_parse_type_no_base(
     const struct midpar_Type *base, struct midsema_Scope *scope,
     midlex_TokenIter *out_declname, bool is_type_id,
     struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
-struct midpar_Type midpar_copy_type(const struct midpar_Type *type);
+struct midpar_Type midpar_copy_type(const struct midpar_Type *src);
+// copies the type spec and associated info of src while leaving the rest of
+// dest untouched.
+void midpar_copy_type_base(struct midpar_Type *dest,
+                           const struct midpar_Type *src);
 struct midpar_TypeFPtr
 midpar_copy_fptr_type(const struct midpar_TypeFPtr *type);
 struct midpar_TypeArray

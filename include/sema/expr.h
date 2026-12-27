@@ -33,6 +33,9 @@ bool midsema_is_assignment(enum midpar_ExprType type);
 bool midsema_is_memb_sel(enum midpar_ExprType type);
 bool midsema_is_cast(enum midpar_ExprType type);
 
+// either a prvalue of std::nullptr_t or the integer literal 0
+bool midsema_is_null_pointer_constant(const struct midpar_Expr *expr);
+
 bool midsema_op_has_side_effects(enum midpar_ExprType type);
 
 enum midlit_ValueKind midsema_lit_expr_value_kind(enum midpar_ExprType type);

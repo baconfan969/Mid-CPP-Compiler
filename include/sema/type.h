@@ -13,6 +13,13 @@
 extern "C" {
 #endif
 
+// returns whether lhs is more restrictive than rhs
+bool midsema_dquals_are_gteq(const struct midpar_TypeDataQual *lhs,
+                             const struct midpar_TypeDataQual *rhs);
+struct midpar_TypeDataQual
+midsema_combine_dquals(const struct midpar_TypeDataQual *a,
+                       const struct midpar_TypeDataQual *b);
+
 bool midsema_typespec_is_typecheckable(enum midpar_TypeSpec spec);
 bool midsema_typespec_is_named(enum midpar_TypeSpec spec);
 enum midpar_TypeSpec midsema_toktype_to_typespec(enum midlex_TokenType type);
@@ -23,8 +30,10 @@ bool midsema_typespec_is_unsigned_integral(enum midpar_TypeSpec spec);
 bool midsema_typespec_is_floating(enum midpar_TypeSpec spec);
 
 mid_isize midsema_n_indir(const struct midpar_Type *type);
+// out_failed           - optional.
 struct midpar_Type midsema_ref_type(const struct midpar_Type *type,
                                     bool *out_failed);
+// out_failed           - optional.
 struct midpar_Type midsema_deref_type(const struct midpar_Type *type,
                                       bool *out_failed);
 
@@ -35,6 +44,9 @@ char *midsema_type_declarator_to_str(const struct midpar_Type *type,
 // decl_name        - can be NULL if there is no name, like for type-ids.
 char *midsema_type_to_str(const struct midpar_Type *type, const char *name);
 
+// NOTE: not commutative
+bool midsema_type_is_ref_related(const struct midpar_Type *a,
+                                 const struct midpar_Type *b);
 bool midsema_type_is_const(const struct midpar_Type *type);
 bool midsema_type_is_volatile(const struct midpar_Type *type);
 bool midsema_type_is_incomplete(const struct midpar_Type *type);
@@ -61,6 +73,8 @@ bool midsema_type_is_n_dim_array_of_class(const struct midpar_Type *type);
 bool midsema_type_is_func(const struct midpar_Type *type);
 bool midsema_type_is_fptr(const struct midpar_Type *type);
 bool midsema_type_is_aggregate(const struct midpar_Type *type);
+bool midsema_type_is_object(const struct midpar_Type *type);
+bool midsema_type_is_object_ptr(const struct midpar_Type *type);
 // returns true if type and base both refer to the same class, or if type refers
 // to a class derived from base.
 bool midsema_type_is_or_derives_from_base(const struct midpar_Type *type,
@@ -98,6 +112,8 @@ bool midsema_types_are_same(const struct midpar_Type *a,
 bool midsema_types_have_same_base(const struct midpar_Type *a,
                                   const struct midpar_Type *b,
                                   bool ignore_top_level_dqual);
+bool midsema_types_are_similar(const struct midpar_Type *a,
+                               const struct midpar_Type *b);
 
 bool midsema_type_has_trivial_dtor(const struct midpar_Type *type);
 
@@ -119,6 +135,22 @@ struct mid_APInt midsema_integral_typespec_min(enum midpar_TypeSpec spec);
 int32_t midsema_typespec_conv_rank(enum midpar_TypeSpec spec);
 enum midpar_TypeSpec midsema_integral_typespec_prom(enum midpar_TypeSpec spec);
 
+struct midpar_Type midsema_qual_combine_types(const struct midpar_Type *a,
+                                              const struct midpar_Type *b);
+
+// returns whether or not a composite ptr exists.
+// out_dest                 - optional. the type of the composite ptr
+bool midsema_composite_ptr(struct midpar_Type *out_dest,
+                           const struct midpar_Expr *a,
+                           const struct midpar_Expr *b);
+
+struct midpar_Type midsema_conv_arr_to_ptr(const struct midpar_Type *arr);
+// applies either an lvalue to rvalue, an array to ptr or a func to ptr
+// conversion to convert src to an rvalue.
+// returns whether or not the transformation could be done.
+// out_dest                 - required.
+bool midsema_lvalue_transform(struct midpar_Type *out_dest,
+                              const struct midpar_Type *src);
 // NOTE: ignores references. if dest is a reference use the reference binding
 //       rank functions instead.
 // expects_prvalue          - does the destination specifically expect a
@@ -296,8 +328,8 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
     bool is_lv_ref, bool allow_user_defined_conv,
     struct midpar_FuncDecl **out_conv_func, const struct midsema_Scope *scope,
     struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_implicit_conv_sequence(const struct midpar_Type *dest,
                                           struct midpar_Expr *src,
                                           bool expects_prvalue,
@@ -305,8 +337,8 @@ bool midsema_apply_implicit_conv_sequence(const struct midpar_Type *dest,
                                           const struct midsema_Scope *scope,
                                           struct midpar_Allocators *allocs,
                                           struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_explicit_conv_sequence(const struct midpar_Type *dest,
                                           struct midpar_Expr *src,
                                           bool expects_prvalue,
@@ -314,44 +346,44 @@ bool midsema_apply_explicit_conv_sequence(const struct midpar_Type *dest,
                                           const struct midsema_Scope *scope,
                                           struct midpar_Allocators *allocs,
                                           struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_non_narrowing_implicit_conv_sequence(
     const struct midpar_Type *dest, struct midpar_Expr *src,
     bool expects_prvalue, bool allow_user_defined_conv,
     const struct midsema_Scope *scope, struct midpar_Allocators *allocs,
     struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_non_narrowing_explicit_conv_sequence(
     const struct midpar_Type *dest, struct midpar_Expr *src,
     bool expects_prvalue, bool allow_user_defined_conv,
     const struct midsema_Scope *scope, struct midpar_Allocators *allocs,
     struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_implicit_ref_bind(const struct midpar_Type *dest,
                                      struct midpar_Expr *src, bool is_lv_ref,
                                      bool allow_user_defined_conv,
                                      const struct midsema_Scope *scope,
                                      struct midpar_Allocators *allocs,
                                      struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_explicit_ref_bind(const struct midpar_Type *dest,
                                      struct midpar_Expr *src, bool is_lv_ref,
                                      bool allow_user_defined_conv,
                                      const struct midsema_Scope *scope,
                                      struct midpar_Allocators *allocs,
                                      struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_non_narrowing_implicit_ref_bind(
     const struct midpar_Type *dest, struct midpar_Expr *src, bool is_lv_ref,
     bool allow_user_defined_conv, const struct midsema_Scope *scope,
     struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
-// sets src's error flag to true on failure.
-// also returns whether or not it succeeded.
+// returns whether or not it succeeded.
+// diags                - optional.
 bool midsema_apply_non_narrowing_explicit_ref_bind(
     const struct midpar_Type *dest, struct midpar_Expr *src, bool is_lv_ref,
     bool allow_user_defined_conv, const struct midsema_Scope *scope,

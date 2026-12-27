@@ -291,6 +291,24 @@ create_bin_op(struct midpar_ASTNode *parent, const struct midlex_Token *tok,
     return ret;
 }
 
+static struct midpar_Expr *
+create_tri_op(struct midpar_ASTNode *parent, const struct midlex_Token *tok,
+              enum midpar_ExprType type, struct midpar_Expr *e1,
+              struct midpar_Expr *e2, struct midpar_Expr *e3,
+              struct midpar_Allocators *allocs)
+{
+    struct midpar_Expr *ret = create_expr_node(parent, tok, allocs);
+    MIDPAR_GET_PARENT(e1) = MIDPAR_GET_NODE(ret);
+    MIDPAR_GET_PARENT(e2) = MIDPAR_GET_NODE(ret);
+    MIDPAR_GET_PARENT(e3) = MIDPAR_GET_NODE(ret);
+    *ret = (struct midpar_Expr){.info.tri.args[0] = e1,
+                                .info.tri.args[1] = e2,
+                                .info.tri.args[2] = e3,
+                                .type = type};
+
+    return ret;
+}
+
 // start points to the lhs of the scope res
 static struct midpar_Expr *parse_identifier(struct midpar_ASTNode *parent,
                                             midlex_TokenIter start,
@@ -805,6 +823,7 @@ parse_assignment(struct midpar_ASTNode *parent, midlex_TokenIter start,
         MIDLEX_TOKENTYPE_AND_ASSIGN,
         MIDLEX_TOKENTYPE_XOR_ASSIGN,
         MIDLEX_TOKENTYPE_OR_ASSIGN,
+        MIDLEX_TOKENTYPE_CONDITIONAL,
     };
 
     enum midpar_ExprType translations[] = {
@@ -819,6 +838,7 @@ parse_assignment(struct midpar_ASTNode *parent, midlex_TokenIter start,
         MIDPAR_EXPRTYPE_AND_ASSIGN,
         MIDPAR_EXPRTYPE_XOR_ASSIGN,
         MIDPAR_EXPRTYPE_OR_ASSIGN,
+        MIDPAR_EXPRTYPE_CONDITIONAL,
     };
 
     mid_isize n_valids = MID_ARRLEN(valid_toks);
@@ -835,7 +855,20 @@ parse_assignment(struct midpar_ASTNode *parent, midlex_TokenIter start,
 
         enum midpar_ExprType type =
             translate_tok_type(op->type, valid_toks, translations, n_valids);
-        lhs = create_bin_op(parent, op, type, lhs, rhs, allocs);
+
+        if (type == MIDPAR_EXPRTYPE_CONDITIONAL) {
+            struct midpar_Expr *e3;
+            if (cur->type != MIDLEX_TOKENTYPE_COLON) {
+                e3 = create_err_expr_node(parent, cur, allocs);
+                midgen_dynpush(diags, middiag_expected_token_err("':'", cur));
+            } else {
+                e3 = parse_assignment(parent, cur + 1, &cur, scope, allocs,
+                                      diags);
+            }
+            lhs = create_tri_op(parent, op, type, lhs, rhs, e3, allocs);
+        } else {
+            lhs = create_bin_op(parent, op, type, lhs, rhs, allocs);
+        }
     }
 
     *out_end = cur;

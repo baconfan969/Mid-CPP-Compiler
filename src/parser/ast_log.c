@@ -198,6 +198,12 @@ static void log_generic_expr(const struct midpar_Expr *expr, FILE *out)
         log_expr(expr->info.bin.lhs, out);
         fprintf(out, ", ");
         log_expr(expr->info.bin.rhs, out);
+    } else if (midsema_is_ternaryop(expr->type)) {
+        for (int i = 0; i < MID_SARRLEN(expr->info.tri.args); ++i) {
+            if (i > 0)
+                fprintf(out, ", ");
+            log_expr(expr->info.tri.args[i], out);
+        }
     } else {
         log_initializer_list(&MIDPAR_EXPRSPAN(expr->info.args), out);
     }

@@ -892,12 +892,444 @@ static void typecheck_comma_expr(struct midpar_Expr *expr)
     expr->ret = midpar_copy_type(&rhs->ret);
 }
 
-static void typecheck_conditional_expr(struct midpar_Expr *expr,
+static struct mid_Diag
+no_contextual_conv_to_bool_err(const struct midpar_Type *src,
+                               const struct midlex_Token *tok)
+{
+    char *src_str = midsema_type_to_str(src, nullptr);
+
+    struct mid_Diag diag = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "no contextual conversion from type '%s' to bool", src_str);
+
+    free(src_str);
+    return diag;
+}
+
+static enum midpar_TypeSpec arith_prom_typespec(enum midpar_TypeSpec spec)
+{
+    if (midsema_typespec_is_integral(spec))
+        return midsema_integral_typespec_prom(spec);
+    else if (midsema_typespec_is_floating(spec))
+        return spec;
+    else
+        MID_CRASH("can't promote type spec");
+}
+
+static struct midpar_Type arith_prom_type(struct midpar_Type *type)
+{
+    struct midpar_Type ret = midpar_copy_type(type);
+    ret.spec = arith_prom_typespec(ret.spec);
+    return ret;
+}
+
+static bool is_ptr_arith_op(enum midpar_ExprType op)
+{
+    return op == MIDPAR_EXPRTYPE_ADD || op == MIDPAR_EXPRTYPE_SUB;
+}
+
+static bool is_flt_arith_op(enum midpar_ExprType op)
+{
+    return op == MIDPAR_EXPRTYPE_ADD || op == MIDPAR_EXPRTYPE_SUB ||
+           op == MIDPAR_EXPRTYPE_MUL || op == MIDPAR_EXPRTYPE_DIV ||
+           op == MIDPAR_EXPRTYPE_UNARY_PLUS ||
+           op == MIDPAR_EXPRTYPE_UNARY_MINUS;
+}
+
+// returns true on success, false on failure.
+// out_type                 - required. the resulting type of the arithmetic
+//                            promotion.
+static bool apply_implicit_unary_arith_conv(struct midpar_Expr *child,
+                                            const struct midsema_Scope *scope,
+                                            struct midpar_Allocators *allocs,
+                                            struct mid_DiagVec *diags,
+                                            struct midpar_Type *out_type)
+{
+    *out_type = arith_prom_type(&child->ret);
+
+    if (!midsema_apply_implicit_conv_sequence(out_type, child, true, true,
+                                              scope, allocs, diags)) {
+        midpar_type_deinit(out_type);
+        *out_type = (struct midpar_Type){};
+        return false;
+    }
+
+    return true;
+}
+
+// returns true on success, false on failure.
+// out_type                 - required. the resulting type of the arithmetic
+//                            promotion.
+static bool apply_implicit_bin_arith_conv(struct midpar_Expr *lhs,
+                                          struct midpar_Expr *rhs,
+                                          const struct midsema_Scope *scope,
+                                          struct midpar_Allocators *allocs,
+                                          struct mid_DiagVec *diags,
+                                          struct midpar_Type *out_type)
+{
+    int32_t lhs_rank =
+        midsema_typespec_conv_rank(arith_prom_typespec(lhs->ret.spec));
+    int32_t rhs_rank =
+        midsema_typespec_conv_rank(arith_prom_typespec(rhs->ret.spec));
+    *out_type = lhs_rank > rhs_rank ? arith_prom_type(&lhs->ret)
+                                    : arith_prom_type(&rhs->ret);
+
+    if (!midsema_apply_implicit_conv_sequence(out_type, lhs, true, true, scope,
+                                              allocs, diags)) {
+        midpar_type_deinit(out_type);
+        *out_type = (struct midpar_Type){};
+        return false;
+    }
+
+    if (!midsema_apply_implicit_conv_sequence(out_type, rhs, true, true, scope,
+                                              allocs, diags)) {
+        midpar_type_deinit(out_type);
+        *out_type = (struct midpar_Type){};
+        return false;
+    }
+
+    return true;
+}
+
+static void conv_cond_e1_to_bool(struct midpar_Expr *cond,
+                                 const struct midsema_Scope *scope,
+                                 struct midpar_Allocators *allocs,
+                                 struct mid_DiagVec *diags)
+{
+    struct midpar_Type boolean =
+        midpar_create_simple_type(MIDPAR_TYPESPEC_BOOL, 0);
+
+    struct midpar_Expr *e1 = cond->info.tri.args[0];
+
+    if (!midsema_apply_explicit_conv_sequence(&boolean, e1, true, true, scope,
+                                              allocs, diags)) {
+        midgen_dynpush(diags, no_contextual_conv_to_bool_err(
+                                  &e1->ret, MIDPAR_GET_START(e1)));
+        set_err(cond);
+    }
+
+    midpar_type_deinit(&boolean);
+}
+
+static struct mid_Diag type_mismatch_in_cond_err(const struct midpar_Expr *cond)
+{
+    char *e2_str = midsema_type_to_str(&cond->info.tri.args[1]->ret, nullptr);
+    char *e3_str = midsema_type_to_str(&cond->info.tri.args[2]->ret, nullptr);
+
+    struct mid_Diag diag = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(cond),
+        "can't supply operand types '%s' and '%s' to a conditional operator",
+        e2_str, e3_str);
+
+    free(e3_str);
+    free(e2_str);
+    return diag;
+}
+
+// if true, proceed to stage 2, otherwise end the sequence
+static bool conditional_stage_1(struct midpar_Expr *cond,
+                                struct midpar_Expr *e2, struct midpar_Expr *e3,
+                                struct mid_DiagVec *diags)
+{
+    bool e2_void = midsema_type_is_void(&e2->ret);
+    bool e3_void = midsema_type_is_void(&e3->ret);
+
+    if (e2_void && e3_void) {
+        cond->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 0);
+        cond->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+        return true;
+    } else if (e2_void) {
+        if (e2->type == MIDPAR_EXPRTYPE_THROW) {
+            cond->ret = midpar_copy_type(&e3->ret);
+            cond->valtype = e3->valtype;
+        } else {
+            midgen_dynpush(diags, type_mismatch_in_cond_err(cond));
+            set_err(cond);
+        }
+        return true;
+    } else if (e3_void) {
+        if (e3->type == MIDPAR_EXPRTYPE_THROW) {
+            cond->ret = midpar_copy_type(&e2->ret);
+            cond->valtype = e2->valtype;
+        } else {
+            midgen_dynpush(diags, type_mismatch_in_cond_err(cond));
+            set_err(cond);
+        }
+        return true;
+    } else {
+        return false;
+    }
+}
+
+// if true, proceed to stage 3, otherwise proceed to stage 4
+static bool conditional_stage_2(struct midpar_Expr *e2, struct midpar_Expr *e3)
+{
+    if (midsema_types_are_same(&e2->ret, &e3->ret))
+        return false;
+
+    if (midsema_type_is_class(&e2->ret) || midsema_type_is_class(&e3->ret))
+        return false;
+
+    bool glvals =
+        midsema_is_glvalue(e2->valtype) && midsema_is_glvalue(e3->valtype);
+    if (glvals && e2->valtype == e3->valtype &&
+        midsema_types_are_similar(&e2->ret, &e3->ret)) {
+        return false;
+    }
+
+    return true;
+}
+
+enum CondConvSequence {
+    CONDITIONAL_CONV_FAILURE,
+    CONDITIONAL_CONV_TY_LVALUE_REF,
+    CONDITIONAL_CONV_TY_RVALUE_REF,
+    CONDITIONAL_CONV_TY,
+    CONDITIONAL_CONV_TY_WITH_CV_OF_TX,
+    CONDITIONAL_CONV_Z,
+};
+
+static enum CondConvSequence
+check_cond_conv_sequence(struct midpar_Expr *x, struct midpar_Expr *y,
+                         const struct midsema_Scope *scope)
+{
+    if (midsema_is_glvalue(y->valtype)) {
+        bool lvalue = y->valtype == MIDPAR_EXPRVALUE_LVALUE;
+
+        enum midsema_TypeConvRank rank = midsema_get_implicit_ref_bind_rank(
+            &y->ret, x, lvalue, true, nullptr, scope, nullptr);
+        if (rank != MIDSEMA_TYPE_CONV_FAILURE)
+            return lvalue ? CONDITIONAL_CONV_TY_LVALUE_REF
+                          : CONDITIONAL_CONV_TY_RVALUE_REF;
+    }
+
+    bool tx_class = midsema_type_is_class(&x->ret);
+    bool ty_class = midsema_type_is_class(&y->ret);
+    if (!tx_class && !ty_class)
+        return CONDITIONAL_CONV_FAILURE;
+
+    bool both_class = tx_class && ty_class;
+    if (both_class && midsema_are_identptrs_eq(&x->ret.named, &y->ret.named)) {
+        return midsema_dquals_are_gteq(&y->ret.dquals.arr[0],
+                                       &x->ret.dquals.arr[0])
+                   ? CONDITIONAL_CONV_TY
+                   : CONDITIONAL_CONV_FAILURE;
+    } else if (midsema_type_is_or_derives_from_base(&y->ret, &x->ret)) {
+        return CONDITIONAL_CONV_TY_WITH_CV_OF_TX;
+    } else {
+        return CONDITIONAL_CONV_Z;
+    }
+}
+
+static void perform_cond_conv_sequence(struct midpar_Expr *x,
+                                       struct midpar_Expr *y,
+                                       enum CondConvSequence sequence,
+                                       const struct midsema_Scope *scope,
+                                       struct midpar_Allocators *allocs)
+{
+    switch (sequence) {
+    case CONDITIONAL_CONV_TY:
+        assert(midsema_apply_implicit_conv_sequence(&y->ret, x, true, true,
+                                                    scope, allocs, nullptr));
+        break;
+
+    case CONDITIONAL_CONV_TY_LVALUE_REF:
+        assert(midsema_apply_implicit_ref_bind(&y->ret, x, true, true, scope,
+                                               allocs, nullptr));
+        break;
+
+    case CONDITIONAL_CONV_TY_RVALUE_REF:
+        assert(midsema_apply_implicit_ref_bind(&y->ret, x, false, true, scope,
+                                               allocs, nullptr));
+        break;
+
+    case CONDITIONAL_CONV_TY_WITH_CV_OF_TX: {
+        struct midpar_Type tmp = midpar_copy_type(&y->ret);
+        tmp.dquals.arr[0] = x->ret.dquals.arr[0];
+        assert(midsema_apply_implicit_conv_sequence(&tmp, x, true, true, scope,
+                                                    allocs, nullptr));
+        midpar_type_deinit(&tmp);
+    } break;
+
+    case CONDITIONAL_CONV_Z: {
+        struct midpar_Type z;
+        assert(midsema_lvalue_transform(&z, &y->ret));
+        assert(midsema_apply_implicit_conv_sequence(&z, x, true, true, scope,
+                                                    allocs, nullptr));
+        midpar_type_deinit(&z);
+    } break;
+
+    case CONDITIONAL_CONV_FAILURE:
+        MID_CRASH("cant perform conditional operator conv sequence");
+    }
+}
+
+// if false, proceed to stage 4
+static bool conditional_stage_3(struct midpar_Expr *cond,
+                                struct midpar_Expr *e2, struct midpar_Expr *e3,
+                                const struct midsema_Scope *scope,
+                                struct midpar_Allocators *allocs,
+                                struct mid_DiagVec *diags)
+{
+    enum CondConvSequence e2_to_e3 = check_cond_conv_sequence(e2, e3, scope);
+    enum CondConvSequence e3_to_e2 = check_cond_conv_sequence(e3, e2, scope);
+
+    bool a_success = e2_to_e3 != CONDITIONAL_CONV_FAILURE;
+    bool b_success = e3_to_e2 != CONDITIONAL_CONV_FAILURE;
+    if (!a_success && !b_success)
+        return false;
+
+    if (a_success && b_success) {
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(cond),
+                                  "ambiguous implicit conversion between the "
+                                  "operands of the conditional operator"));
+        return true;
+    } else if (a_success) {
+        perform_cond_conv_sequence(e2, e3, e2_to_e3, scope, allocs);
+    } else {
+        perform_cond_conv_sequence(e3, e2, e2_to_e3, scope, allocs);
+    }
+
+    return false;
+}
+
+// if true proceed to stage 5, else go to stage 6
+static bool conditional_stage_4(const struct midpar_Expr *e2,
+                                const struct midpar_Expr *e3)
+{
+    if (midsema_types_are_same(&e2->ret, &e3->ret))
+        return false;
+
+    return midsema_type_is_class(&e2->ret) || midsema_type_is_class(&e3->ret);
+}
+
+// if false proceed to stage 6
+static bool conditional_stage_5(struct midpar_Expr *e2, struct midpar_Expr *e3)
+{
+    // TODO: implement this
+    (void)e2;
+    (void)e3;
+    return false;
+}
+
+static void apply_cond_stage_6_conv(struct midpar_Expr *arg,
+                                    const struct midsema_Scope *scope,
+                                    struct midpar_Allocators *allocs)
+{
+    // TODO: check for func to fptr conversions too once i add those
+    if (midsema_type_is_array(&arg->ret)) {
+        struct midpar_Type ptr = midsema_conv_arr_to_ptr(&arg->ret);
+        midsema_add_implicit_cast(&ptr, arg, nullptr,
+                                  MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH, scope,
+                                  allocs);
+        midpar_type_deinit(&ptr);
+    }
+}
+
+static enum midpar_ExprValueType lowest_val_cat(enum midpar_ExprValueType a,
+                                                enum midpar_ExprValueType b)
+{
+    if (a == MIDPAR_EXPRVALUE_PRVALUE || b == MIDPAR_EXPRVALUE_PRVALUE)
+        return MIDPAR_EXPRVALUE_PRVALUE;
+    else if (a == MIDPAR_EXPRVALUE_XVALUE || b == MIDPAR_EXPRVALUE_XVALUE)
+        return MIDPAR_EXPRVALUE_XVALUE;
+    else
+        return MIDPAR_EXPRVALUE_LVALUE;
+}
+
+static bool is_arith_or_enum(const struct midpar_Type *type)
+{
+    return midsema_type_is_arithmetic(type) || midsema_type_is_enum(type);
+}
+
+// returns whether or not the stage succeeded
+static bool conditional_stage_6(struct midpar_Expr *cond,
+                                struct midpar_Expr *e2, struct midpar_Expr *e3,
+                                const struct midsema_Scope *scope,
+                                struct midpar_Allocators *allocs,
+                                struct mid_DiagVec *diags)
+{
+    apply_cond_stage_6_conv(e2, scope, allocs);
+    apply_cond_stage_6_conv(e3, scope, allocs);
+
+    if (midsema_types_are_same(&e2->ret, &e3->ret)) {
+        cond->ret = midpar_copy_type(&e2->ret);
+        cond->valtype = lowest_val_cat(e2->valtype, e3->valtype);
+    } else if (is_arith_or_enum(&e2->ret) && is_arith_or_enum(&e3->ret)) {
+        assert(apply_implicit_bin_arith_conv(e2, e3, scope, allocs, diags,
+                                             &cond->ret));
+        cond->valtype = lowest_val_cat(e2->valtype, e3->valtype);
+    } else if (midsema_n_indir(&e2->ret) > 0 || midsema_n_indir(&e2->ret) > 0) {
+        if (!midsema_composite_ptr(&cond->ret, e2, e3)) {
+            midgen_dynpush(diags, type_mismatch_in_cond_err(cond));
+            set_err(cond);
+            return false;
+        }
+
+        assert(midsema_apply_implicit_conv_sequence(&cond->ret, e2, true, true,
+                                                    scope, allocs, diags));
+        assert(midsema_apply_implicit_conv_sequence(&cond->ret, e3, true, true,
+                                                    scope, allocs, diags));
+        cond->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+    } else if (midsema_type_is_nullptr_t(&e2->ret) &&
+               midsema_type_is_nullptr_t(&e3->ret)) {
+        cond->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_NULLPTR, 0);
+        cond->valtype = lowest_val_cat(e2->valtype, e3->valtype);
+    } else if (midsema_type_is_nullptr_t(&e2->ret) &&
+               (midsema_type_is_nullptr_t(&e3->ret) ||
+                midsema_is_null_pointer_constant(e3))) {
+        cond->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_NULLPTR, 0);
+        midsema_apply_implicit_conv_sequence(&cond->ret, e3, true, true, scope,
+                                             allocs, diags);
+
+        cond->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+    } else if (midsema_type_is_nullptr_t(&e3->ret) &&
+               (midsema_type_is_nullptr_t(&e2->ret) ||
+                midsema_is_null_pointer_constant(e2))) {
+        cond->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_NULLPTR, 0);
+        midsema_apply_implicit_conv_sequence(&cond->ret, e2, true, true, scope,
+                                             allocs, diags);
+
+        cond->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+    } else {
+        midgen_dynpush(diags, type_mismatch_in_cond_err(cond));
+        set_err(cond);
+        return false;
+    }
+
+    return true;
+}
+
+static void typecheck_conditional_expr(struct midpar_Expr *cond,
+                                       const struct midsema_Scope *scope,
+                                       struct midpar_Allocators *allocs,
                                        struct mid_DiagVec *diags)
 {
-    (void)expr;
-    (void)diags;
-    MID_CRASH("haven't implemented typechecking the conditional operator");
+    // see the cppreference entry for the conditional operator
+    // FIXME: add support for bitfields when i implement those
+
+    // why is this so complicated
+
+    conv_cond_e1_to_bool(cond, scope, allocs, diags);
+
+    struct midpar_Expr *e2 = cond->info.tri.args[1];
+    struct midpar_Expr *e3 = cond->info.tri.args[2];
+
+    if (conditional_stage_1(cond, e2, e3, diags))
+        return;
+
+    if (conditional_stage_2(e2, e3)) {
+        if (conditional_stage_3(cond, e2, e3, scope, allocs, diags))
+            return;
+    }
+
+    if (conditional_stage_4(e2, e3)) {
+        if (conditional_stage_5(e2, e3))
+            return;
+    }
+
+    conditional_stage_6(cond, e2, e3, scope, allocs, diags);
 }
 
 static struct mid_Diag bad_operands_err(const struct midpar_Expr *expr,
@@ -925,63 +1357,6 @@ static struct mid_Diag bad_operands_err(const struct midpar_Expr *expr,
         free(rhs_type);
     }
     return ret;
-}
-
-static enum midpar_TypeSpec op_prom_typespec(enum midpar_TypeSpec spec)
-{
-    if (midsema_typespec_is_integral(spec))
-        return midsema_integral_typespec_prom(spec);
-    else if (midsema_typespec_is_floating(spec))
-        return spec;
-    else
-        MID_CRASH("can't promote type spec");
-}
-
-static struct midpar_Type op_prom_type(struct midpar_Type *type)
-{
-    auto ret = midpar_copy_type(type);
-    ret.spec = op_prom_typespec(ret.spec);
-    return ret;
-}
-
-static bool is_ptr_arith_op(enum midpar_ExprType op)
-{
-    return op == MIDPAR_EXPRTYPE_ADD || op == MIDPAR_EXPRTYPE_SUB;
-}
-
-static bool is_flt_arith_op(enum midpar_ExprType op)
-{
-    return op == MIDPAR_EXPRTYPE_ADD || op == MIDPAR_EXPRTYPE_SUB ||
-           op == MIDPAR_EXPRTYPE_MUL || op == MIDPAR_EXPRTYPE_DIV ||
-           op == MIDPAR_EXPRTYPE_UNARY_PLUS ||
-           op == MIDPAR_EXPRTYPE_UNARY_MINUS;
-}
-
-// implicitly converts all of expr's children to expr's return type
-static void implicit_conv_arith_op_children(struct midpar_Expr *expr,
-                                            const struct midsema_Scope *scope,
-                                            struct midpar_Allocators *allocs,
-                                            struct mid_DiagVec *diags)
-{
-    struct midpar_ExprSpan args =
-        midsema_is_unaryop(expr->type)
-            ? (struct midpar_ExprSpan){.arr = &expr->info.child, .len = 1}
-            : (struct midpar_ExprSpan){
-                  .arr = (struct midpar_Expr *[2]){expr->info.bin.lhs,
-                                                   expr->info.bin.rhs},
-                  .len = 2};
-
-    for (mid_isize i = 0; i < args.len; ++i) {
-        struct midpar_Expr *child = args.arr[i];
-
-        struct midpar_FuncDecl *conv;
-        enum midsema_TypeConvRank rank = midsema_get_implicit_conv_rank(
-            &expr->ret, child, true, true, &conv, scope, diags);
-        if (rank != MIDSEMA_TYPE_CONV_FAILURE &&
-            rank != MIDSEMA_TYPE_CONV_EXACT_MATCH)
-            midsema_add_implicit_cast(&expr->ret, child, conv, rank, scope,
-                                      allocs);
-    }
 }
 
 static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
@@ -1028,13 +1403,11 @@ static void typecheck_arith_bin_op_expr(struct midpar_Expr *expr,
         midgen_dynpush(diags, bad_operands_err(expr, name));
         set_err(expr);
     } else {
-        int32_t lhs_rank =
-            midsema_typespec_conv_rank(op_prom_typespec(lhs->ret.spec));
-        int32_t rhs_rank =
-            midsema_typespec_conv_rank(op_prom_typespec(rhs->ret.spec));
-        expr->ret = lhs_rank > rhs_rank ? op_prom_type(&lhs->ret)
-                                        : op_prom_type(&rhs->ret);
-        implicit_conv_arith_op_children(expr, scope, allocs, diags);
+        if (!apply_implicit_bin_arith_conv(lhs, rhs, scope, allocs, diags,
+                                           &expr->ret)) {
+            midgen_dynpush(diags, bad_operands_err(expr, "arithmetic"));
+            set_err(expr);
+        }
     }
 }
 
@@ -1051,8 +1424,11 @@ static void typecheck_arith_unary_op_expr(struct midpar_Expr *expr,
         midgen_dynpush(diags, bad_operands_err(expr, "arithmetic"));
         set_err(expr);
     } else {
-        expr->ret = op_prom_type(&child->ret);
-        implicit_conv_arith_op_children(expr, scope, allocs, diags);
+        if (!apply_implicit_unary_arith_conv(child, scope, allocs, diags,
+                                             &expr->ret)) {
+            midgen_dynpush(diags, bad_operands_err(expr, "arithmetic"));
+            set_err(expr);
+        }
     }
 }
 
@@ -1067,20 +1443,6 @@ static void typecheck_arith_op_expr(struct midpar_Expr *expr,
         typecheck_arith_bin_op_expr(expr, scope, allocs, diags);
 }
 
-static struct mid_Diag
-no_contextual_conv_to_bool_err(const struct midpar_Type *src,
-                               const struct midlex_Token *tok)
-{
-    char *src_str = midsema_type_to_str(src, nullptr);
-
-    struct mid_Diag diag = middiag_create_simple(
-        MIDDIAG_TYPE_ERROR, tok,
-        "no contextual conversion from type '%s' to bool", src_str);
-
-    free(src_str);
-    return diag;
-}
-
 // assumes logical_op->ret currently holds a bool type
 static void conv_logical_arg_to_bool(struct midpar_Expr *logical_op,
                                      struct midpar_Expr *arg,
@@ -1088,16 +1450,11 @@ static void conv_logical_arg_to_bool(struct midpar_Expr *logical_op,
                                      struct midpar_Allocators *allocs,
                                      struct mid_DiagVec *diags)
 {
-    struct midpar_FuncDecl *conv;
-    enum midsema_TypeConvRank rank = midsema_get_explicit_conv_rank(
-        &logical_op->ret, arg, true, true, &conv, scope, diags);
-    if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
+    if (!midsema_apply_explicit_conv_sequence(&logical_op->ret, arg, true, true,
+                                              scope, allocs, diags)) {
         midgen_dynpush(diags, no_contextual_conv_to_bool_err(
                                   &arg->ret, MIDPAR_GET_START(arg)));
         set_err(logical_op);
-    } else if (rank != MIDSEMA_TYPE_CONV_EXACT_MATCH) {
-        midsema_add_implicit_cast(&logical_op->ret, arg, conv, rank, scope,
-                                  allocs);
     }
 }
 
@@ -1421,7 +1778,7 @@ static void typecheck_op_expr(struct midpar_Expr *expr,
     else if (expr->type == MIDPAR_EXPRTYPE_COMMA)
         typecheck_comma_expr(expr);
     else if (expr->type == MIDPAR_EXPRTYPE_CONDITIONAL)
-        typecheck_conditional_expr(expr, diags);
+        typecheck_conditional_expr(expr, scope, allocs, diags);
     else if (midsema_is_arith_op(expr->type))
         typecheck_arith_op_expr(expr, scope, allocs, diags);
     else if (midsema_is_logical_op(expr->type))
@@ -2483,7 +2840,7 @@ static bool check_ref_copy_direct_list_init(struct midpar_VarDeclInst *inst,
     remove_copy_direct_list_init_list(inst->init.expr, direct_ctor, scope);
 
     if (!can_init_from_tmp(&inst->type, MIDPAR_GET_START(inst->init.expr),
-                           nullptr, scope, diags)) {
+                           &inst->ctor, scope, diags)) {
         midgen_dynpush(diags, var_not_initable_err(inst, "copy"));
         MIDPAR_GET_ERR(inst) = true;
         return true;

@@ -1,7 +1,9 @@
 #include "sema/expr.h"
+#include "apint.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
+#include "literal.h"
 #include "macros.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
@@ -473,4 +475,17 @@ bool midsema_is_root_of_expr_tree(const struct midpar_Expr *self)
 {
     struct midpar_ASTNode *parent = MIDPAR_GET_PARENT(self);
     return !parent || parent->type != MIDPAR_ASTNODETYPE_EXPR;
+}
+
+bool midsema_is_null_pointer_constant(const struct midpar_Expr *expr)
+{
+    if (expr->valtype == MIDPAR_EXPRVALUE_PRVALUE &&
+        midsema_type_is_nullptr_t(&expr->ret)) {
+        return true;
+    } else if (expr->type == MIDPAR_EXPRTYPE_INT_LIT &&
+               midint_is_zero(&midlit_v(&expr->info.val)->i)) {
+        return true;
+    }
+
+    return false;
 }

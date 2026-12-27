@@ -1086,6 +1086,11 @@ static struct midlex_Tokenize read_tokens(const char *src, const char *file)
         case '\r':
             break;
 
+        case '?':
+            midgen_dynpush(&toks, create_basic_tok(MIDLEX_TOKENTYPE_CONDITIONAL,
+                                                   pos, line_start));
+            break;
+
         case ':':
             if (src[i + 1] == ':') {
                 midgen_dynpush(&toks,

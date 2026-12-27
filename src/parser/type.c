@@ -905,7 +905,6 @@ struct midpar_Type midpar_parse_type_no_base(
 struct midpar_Type midpar_copy_type(const struct midpar_Type *type)
 {
     struct midpar_Type ret = {
-        .spec = type->spec,
         .squals = type->squals,
         .lv_ref = type->lv_ref,
         .rv_ref = type->rv_ref,
@@ -914,19 +913,28 @@ struct midpar_Type midpar_copy_type(const struct midpar_Type *type)
     for (mid_isize i = 0; i < type->dquals.len; ++i)
         midgen_dynpush(&ret.dquals, type->dquals.arr[i]);
 
-    if (type->spec == MIDPAR_TYPESPEC_FPTR) {
-        ret.fptr = mid_malloc(sizeof(*ret.fptr));
-        *ret.fptr = midpar_copy_fptr_type(type->fptr);
-    } else if (type->spec == MIDPAR_TYPESPEC_ARRAY) {
-        ret.array = mid_malloc(sizeof(*ret.array));
-        *ret.array = midpar_copy_array_type(type->array);
-    } else if (midsema_typespec_is_named(type->spec)) {
-        ret.named = type->named;
-    } else if (type->spec == MIDPAR_TYPESPEC_FUNC) {
-        ret.func = type->func;
-    }
-
+    midpar_copy_type_base(&ret, type);
     return ret;
+}
+
+void midpar_copy_type_base(struct midpar_Type *dest,
+                           const struct midpar_Type *src)
+{
+    dest->spec = src->spec;
+
+    if (src->spec == MIDPAR_TYPESPEC_FPTR) {
+        dest->fptr = mid_malloc(sizeof(*dest->fptr));
+
+        *dest->fptr = midpar_copy_fptr_type(src->fptr);
+    } else if (src->spec == MIDPAR_TYPESPEC_ARRAY) {
+        dest->array = mid_malloc(sizeof(*dest->array));
+
+        *dest->array = midpar_copy_array_type(src->array);
+    } else if (midsema_typespec_is_named(src->spec)) {
+        dest->named = src->named;
+    } else if (src->spec == MIDPAR_TYPESPEC_FUNC) {
+        dest->func = src->func;
+    }
 }
 
 struct midpar_Type midpar_toktype_to_type(enum midlex_TokenType type)
