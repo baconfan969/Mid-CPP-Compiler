@@ -27,6 +27,7 @@ struct midcmd_Args {
     bool log_tokens;
     bool log_symbols;
     int max_constexpr_recursion;
+    int32_t max_constexpr_steps;
 };
 
 void midcmd_init_args(int argc, const char *const *argv);

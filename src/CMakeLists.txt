@@ -58,9 +58,11 @@ add_executable(mcppc main.c)
 
 add_dependencies(mcppc mcppc-lib)
 
-# add_compile_options(-Wall -Wextra -Wpedantic -std=c23 -fno-strict-aliasing)
+# release build
+# target_compile_options(mcppc-lib PUBLIC -Wall -Wextra -Wpedantic -std=c23 -fno-strict-aliasing -O2 -flto)
+# target_link_options(mcppc-lib PUBLIC -flto)
 
-#For debugging
+# for debugging
 target_compile_options(mcppc-lib PUBLIC -Wall -Wextra -Wpedantic -std=c23 -ggdb3 -fsanitize=address -fno-strict-aliasing)
 target_link_options(mcppc-lib PUBLIC -fsanitize=address)
 

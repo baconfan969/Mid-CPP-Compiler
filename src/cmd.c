@@ -28,6 +28,8 @@ static void print_help_menu(void)
            "compiler assumes nearest-ties-even is selected\n");
     printf("\t-fconstexpr-depth=<num>\t\tMaximum allowed recursion depth "
            "within a constant expression\n");
+    printf("\t-fconstexpr-steps=<num>\t\tMaximum allowed number of evaluation "
+           "steps within a constant expression\n");
 }
 
 // finds the equals sign in the argument. returns -1 if it couldn't be found
@@ -106,6 +108,8 @@ static bool read_arg_with_eq(struct midcmd_Args *args, const char *arg)
         fset_rounding_mode(args, val);
     if (!strcmp(name, "-fconstexpr-depth"))
         args->max_constexpr_recursion = strtol(val, nullptr, 0);
+    if (!strcmp(name, "-fconstexpr-steps"))
+        args->max_constexpr_steps = strtol(val, nullptr, 0);
     else
         found = false;
 
@@ -118,6 +122,7 @@ static void set_default_args(struct midcmd_Args *args)
 {
     args->fpu.rmode = MIDFLT_ROUND_NEAREST_TIES_EVEN;
     args->max_constexpr_recursion = 512;
+    args->max_constexpr_steps = 1048576;
 }
 
 void midcmd_init_args(int argc, const char *const *argv)
