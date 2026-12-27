@@ -2354,6 +2354,11 @@ static enum midsema_TypeConvRank get_std_type_conv_rank(
             goto end;
         }
     } else {
+        if (midsema_types_have_same_base(dest, src, true)) {
+            rank = MIDSEMA_TYPE_CONV_EXACT_MATCH;
+            goto end;
+        }
+
         cur = midpar_copy_type(src);
     }
 
