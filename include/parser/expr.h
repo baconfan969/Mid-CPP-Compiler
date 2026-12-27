@@ -42,6 +42,11 @@ struct midpar_ExprBinary {
     struct midpar_Expr *lhs, *rhs;
 };
 
+// children of a ternary expression
+struct midpar_ExprTernary {
+    struct midpar_Expr *args[3];
+};
+
 // children of a call expression
 struct midpar_ExprCall {
     struct midpar_Expr *callee;
@@ -52,6 +57,7 @@ struct midpar_Expr {
     union {
         struct midpar_Expr *child; // used by unary ops
         struct midpar_ExprBinary bin;
+        struct midpar_ExprTernary tri;
         struct midpar_ExprCall call;
         struct midpar_ExprPVec args; // arguments to operator expressions.
                                      // NOTE: func decls hold the lhs of the

@@ -1489,6 +1489,13 @@ static bool children_meet_cond(const struct midpar_Expr *expr,
         return cond(expr->info.child);
     } else if (midsema_is_binop(expr->type)) {
         return cond(expr->info.bin.lhs) && cond(expr->info.bin.rhs);
+    } else if (midsema_is_ternaryop(expr->type)) {
+        for (int i = 0; i < MID_SARRLEN(expr->info.tri.args); ++i) {
+            if (!cond(expr->info.tri.args[i]))
+                return false;
+        }
+
+        return true;
     } else if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL) {
         if (!cond(expr->info.call.callee))
             return false;
@@ -1553,6 +1560,9 @@ static void typecheck_args(struct midpar_Expr *expr,
     } else if (midsema_is_binop(expr->type)) {
         typecheck_expr(expr->info.bin.lhs, scope, allocs, diags);
         typecheck_expr(expr->info.bin.rhs, scope, allocs, diags);
+    } else if (midsema_is_ternaryop(expr->type)) {
+        for (int i = 0; i < MID_SARRLEN(expr->info.tri.args); ++i)
+            typecheck_expr(expr->info.tri.args[i], scope, allocs, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL) {
         typecheck_expr(expr->info.call.callee, scope, allocs, diags);
         for (mid_isize i = 0; i < expr->info.call.args.len; ++i) {

@@ -986,6 +986,12 @@ void midpar_copy_expr(struct midpar_Expr *dest, const struct midpar_Expr *src,
         dest->info.bin.rhs = alloc_expr_node(allocs);
         midpar_copy_expr(dest->info.bin.lhs, src->info.bin.lhs, allocs);
         midpar_copy_expr(dest->info.bin.rhs, src->info.bin.rhs, allocs);
+    } else if (midsema_is_ternaryop(src->type)) {
+        for (int i = 0; i < MID_SARRLEN(src->info.tri.args); ++i) {
+            dest->info.tri.args[i] = alloc_expr_node(allocs);
+            midpar_copy_expr(dest->info.tri.args[i], src->info.tri.args[i],
+                             allocs);
+        }
     } else if (midsema_expr_uses_args(src->type)) {
         dest->info.args = midpar_copy_expr_vec(MIDPAR_GET_NODE(dest),
                                                &src->info.args, allocs);
