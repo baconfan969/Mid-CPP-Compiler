@@ -1225,7 +1225,10 @@ static void deinit_lambda(struct midpar_ExprLambda *lambda)
 {
     midgen_dyndeinit(&lambda->body);
     midgen_dyndeinit(&lambda->params);
+    midgen_dyndeinit(&lambda->ret_stmts);
     midgen_dyndeinit(&lambda->captures);
+    midgen_dyndeinit(&lambda->implicit_caps);
+    midpar_type_deinit(&lambda->ret);
 }
 
 void midpar_expr_deinit(struct midpar_Expr *expr)
@@ -1272,6 +1275,8 @@ void midpar_copy_expr(struct midpar_Expr *dest, const struct midpar_Expr *src,
     *dest = *src;
     MIDPAR_GET_START(dest) = MIDPAR_GET_START(src);
     dest->ret = midpar_copy_type(&src->ret);
+
+    // TODO: add copying lambdas
 
     if (midsema_is_unaryop(src->type)) {
         dest->info.child = alloc_expr_node(allocs);

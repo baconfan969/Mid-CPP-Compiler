@@ -1,9 +1,9 @@
 #pragma once
 
 #include "diag.h"
+#include "generics/dynarray.h"
 #include "lexer/token.h"
 #include "parser/allocator.h"
-#include "parser/expr.h"
 #include "sema/scope.h"
 
 #ifdef __cplusplus
@@ -13,6 +13,7 @@ extern "C" {
 struct midpar_Return {
     struct midpar_Expr *expr;
 };
+midgen_dynarray_struct_named(midpar_ReturnPVec, struct midpar_Return *);
 
 void midpar_copy_return(struct midpar_Return *dest,
                         const struct midpar_Return *src,

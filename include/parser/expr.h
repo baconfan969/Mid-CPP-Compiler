@@ -8,6 +8,7 @@
 #include "parser/allocator.h"
 #include "parser/astvec.h"
 #include "parser/expr_vec.h"
+#include "parser/return.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
 #include "sema/ident.h"
@@ -76,6 +77,7 @@ struct midpar_ExprLambda {
 
     struct midpar_VarDeclPVec params;
     struct midpar_ASTNodePVec body;
+    struct midpar_ReturnPVec ret_stmts; // every return statement in the lambda
     struct midsema_Scope *param_scope;
     struct midsema_Scope *body_scope;
 

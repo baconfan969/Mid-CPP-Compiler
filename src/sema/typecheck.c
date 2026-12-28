@@ -14,6 +14,7 @@
 #include "parser/expr.h"
 #include "parser/expr_type.h"
 #include "parser/func_decl.h"
+#include "parser/return.h"
 #include "parser/template.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
@@ -1952,16 +1953,61 @@ static bool children_meet_cond(const struct midpar_Expr *expr,
     }
 }
 
+static void note_lambda_ret_stmts(const struct midpar_ExprLambda *lambda,
+                                  struct mid_DiagVec *diags)
+{
+    for (mid_isize i = 0; i < lambda->ret_stmts.len; ++i) {
+        const struct midpar_Return *ret_stmt = lambda->ret_stmts.arr[i];
+
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_NOTE, MIDPAR_GET_START(ret_stmt),
+                                  "found a return statement here"));
+    }
+}
+
+static void deduce_lambda_ret(struct midpar_Expr *lambda,
+                              struct mid_DiagVec *diags)
+{
+    struct midpar_ExprLambda *info = &lambda->info.lambda;
+
+    bool all_empty = true;
+    const struct midpar_Return *full = nullptr;
+    for (mid_isize i = 0; i < info->ret_stmts.len; ++i) {
+        const struct midpar_Return *ret_stmt = info->ret_stmts.arr[i];
+        if (MIDPAR_GET_ERR(ret_stmt) || !ret_stmt->expr ||
+            MIDPAR_GET_ERR(ret_stmt->expr)) {
+            continue;
+        }
+
+        all_empty = false;
+        full = ret_stmt;
+    }
+
+    if (all_empty) {
+        info->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 0);
+    } else if (info->ret_stmts.len == 1) {
+        info->ret = midpar_copy_type(&full->expr->ret);
+    } else {
+        set_err(lambda);
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(lambda),
+                                  "can't deduce the return type of a lambda "
+                                  "with multiple return statements"));
+        note_lambda_ret_stmts(info, diags);
+    }
+}
+
 static void typecheck_lambda_expr(struct midpar_Expr *lambda,
                                   const struct midsema_Scope *scope,
                                   struct midpar_Allocators *allocs,
                                   struct mid_DiagVec *diags)
 {
-    // TODO: implement this
-    (void)lambda;
+    // TODO: implement closure generation
     (void)scope;
     (void)allocs;
-    (void)diags;
+
+    if (!lambda->info.lambda.explicit_ret_type)
+        deduce_lambda_ret(lambda, diags);
 }
 
 static bool not_infected_by_err(const struct midpar_Expr *expr)
@@ -3522,6 +3568,48 @@ static struct mid_Diag return_outside_func_err(const struct midlex_Token *tok)
                                  "return statement outside a function");
 }
 
+static void typecheck_return_to_type(struct midpar_Return *self,
+                                     const struct midpar_Type *dest,
+                                     const struct midsema_Scope *scope,
+                                     struct midpar_Allocators *allocs,
+                                     struct mid_DiagVec *diags)
+{
+    if (!self->expr) {
+        if (!midsema_type_is_void(dest)) {
+            midgen_dynpush(diags, invalid_return_stmt_type_err(
+                                      dest, nullptr, MIDPAR_GET_START(self)));
+            MIDPAR_GET_ERR(self) = true;
+        }
+        return;
+    } else if (MIDPAR_GET_ERR(self->expr)) {
+        MIDPAR_GET_ERR(self) = true;
+        return;
+    } else if (!midsema_type_is_typecheckable(&self->expr->ret)) {
+        return;
+    }
+
+    bool failed = false;
+    if (!midsema_type_is_ref(dest)) {
+        failed = !midsema_apply_implicit_ref_bind(
+            dest, self->expr, dest->lv_ref, true, scope, allocs, diags);
+    } else {
+        struct midpar_FuncDecl *ctor;
+        if (!apply_copy_init(dest, self->expr, &ctor, scope, allocs, diags,
+                             false)) {
+            failed = true;
+        } else if (ctor) {
+            midsema_add_implicit_ctor_call(self->expr, ctor, scope, allocs);
+        }
+    }
+
+    if (failed) {
+        midgen_dynpush(diags,
+                       invalid_return_stmt_type_err(dest, &self->expr->ret,
+                                                    MIDPAR_GET_START(self)));
+        MIDPAR_GET_ERR(self) = true;
+    }
+}
+
 void midsema_typecheck_return(struct midpar_Return *self,
                               const struct midsema_Scope *scope,
                               struct midpar_Allocators *allocs,
@@ -3538,50 +3626,26 @@ void midsema_typecheck_return(struct midpar_Return *self,
         return;
     }
 
-    const struct midpar_Type *func_ret = &func_scope->node->func_decl.ret;
-    if (!midsema_type_is_typecheckable(func_ret))
-        return;
-
-    if (self->expr) {
-        if (MIDPAR_GET_ERR(self->expr)) {
-            MIDPAR_GET_ERR(self) = true;
+    if (func_scope->node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
+        const struct midpar_Type *func_ret = &func_scope->node->func_decl.ret;
+        if (!midsema_type_is_typecheckable(func_ret))
             return;
-        } else if (!midsema_type_is_typecheckable(&self->expr->ret)) {
+
+        typecheck_return_to_type(self, func_ret, scope, allocs, diags);
+    } else {
+        assert(func_scope->node->type == MIDPAR_ASTNODETYPE_EXPR);
+        struct midpar_Expr *lambda = &func_scope->node->expr;
+        assert(lambda->type == MIDPAR_EXPRTYPE_LAMBDA);
+
+        struct midpar_ExprLambda *info = &lambda->info.lambda;
+        midgen_dynpush(&info->ret_stmts, self);
+
+        if (!info->explicit_ret_type)
             return;
-        }
+        else if (!midsema_type_is_typecheckable(&info->ret))
+            return;
 
-        bool failed = false;
-        if (!midsema_type_is_ref(func_ret)) {
-            struct midpar_FuncDecl *ctor;
-            if (!apply_copy_init(func_ret, self->expr, &ctor, scope, allocs,
-                                 diags, false)) {
-                failed = true;
-            } else if (ctor) {
-                midsema_add_implicit_ctor_call(self->expr, ctor, scope, allocs);
-            }
-        } else {
-            struct midpar_FuncDecl *conv;
-            enum midsema_TypeConvRank rank = midsema_get_implicit_ref_bind_rank(
-                func_ret, self->expr, func_ret->lv_ref, true, &conv, scope,
-                diags);
-            if (rank == MIDSEMA_TYPE_CONV_FAILURE) {
-                failed = true;
-            } else {
-                midsema_add_implicit_cast(func_ret, self->expr, conv, rank,
-                                          scope, allocs);
-            }
-        }
-
-        if (failed) {
-            midgen_dynpush(
-                diags, invalid_return_stmt_type_err(func_ret, &self->expr->ret,
-                                                    MIDPAR_GET_START(self)));
-            MIDPAR_GET_ERR(self) = true;
-        }
-    } else if (midsema_type_is_void(func_ret)) {
-        midgen_dynpush(diags, invalid_return_stmt_type_err(
-                                  func_ret, NULL, MIDPAR_GET_START(self)));
-        MIDPAR_GET_ERR(self) = true;
+        typecheck_return_to_type(self, &info->ret, scope, allocs, diags);
     }
 }
 
