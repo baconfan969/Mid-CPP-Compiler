@@ -3598,6 +3598,9 @@ static void typecheck_lambda_capture(struct midpar_LambdaCapture *cap,
                                      struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
 {
+    if (MIDPAR_GET_ERR(cap))
+        return;
+
     if (cap->is_this)
         typecheck_lambda_capture_this(cap, scope, diags);
     else
