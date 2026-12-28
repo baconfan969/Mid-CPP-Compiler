@@ -124,6 +124,8 @@ enum midpar_ExprType {
     // can only appear in ctor memb init lists. stores the field in question in
     // node and stores the class's definition in info.extra_node.
     MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD,
+
+    MIDPAR_EXPRTYPE_LAMBDA,
 };
 
 const char *midpar_exprtype_name(enum midpar_ExprType type);

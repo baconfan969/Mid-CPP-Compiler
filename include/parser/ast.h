@@ -22,6 +22,7 @@ enum midpar_ASTNodeType {
     MIDPAR_ASTNODETYPE_ROOT,
     MIDPAR_ASTNODETYPE_EXPR,
     MIDPAR_ASTNODETYPE_EXPR_STMT,
+    MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE,
     MIDPAR_ASTNODETYPE_VAR_DECL,
     MIDPAR_ASTNODETYPE_VAR_DECL_INST,
     MIDPAR_ASTNODETYPE_FUNC_DECL,
@@ -42,6 +43,7 @@ struct midpar_ASTNode {
         struct midpar_ASTNodePVec root;
         struct midpar_Expr expr;
         struct midpar_ExprStmt expr_stmt;
+        struct midpar_LambdaCapture lambda_capture;
         struct midpar_VarDecl var_decl;
         struct midpar_VarDeclInst var_inst;
         struct midpar_FuncDecl func_decl;
@@ -80,6 +82,7 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
     _Generic((node),                                                           \
         struct midpar_Expr *: MIDPAR_GET_NODE_IMPL_MUT(node),                  \
         struct midpar_ExprStmt *: MIDPAR_GET_NODE_IMPL_MUT(node),              \
+        struct midpar_LambdaCapture *: MIDPAR_GET_NODE_IMPL_MUT(node),         \
         struct midpar_VarDecl *: MIDPAR_GET_NODE_IMPL_MUT(node),               \
         struct midpar_VarDeclInst *: MIDPAR_GET_NODE_IMPL_MUT(node),           \
         struct midpar_FuncDecl *: MIDPAR_GET_NODE_IMPL_MUT(node),              \
@@ -95,6 +98,7 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
         struct midpar_TmpltTmpltParam *: MIDPAR_GET_NODE_IMPL_MUT(node),       \
         const struct midpar_Expr *: MIDPAR_GET_NODE_IMPL_CONST(node),          \
         const struct midpar_ExprStmt *: MIDPAR_GET_NODE_IMPL_CONST(node),      \
+        const struct midpar_LambdaCapture *: MIDPAR_GET_NODE_IMPL_CONST(node), \
         const struct midpar_VarDecl *: MIDPAR_GET_NODE_IMPL_CONST(node),       \
         const struct midpar_VarDeclInst *: MIDPAR_GET_NODE_IMPL_CONST(node),   \
         const struct midpar_FuncDecl *: MIDPAR_GET_NODE_IMPL_CONST(node),      \
@@ -121,6 +125,11 @@ static inline midpar_ASTNode *MIDPAR_GET_NODE(midpar_Expr *p)
 }
 
 static inline midpar_ASTNode *MIDPAR_GET_NODE(midpar_ExprStmt *p)
+{
+    return (midpar_ASTNode *)(p);
+}
+
+static inline midpar_ASTNode *MIDPAR_GET_NODE(midpar_Lambda *p)
 {
     return (midpar_ASTNode *)(p);
 }
@@ -196,6 +205,11 @@ static inline midpar_ASTNode *MIDPAR_GET_NODE(const midpar_Expr *p)
 }
 
 static inline midpar_ASTNode *MIDPAR_GET_NODE(const midpar_ExprStmt *p)
+{
+    return (midpar_ASTNode *)(p);
+}
+
+static inline midpar_ASTNode *MIDPAR_GET_NODE(const midpar_Lambda *p)
 {
     return (midpar_ASTNode *)(p);
 }

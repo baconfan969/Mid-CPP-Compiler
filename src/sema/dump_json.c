@@ -28,6 +28,11 @@ static void dump_indent(int indent, FILE *out)
 
 static void dump_type(const struct midpar_Type *type, FILE *out)
 {
+    if (type->spec == MIDPAR_TYPESPEC_INVALID) {
+        fputs("(INVALID)", out);
+        return;
+    }
+
     char *str = midsema_type_to_str(type, nullptr);
 
     fputs(str, out);
@@ -218,6 +223,125 @@ static void dump_node_field(FILE *out, int indent, bool last, const char *field,
         fprintf(out, "},\n");
 }
 
+static void dump_expr_unary_field(FILE *out, int indent, bool last,
+                                  const char *field,
+                                  const struct midpar_Expr *child)
+{
+    dump_obj_field_start(out, indent, field);
+
+    int n_indent = indent + 1;
+    dump_node_field(out, n_indent, false, "child", MIDPAR_GET_NODE(child));
+
+    dump_obj_end(out, indent, last);
+}
+
+static void dump_expr_binary_field(FILE *out, int indent, bool last,
+                                   const char *field,
+                                   const struct midpar_ExprBinary *bin)
+{
+    dump_obj_field_start(out, indent, field);
+
+    int n_indent = indent + 1;
+    dump_node_field(out, n_indent, false, "lhs", MIDPAR_GET_NODE(bin->lhs));
+    dump_node_field(out, n_indent, true, "rhs", MIDPAR_GET_NODE(bin->rhs));
+
+    dump_obj_end(out, indent, last);
+}
+
+static void dump_expr_ternary_field(FILE *out, int indent, bool last,
+                                    const char *field,
+                                    const struct midpar_ExprTernary *tri)
+{
+    dump_obj_field_start(out, indent, field);
+
+    int n_indent = indent + 1;
+    dump_node_field(out, n_indent, false, "e1", MIDPAR_GET_NODE(tri->args[0]));
+    dump_node_field(out, n_indent, false, "e2", MIDPAR_GET_NODE(tri->args[1]));
+    dump_node_field(out, n_indent, true, "e3", MIDPAR_GET_NODE(tri->args[2]));
+
+    dump_obj_end(out, indent, last);
+}
+
+static void dump_expr_call_field(FILE *out, int indent, bool last,
+                                 const char *field,
+                                 const struct midpar_ExprCall *call)
+{
+    dump_obj_field_start(out, indent, field);
+
+    int n_indent = indent + 1;
+
+    dump_node_field(out, n_indent, false, "callee",
+                    MIDPAR_GET_NODE(call->callee));
+
+    dump_array_field_start(out, n_indent, "args");
+
+    for (mid_isize i = 0; i < call->args.len; ++i) {
+        bool last = i == call->args.len - 1;
+        dump_node_obj(MIDPAR_GET_NODE(call->args.arr[i]), n_indent + 1, out,
+                      last);
+    }
+
+    dump_array_end(out, n_indent, true);
+
+    dump_obj_end(out, indent, last);
+}
+
+static void dump_expr_args_field(FILE *out, int indent, bool last,
+                                 const char *field,
+                                 const struct midpar_ExprPVec *args)
+{
+    dump_obj_field_start(out, indent, field);
+
+    int n_indent = indent + 1;
+
+    dump_array_field_start(out, n_indent, "args");
+
+    for (mid_isize i = 0; i < args->len; ++i) {
+        bool last = i == args->len - 1;
+        dump_node_obj(MIDPAR_GET_NODE(args->arr[i]), n_indent + 1, out, last);
+    }
+
+    dump_array_end(out, n_indent, true);
+
+    dump_obj_end(out, indent, last);
+}
+
+static void dump_expr_lambda_field(FILE *out, int indent, bool last,
+                                   const char *field,
+                                   const struct midpar_ExprLambda *lambda)
+{
+    dump_obj_field_start(out, indent, field);
+
+    int n_indent = indent + 1;
+
+    dump_bool_field(out, n_indent, false, "variadic", lambda->variadic);
+
+    dump_array_field_start(out, n_indent, "captures");
+    for (mid_isize i = 0; i < lambda->captures.len; ++i) {
+        bool last = i == lambda->captures.len - 1;
+        dump_node_obj(MIDPAR_GET_NODE(lambda->captures.arr[i]), n_indent + 1,
+                      out, last);
+    }
+    dump_array_end(out, n_indent, false);
+
+    dump_array_field_start(out, n_indent, "params");
+    for (mid_isize i = 0; i < lambda->params.len; ++i) {
+        bool last = i == lambda->params.len - 1;
+        dump_node_obj(MIDPAR_GET_NODE(lambda->params.arr[i]), n_indent + 1, out,
+                      last);
+    }
+    dump_array_end(out, n_indent, false);
+
+    dump_array_field_start(out, n_indent, "body");
+    for (mid_isize i = 0; i < lambda->body.len; ++i) {
+        bool last = i == lambda->body.len - 1;
+        dump_node_obj(lambda->body.arr[i], n_indent + 1, out, last);
+    }
+    dump_array_end(out, n_indent, true);
+
+    dump_obj_end(out, indent, last);
+}
+
 static void dump_expr(const struct midpar_Expr *expr, int indent, FILE *out)
 {
     dump_str_field(out, indent, false, "type", "%s",
@@ -246,59 +370,27 @@ static void dump_expr(const struct midpar_Expr *expr, int indent, FILE *out)
 
     dump_bool_field(out, indent, false, "overloaded", expr->overloaded);
     dump_bool_field(out, indent, false, "typechecked", expr->typechecked);
+    dump_bool_field(out, indent, false, "constant", expr->constant);
 
-    int n_indent = indent + 1;
     if (midsema_is_unaryop(expr->type)) {
-        dump_bool_field(out, indent, false, "constant", expr->constant);
-
-        dump_node_field(out, n_indent, true, "child",
-                        MIDPAR_GET_NODE(expr->info.child));
+        dump_expr_unary_field(out, indent, true, "info", expr->info.child);
     } else if (midsema_is_binop(expr->type)) {
-        dump_bool_field(out, indent, false, "constant", expr->constant);
-
-        dump_node_field(out, n_indent, false, "lhs",
-                        MIDPAR_GET_NODE(expr->info.bin.lhs));
-        dump_node_field(out, n_indent, true, "rhs",
-                        MIDPAR_GET_NODE(expr->info.bin.rhs));
+        dump_expr_binary_field(out, indent, true, "info", &expr->info.bin);
     } else if (midsema_is_ternaryop(expr->type)) {
-        dump_node_field(out, n_indent, false, "e1",
-                        MIDPAR_GET_NODE(expr->info.tri.args[0]));
-        dump_node_field(out, n_indent, false, "e2",
-                        MIDPAR_GET_NODE(expr->info.tri.args[0]));
-        dump_node_field(out, n_indent, true, "e3",
-                        MIDPAR_GET_NODE(expr->info.tri.args[0]));
+        dump_expr_ternary_field(out, indent, true, "info", &expr->info.tri);
     } else if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL) {
-        dump_bool_field(out, indent, false, "constant", expr->constant);
-
-        const struct midpar_ExprCall *call = &expr->info.call;
-        bool has_args = call->args.len > 0;
-
-        dump_node_field(out, n_indent, !has_args, "callee",
-                        MIDPAR_GET_NODE(call->callee));
-
-        dump_array_field_start(out, n_indent, "args");
-
-        for (mid_isize i = 0; i < call->args.len; ++i) {
-            bool last = i == call->args.len - 1;
-            dump_node_obj(MIDPAR_GET_NODE(call->args.arr[i]), n_indent, out,
-                          last);
-        }
-
-        dump_array_end(out, indent, true);
+        dump_expr_call_field(out, indent, true, "info", &expr->info.call);
     } else if (midsema_expr_uses_args(expr->type)) {
-        dump_bool_field(out, indent, false, "constant", expr->constant);
-
-        dump_array_field_start(out, n_indent, "children");
-
-        for (mid_isize i = 0; i < expr->info.args.len; ++i) {
-            bool last = i == expr->info.args.len - 1;
-            dump_node_obj(MIDPAR_GET_NODE(expr->info.args.arr[i]), n_indent,
-                          out, last);
-        }
-
-        dump_array_end(out, indent, true);
+        dump_expr_args_field(out, indent, true, "info", &expr->info.args);
+    } else if (expr->type == MIDPAR_EXPRTYPE_LAMBDA) {
+        dump_expr_lambda_field(out, indent, true, "info", &expr->info.lambda);
+    } else if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER) {
+        dump_obj_field_start(out, indent, "info");
+        dump_str_field(out, indent + 1, true, "ident", "%s", expr->info.ident);
+        dump_obj_end(out, indent, true);
     } else {
-        dump_bool_field(out, indent, true, "constant", expr->constant);
+        dump_obj_field_start(out, indent, "info");
+        dump_obj_end(out, indent, true);
     }
 }
 
@@ -560,6 +652,15 @@ static void dump_return(const struct midpar_Return *self, int indent, FILE *out)
     }
 }
 
+static void dump_lambda_capture(const struct midpar_LambdaCapture *self,
+                                int indent, FILE *out)
+{
+    if (self->ident)
+        dump_str_field(out, indent, false, "ident", "%s", self->ident);
+    dump_bool_field(out, indent, false, "is_this", self->is_this);
+    dump_bool_field(out, indent, true, "by_ref", self->by_ref);
+}
+
 static void dump_node(const struct midpar_ASTNode *node, int indent, FILE *out)
 {
     dump_str_field(out, indent, false, "type", "%s",
@@ -594,6 +695,12 @@ static void dump_node(const struct midpar_ASTNode *node, int indent, FILE *out)
     case MIDPAR_ASTNODETYPE_EXPR_STMT:
         dump_obj_field_start(out, indent, "expr_stmt");
         dump_expr_stmt(&node->expr_stmt, n_indent, out);
+        dump_obj_end(out, indent, true);
+        break;
+
+    case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
+        dump_obj_field_start(out, indent, "lambda_capture");
+        dump_lambda_capture(&node->lambda_capture, n_indent, out);
         dump_obj_end(out, indent, true);
         break;
 

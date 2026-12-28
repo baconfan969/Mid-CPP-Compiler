@@ -124,7 +124,7 @@ midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
 
     midlex_TokenIter rparen = midpar_find_twin_paren(lparen, nullptr);
     if (out_rparen)
-        *out_rparen = rparen;
+        *out_rparen = !rparen ? lparen : rparen;
 
     if (!rparen) {
         midgen_dynpush(diags, middiag_expected_token_err("')'", lparen));

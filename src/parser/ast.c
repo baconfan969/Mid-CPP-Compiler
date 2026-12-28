@@ -38,6 +38,9 @@ void midpar_ast_node_deinit(struct midpar_ASTNode *self)
     case MIDPAR_ASTNODETYPE_EXPR_STMT:
         break;
 
+    case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
+        break;
+
     case MIDPAR_ASTNODETYPE_VAR_DECL:
         midpar_var_decl_deinit(&self->var_decl);
         break;
@@ -99,6 +102,10 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
 
     case MIDPAR_ASTNODETYPE_EXPR_STMT:
         midpar_copy_expr_stmt(&dest->expr_stmt, &src->expr_stmt, allocs);
+        break;
+
+    case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
+        midpar_copy_lambda_capture(&dest->lambda_capture, &src->lambda_capture);
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL:
@@ -292,6 +299,9 @@ const char *midpar_ast_node_type_to_str(enum midpar_ASTNodeType type)
 
     case MIDPAR_ASTNODETYPE_EXPR_STMT:
         return "EXPR_STMT";
+
+    case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
+        return "LAMBDA_CAPTURE";
 
     case MIDPAR_ASTNODETYPE_VAR_DECL:
         return "VAR_DECL";

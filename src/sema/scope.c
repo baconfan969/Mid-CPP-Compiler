@@ -7,6 +7,7 @@
 #include "mid_alloc.h"
 #include "parser/ast.h"
 #include "parser/class.h"
+#include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
 #include "sema/ident.h"
@@ -439,11 +440,11 @@ void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,
     }
 }
 
-static void copy_params_to_scope(struct midpar_FuncDecl *src,
+static void copy_params_to_scope(const struct midsema_Scope *param_scope,
                                  struct midsema_Scope *dest)
 {
-    for (mid_isize i = 0; i < src->param_scope->idents.len; ++i) {
-        auto ident = &src->param_scope->idents.arr[i];
+    for (mid_isize i = 0; i < param_scope->idents.len; ++i) {
+        const struct midsema_Ident *ident = &param_scope->idents.arr[i];
         assert(ident->type == MIDSEMA_IDENTTYPE_VAR);
 
         midgen_dynpush(&dest->idents, midsema_copy_var_ident(ident));
@@ -461,7 +462,19 @@ midsema_setup_func_def_scope(struct midpar_FuncDecl *self,
     *def = midsema_create_scope(midpar_func_parent(self), MIDPAR_GET_NODE(self),
                                 allocs, MIDSEMA_SCOPETYPE_FUNC);
     // necessary to make the function parameters visible in the func body
-    copy_params_to_scope(self, *def);
+    copy_params_to_scope(self->param_scope, *def);
 
     return *def;
+}
+
+void midsema_setup_lambda_def_scope(struct midpar_Expr *lambda,
+                                    struct midsema_Scope *parent,
+                                    struct midpar_Allocators *allocs)
+{
+    struct midpar_ExprLambda *info = &lambda->info.lambda;
+
+    info->body_scope = midsema_create_scope(parent, MIDPAR_GET_NODE(lambda),
+                                            allocs, MIDSEMA_SCOPETYPE_FUNC);
+    // necessary to make the function parameters visible in the func body
+    copy_params_to_scope(info->param_scope, info->body_scope);
 }

@@ -1873,6 +1873,18 @@ static bool children_meet_cond(const struct midpar_Expr *expr,
     }
 }
 
+static void typecheck_lambda_expr(struct midpar_Expr *lambda,
+                                  const struct midsema_Scope *scope,
+                                  struct midpar_Allocators *allocs,
+                                  struct mid_DiagVec *diags)
+{
+    // TODO: implement this
+    (void)lambda;
+    (void)scope;
+    (void)allocs;
+    (void)diags;
+}
+
 static bool not_infected_by_err(const struct midpar_Expr *expr)
 {
     return !MIDPAR_GET_ERR(expr);
@@ -1988,6 +2000,8 @@ static void typecheck_expr(struct midpar_Expr *expr,
         typecheck_ident_expr(expr, scope, allocs, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_THIS) {
         typecheck_this_expr(expr, scope, diags);
+    } else if (expr->type == MIDPAR_EXPRTYPE_LAMBDA) {
+        typecheck_lambda_expr(expr, scope, allocs, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_INIT_LIST) {
         if (has_err_children(expr))
             set_err(expr);

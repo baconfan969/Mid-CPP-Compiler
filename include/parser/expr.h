@@ -2,12 +2,14 @@
 
 #include "diag.h"
 #include "expr_type.h"
-#include "generics/dynarray.h"
 #include "ints.h"
 #include "lexer/token.h"
 #include "literal.h"
 #include "parser/allocator.h"
+#include "parser/astvec.h"
+#include "parser/expr_vec.h"
 #include "parser/type.h"
+#include "parser/var_decl.h"
 #include "sema/type_conv.h"
 
 #ifdef __cplusplus
@@ -21,23 +23,6 @@ enum midpar_ExprValueType {
 };
 
 const char *midpar_expr_value_type_to_str(enum midpar_ExprValueType val_cat);
-
-struct midpar_Expr;
-midgen_dynarray_struct_named(midpar_ExprPVec, struct midpar_Expr *);
-
-// like a c++ span, provides a view into an array.
-// functions taking a "struct midpar_ExprSpan *" are allowed to modify the
-// exprs within, while those taking a "const struct midpar_ExprSpan *"
-// arent allowed to modify neither the fields of the span, nor the contents
-// of the exprs.
-struct midpar_ExprSpan {
-    struct midpar_Expr *const *arr;
-    mid_isize len;
-};
-
-// turns a midpar_ExprPVec into a midpar_ExprSpan lvalue
-#define MIDPAR_EXPRSPAN(expr_p_vec)                                            \
-    ((struct midpar_ExprSpan){(expr_p_vec).arr, (expr_p_vec).len})
 
 // children of a binary expression
 struct midpar_ExprBinary {
@@ -55,12 +40,35 @@ struct midpar_ExprCall {
     struct midpar_ExprPVec args;
 };
 
+struct midpar_LambdaCapture {
+    const char *ident;
+    bool is_this; // is the lambda capture a "this" token
+    bool by_ref;
+};
+
+midgen_dynarray_struct_named(midpar_LambdaCapturePVec,
+                             struct midpar_LambdaCapture *);
+
+void midpar_copy_lambda_capture(struct midpar_LambdaCapture *dest,
+                                const struct midpar_LambdaCapture *src);
+
+// expr info for lambda expressions
+struct midpar_ExprLambda {
+    struct midpar_LambdaCapturePVec captures;
+    struct midpar_VarDeclPVec params;
+    struct midpar_ASTNodePVec body;
+    struct midsema_Scope *param_scope;
+    struct midsema_Scope *body_scope;
+    bool variadic;
+};
+
 struct midpar_Expr {
     union {
         struct midpar_Expr *child; // used by unary ops
         struct midpar_ExprBinary bin;
         struct midpar_ExprTernary tri;
         struct midpar_ExprCall call;
+        struct midpar_ExprLambda lambda;
         struct midpar_ExprPVec args; // arguments to operator expressions.
                                      // NOTE: func decls hold the lhs of the
                                      //       call expr as the first arg,

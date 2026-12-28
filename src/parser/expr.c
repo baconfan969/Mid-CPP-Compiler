@@ -12,6 +12,7 @@
 #include "parser/astvec.h"
 #include "parser/expr_type.h"
 #include "parser/find_twin.h"
+#include "parser/func_decl.h"
 #include "parser/type.h"
 #include "sema/expr.h"
 #include "sema/scope.h"
@@ -424,6 +425,198 @@ parse_init_list(struct midpar_ASTNode *parent, midlex_TokenIter start,
     return list;
 }
 
+static struct midpar_LambdaCapture *
+create_lambda_capture_node_ex(struct midpar_ASTNode *parent,
+                              const struct midlex_Token *tok,
+                              struct midpar_Allocators *allocs, bool err)
+{
+    struct midpar_ASTNode *node;
+    midgen_bumpmalloc(&allocs->ast, &node);
+
+    *node = (struct midpar_ASTNode){.parent = parent,
+                                    .start = tok,
+                                    .type = MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE,
+                                    .err = err};
+
+    return &node->lambda_capture;
+}
+
+static struct midpar_LambdaCapture *
+create_lambda_capture_node(struct midpar_ASTNode *parent,
+                           const struct midlex_Token *tok,
+                           struct midpar_Allocators *allocs)
+{
+    return create_lambda_capture_node_ex(parent, tok, allocs, false);
+}
+
+static struct midpar_LambdaCapture *
+create_err_lambda_capture_node(struct midpar_ASTNode *parent,
+                               const struct midlex_Token *tok,
+                               struct midpar_Allocators *allocs)
+{
+    return create_lambda_capture_node_ex(parent, tok, allocs, true);
+}
+
+static struct midpar_LambdaCapture *
+parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
+                     midlex_TokenIter *out_end,
+                     struct midpar_Allocators *allocs,
+                     struct mid_DiagVec *diags)
+{
+    *out_end = start + 1;
+
+    if (start->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
+        struct midpar_LambdaCapture *capture =
+            create_lambda_capture_node(parent, start, allocs);
+        capture->ident = start->ident;
+        return capture;
+    } else if (start->type == MIDLEX_TOKENTYPE_THIS) {
+        struct midpar_LambdaCapture *capture =
+            create_lambda_capture_node(parent, start, allocs);
+        capture->is_this = true;
+        return capture;
+    } else if (start->type == MIDLEX_TOKENTYPE_BITWISE_AND) {
+        midlex_TokenIter ident = start + 1;
+        if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
+            midgen_dynpush(diags,
+                           middiag_expected_token_err("identifier", start));
+            return create_err_lambda_capture_node(parent, start, allocs);
+        }
+
+        *out_end = ident + 1;
+
+        struct midpar_LambdaCapture *capture =
+            create_lambda_capture_node(parent, start, allocs);
+        capture->ident = ident->ident;
+        capture->by_ref = true;
+        return capture;
+    } else {
+        midgen_dynpush(diags, middiag_expected_token_err("identifier", start));
+        return create_err_lambda_capture_node(parent, start, allocs);
+    }
+}
+
+struct midpar_LambdaCapturePVec parse_lambda_capture_list(
+    struct midpar_ASTNode *parent, midlex_TokenIter l_sqbracket,
+    midlex_TokenIter *out_r_sqbracket, struct midpar_Allocators *allocs,
+    struct mid_DiagVec *diags)
+{
+    struct midpar_LambdaCapturePVec captures = {};
+
+    midlex_TokenIter i = l_sqbracket + 1;
+    for (; i->type != MIDLEX_TOKENTYPE_R_SQBRACKET; ++i) {
+        struct midpar_LambdaCapture *cap =
+            parse_lambda_capture(parent, i, &i, allocs, diags);
+        midgen_dynpush(&captures, cap);
+
+        if (i->type == MIDLEX_TOKENTYPE_R_SQBRACKET) {
+            break;
+        } else if (i->type == MIDLEX_TOKENTYPE_COMMA) {
+            continue;
+        } else {
+            midgen_dynpush(diags, middiag_expected_token_err("']'", i));
+            break;
+        }
+    }
+
+    if (i->type == MIDLEX_TOKENTYPE_R_SQBRACKET)
+        *out_r_sqbracket = i;
+    else
+        *out_r_sqbracket = i - 1; // if the user accidentally missed the ']'
+                                  // it's likely i now points to the next
+                                  // token after the capture list.
+
+    return captures;
+}
+
+static void
+parse_lambda_body(struct midpar_Expr *lambda, midlex_TokenIter l_curly,
+                  midlex_TokenIter *out_r_curly, struct midsema_Scope *scope,
+                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+{
+    midlex_TokenIter r_curly = midpar_find_twin_curly(l_curly, nullptr);
+    if (!r_curly) {
+        midgen_dynpush(diags, middiag_expected_token_err("'}'", r_curly));
+        MIDPAR_GET_ERR(lambda) = true;
+        *out_r_curly = l_curly;
+        return;
+    }
+
+    *out_r_curly = r_curly;
+
+    struct midpar_ExprLambda *info = &lambda->info.lambda;
+    midsema_setup_lambda_def_scope(lambda, scope, allocs);
+
+    for (midlex_TokenIter i = l_curly + 1; i < r_curly;) {
+        struct midpar_ASTNode *child =
+            midpar_parse_node(i, &i, MIDPAR_GET_NODE(lambda), info->body_scope,
+                              (struct midpar_ParseNodeFlags){}, allocs, diags);
+
+        midgen_dynpush(&info->body, child);
+    }
+}
+
+static struct midpar_Expr *
+parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
+             midlex_TokenIter *out_end, struct midsema_Scope *scope,
+             struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+{
+    assert(start->type == MIDLEX_TOKENTYPE_L_SQBRACKET);
+
+    // lambdas have the following syntax (for now):
+    //      [<capture>, ...](<param>, ...) { ... }
+    // where each capure has the syntax:
+    //      identifier,
+    //      &identifier,
+    //      this,
+
+    struct midpar_Expr *lambda = create_expr_node(parent, start, allocs);
+    lambda->type = MIDPAR_EXPRTYPE_LAMBDA;
+
+    struct midpar_ASTNode *lambda_node = MIDPAR_GET_NODE(lambda);
+    struct midpar_ExprLambda *info = &lambda->info.lambda;
+
+    midlex_TokenIter r_sqbracket;
+    info->captures = parse_lambda_capture_list(lambda_node, start, &r_sqbracket,
+                                               allocs, diags);
+
+    midlex_TokenIter l_paren = r_sqbracket + 1;
+    if (l_paren->type != MIDLEX_TOKENTYPE_L_PAREN) {
+        // dont print another error if the right square bracket was already
+        // missing
+        if (r_sqbracket->type == MIDLEX_TOKENTYPE_R_SQBRACKET) {
+            midgen_dynpush(diags,
+                           middiag_expected_token_err("'('", r_sqbracket));
+        }
+
+        MIDPAR_GET_ERR(lambda) = true;
+        *out_end = l_paren;
+        return lambda;
+    }
+
+    info->param_scope = midsema_create_scope(scope, lambda_node, allocs,
+                                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+
+    midlex_TokenIter r_paren;
+    info->params = midpar_parse_func_params(l_paren, &r_paren, lambda_node,
+                                            info->param_scope, true,
+                                            &info->variadic, allocs, diags);
+
+    midlex_TokenIter l_curly = r_paren + 1;
+    if (l_curly->type != MIDLEX_TOKENTYPE_L_CURLY) {
+        midgen_dynpush(diags, middiag_expected_token_err("'{'", r_paren));
+        MIDPAR_GET_ERR(lambda) = true;
+        *out_end = l_curly;
+        return lambda;
+    }
+
+    midlex_TokenIter r_curly;
+    parse_lambda_body(lambda, l_curly, &r_curly, scope, allocs, diags);
+
+    *out_end = r_curly + 1;
+    return lambda;
+}
+
 // out_end          - can not be NULL.
 static struct midpar_Expr *
 parse_primary(struct midpar_ASTNode *parent, midlex_TokenIter start,
@@ -444,6 +637,8 @@ parse_primary(struct midpar_ASTNode *parent, midlex_TokenIter start,
         return parse_sub_expr(parent, start, out_end, scope, allocs, diags);
     } else if (start->type == MIDLEX_TOKENTYPE_L_CURLY) {
         return parse_init_list(parent, start, out_end, scope, allocs, diags);
+    } else if (start->type == MIDLEX_TOKENTYPE_L_SQBRACKET) {
+        return parse_lambda(parent, start, out_end, scope, allocs, diags);
     } else if (start->type == MIDLEX_TOKENTYPE_SCOPE_RES) {
         return parse_unary_scope_res(parent, start, out_end, allocs, diags);
     }
@@ -968,11 +1163,20 @@ midlex_TokenIter midpar_skip_expr(midlex_TokenIter start,
     return i;
 }
 
+static void deinit_lambda(struct midpar_ExprLambda *lambda)
+{
+    midgen_dyndeinit(&lambda->body);
+    midgen_dyndeinit(&lambda->params);
+    midgen_dyndeinit(&lambda->captures);
+}
+
 void midpar_expr_deinit(struct midpar_Expr *expr)
 {
     if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
         midgen_dyndeinit(&expr->info.call.args);
-    if (midsema_expr_uses_args(expr->type))
+    else if (expr->type == MIDPAR_EXPRTYPE_LAMBDA)
+        deinit_lambda(&expr->info.lambda);
+    else if (midsema_expr_uses_args(expr->type))
         midgen_dyndeinit(&expr->info.args);
 
     midlit_value_deinit(&expr->info.val);
@@ -1036,6 +1240,12 @@ void midpar_copy_expr(struct midpar_Expr *dest, const struct midpar_Expr *src,
     } else if (midsema_expr_uses_val(src->type)) {
         dest->info.val = midlit_copy_value(&src->info.val);
     }
+}
+
+void midpar_copy_lambda_capture(struct midpar_LambdaCapture *dest,
+                                const struct midpar_LambdaCapture *src)
+{
+    *dest = *src;
 }
 
 void midpar_copy_expr_stmt(struct midpar_ExprStmt *dest,

@@ -311,5 +311,8 @@ const char *midpar_exprtype_name(enum midpar_ExprType type)
 
     case MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD:
         return "SPECIAL_MEMB_FUNC_PARAM_FIELD";
+
+    case MIDPAR_EXPRTYPE_LAMBDA:
+        return "LAMBDA";
     }
 }

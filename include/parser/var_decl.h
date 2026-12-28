@@ -6,7 +6,7 @@
 #include "ints.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
-#include "parser/expr.h"
+#include "parser/expr_vec.h"
 #include "sema/init_kind.h"
 #include "sema/scope.h"
 #include "sema/storage_duration.h"

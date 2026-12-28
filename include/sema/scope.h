@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 struct midpar_ASTNode;
+struct midpar_ExprLambda;
 
 enum midsema_ScopeType {
     MIDSEMA_SCOPETYPE_ROOT,
@@ -105,9 +106,14 @@ struct midsema_Ident *midsema_add_var_to_scope(struct midpar_VarDeclInst *var,
                                                struct midsema_Scope *scope);
 void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,
                                        const struct midsema_Scope *tmplt);
+// sets the func's def scope and returns it as well
 struct midsema_Scope *
 midsema_setup_func_def_scope(struct midpar_FuncDecl *self,
                              struct midpar_Allocators *allocs);
+// sets the lambda's def scope and returns it as well
+void midsema_setup_lambda_def_scope(struct midpar_Expr *lambda,
+                                    struct midsema_Scope *parent,
+                                    struct midpar_Allocators *allocs);
 
 #ifdef __cplusplus
 }
