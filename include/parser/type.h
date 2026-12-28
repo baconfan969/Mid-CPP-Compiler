@@ -86,20 +86,19 @@ midlex_TokenIter midpar_parse_quals(midlex_TokenIter start,
                                     struct mid_DiagVec *diags);
 
 // not to be confused with an fptr. a func type can refer to multiple overloads
-// of the same name, while a fptr refers to a specific overload without any
+// of the same name, while a fptr refers to a specific signature without any
 // specific name.
 //
-// example:
-// int f(int, float);
-// char *f(void *);
+// here f is a func type, which gets cast to an fptr of signature
+// int (*)(int, float) as that is one of f's overloads:
 //
-// // f is a func type, which gets cast to an fptr of signature
-// // int (*)(int, float) as that is one of f's overloads
-// int (*p)(int, float) = f;
+//      int f(int, float);
+//      char *f(void *);
+//
+//      int (*fptr)(int, float) = f;
 struct midpar_TypeFunc {
     struct midsema_Scope *scope; // valid overloads are searched for from here
     const char *name;
-    bool is_tor; // is a ctor or dtor
 };
 
 struct midpar_Type {

@@ -380,8 +380,7 @@ void midsema_add_implicit_cast(const struct midpar_Type *dest,
            (rank == MIDSEMA_TYPE_CONV_USER_DEFINED_CONVERSION));
 
     enum midpar_ExprValueType val_cat =
-        rank == MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH ||
-                rank == MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH
+        rank == MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH
             ? MIDPAR_EXPRVALUE_LVALUE
             : MIDPAR_EXPRVALUE_PRVALUE;
 

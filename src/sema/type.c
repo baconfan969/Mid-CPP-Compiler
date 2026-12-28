@@ -100,7 +100,7 @@ const char *midsema_typespec_to_str(enum midpar_TypeSpec spec)
     case MIDPAR_TYPESPEC_VOID:
         return "void";
     case MIDPAR_TYPESPEC_NULLPTR:
-        return "nullptr_t";
+        return "__nullptr_t";
 
     case MIDPAR_TYPESPEC_CHAR:
         return "char";
@@ -169,7 +169,6 @@ const char *midsema_typespec_to_str(enum midpar_TypeSpec spec)
     case MIDPAR_TYPESPEC_ARRAY:
         printf("spec = %d\n", spec);
         MID_CRASH("can't convert type spec to str");
-        return "INVALID-TYPE";
     }
 }
 
@@ -295,6 +294,24 @@ static void dquals_to_str(const struct midpar_TypeDataQual *dquals,
         qual_to_str("volatile", str, dquals->is_const, trailing_space);
 }
 
+static void func_spec_to_str(const struct midpar_Type *type,
+                             struct mid_Dynstr *str)
+{
+    assert(type->func.name);
+
+    if (!type->func.scope) {
+        midstr_append_printf(str, "<'%s' in an unknown scope>",
+                             type->func.name);
+    } else if (type->func.scope->type == MIDSEMA_SCOPETYPE_ROOT) {
+        midstr_append_printf(str, "<'%s' in the root scope>", type->func.name);
+    } else {
+        const struct midpar_ASTNode *node = type->func.scope->node;
+        midstr_append_printf(str, "<'%s' in scope at %s:%d:%d>",
+                             type->func.name, node->start->pos.file,
+                             node->start->pos.line, node->start->pos.column);
+    }
+}
+
 static void type_base_to_str_impl(const struct midpar_Type *type,
                                   struct mid_Dynstr *str, bool recursed)
 {
@@ -313,6 +330,8 @@ static void type_base_to_str_impl(const struct midpar_Type *type,
 
     if (midsema_typespec_is_named(type->spec))
         midstr_append(str, midsema_deref_identptr(&type->named)->name);
+    else if (type->spec == MIDPAR_TYPESPEC_FUNC)
+        func_spec_to_str(type, str);
     else
         midstr_append(str, midsema_typespec_to_str(type->spec));
 }
@@ -1682,7 +1701,7 @@ bool midsema_can_constexpr_implicit_cast_type(const struct midpar_Type *src,
 static bool func_types_are_same(const struct midpar_TypeFunc *a,
                                 const struct midpar_TypeFunc *b)
 {
-    return a->scope != b->scope || a->is_tor != b->is_tor || a->name != b->name;
+    return a->scope != b->scope || a->name != b->name;
 }
 
 static bool fptr_types_are_same(const struct midpar_TypeFPtr *a,
@@ -2287,22 +2306,27 @@ success:
     return true;
 }
 
-// out_conv_type            - the converted to type, can NOT be NULL.
 // returns:
 // MIDSEMA_TYPE_CONV_EXACT_MATCH    - if the type was unchanged (excluding cv
 //                                    qualifiers).
 // MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH - if the type was modified (like array
 //                                        decay).
 // MIDSEMA_TYPE_CONV_FAILURE        - if the conversion failed.
+// target                   - only used for func to fptr conversion, if NULL
+//                            the func to fptr conversion will fail.
+// out_conv_type            - the converted to type, can NOT be NULL.
 static enum midsema_TypeConvRank
 lvalue_transform(const struct midpar_Type *type,
+                 const struct midpar_Type *target,
                  struct midpar_Type *out_conv_type)
 {
     *out_conv_type = (struct midpar_Type){};
 
     if (midsema_type_is_func(type)) {
-        // FIXME: implement func to fptr conversion
-        return MIDSEMA_TYPE_CONV_FAILURE;
+        if (!target || !midsema_type_is_fptr(target))
+            return MIDSEMA_TYPE_CONV_FAILURE;
+        *out_conv_type = midsema_cvref_unqualify_type(target);
+        return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
     } else if (midsema_type_is_array(type)) {
         *out_conv_type = midsema_conv_arr_to_ptr(type);
         return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
@@ -2318,9 +2342,10 @@ lvalue_transform(const struct midpar_Type *type,
 }
 
 bool midsema_lvalue_transform(struct midpar_Type *out_dest,
-                              const struct midpar_Type *src)
+                              const struct midpar_Type *src,
+                              const struct midpar_Type *target)
 {
-    return lvalue_transform(src, out_dest) != MIDSEMA_TYPE_CONV_FAILURE;
+    return lvalue_transform(src, target, out_dest) != MIDSEMA_TYPE_CONV_FAILURE;
 }
 
 static bool can_conv_to_bool(const struct midpar_Type *src,
@@ -2346,7 +2371,8 @@ static enum midsema_TypeConvRank get_std_type_conv_rank(
     struct midpar_Type cur = {};
 
     if (expects_prvalue && midsema_is_glvalue(src_val_cat)) {
-        enum midsema_TypeConvRank cat_conv_rank = lvalue_transform(src, &cur);
+        enum midsema_TypeConvRank cat_conv_rank =
+            lvalue_transform(src, dest, &cur);
         if (cat_conv_rank == MIDSEMA_TYPE_CONV_FAILURE) {
             goto end;
         } else if (midsema_types_have_same_base(dest, &cur, true)) {

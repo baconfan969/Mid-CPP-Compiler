@@ -648,6 +648,12 @@ get_ident_value_raw(const struct midpar_Expr *expr,
         return nullptr;
     }
 
+    // TODO: add support for constexpr function ptrs
+    if (ident->type == MIDSEMA_IDENTTYPE_FUNC) {
+        *failed = true;
+        return nullptr;
+    }
+
     assert(ident->type == MIDSEMA_IDENTTYPE_VAR);
     const struct midpar_VarDeclInst *inst = &ident->decl->var_inst;
     if (inst->constexpr_val)

@@ -1233,7 +1233,7 @@ static void perform_cond_conv_sequence(struct midpar_Expr *x,
 
     case CONDITIONAL_CONV_Z: {
         struct midpar_Type z;
-        assert(midsema_lvalue_transform(&z, &y->ret));
+        assert(midsema_lvalue_transform(&z, &y->ret, &x->ret));
         assert(midsema_apply_implicit_conv_sequence(&z, x, true, true, scope,
                                                     allocs, nullptr));
         midpar_type_deinit(&z);
