@@ -1,8 +1,5 @@
 #pragma once
 
-// TODO: move the helper functions into a different file to prevent circular
-//       includes
-
 #include "generics/dynarray.h"
 #include "position.h"
 
@@ -12,9 +9,16 @@ extern "C" {
 
 struct midpar_FuncDecl;
 
+// gcc / clang style warning flags
 enum middiag_WarnFlag {
-    MIDDIAG_WARN_EXTRA_QUALIFICATION,
+    MIDDIAG_WARN_DUPLICATE_DECL_SPECIFIER,
+    MIDDIAG_WARN_END, // unused, just marks the end of the enum so it can be
+                      // iterated over.
 };
+midgen_dynarray_struct_named(middiag_WarnFlagVec, enum middiag_WarnFlag);
+
+// doesn't add the "-W" prefix
+const char *middiag_warn_flag_to_str(enum middiag_WarnFlag flag);
 
 enum middiag_Type {
     MIDDIAG_TYPE_ERROR,
@@ -27,6 +31,7 @@ struct mid_Diag {
     const char *line; // terminated by '\n'
     char *msg;
     enum middiag_Type type;
+    enum middiag_WarnFlag warn_flag;
 };
 midgen_dynarray_struct_named(mid_DiagVec, struct mid_Diag);
 
@@ -39,6 +44,11 @@ struct midlex_Token;
 struct mid_Diag middiag_create_simple(enum middiag_Type type,
                                       const struct midlex_Token *tok,
                                       const char *restrict fmt, ...);
+
+[[gnu::format(printf, 3, 4)]]
+struct mid_Diag middiag_create_warn(enum middiag_WarnFlag flag,
+                                    const struct midlex_Token *tok,
+                                    const char *restrict fmt, ...);
 
 struct mid_Diag middiag_missing_semicolon_err(const struct midlex_Token *tok);
 struct mid_Diag middiag_expected_token_err(const char *name,

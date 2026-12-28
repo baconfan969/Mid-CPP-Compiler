@@ -73,17 +73,17 @@ static bool is_rv_ref_tok(enum midlex_TokenType type)
     return type == MIDLEX_TOKENTYPE_LOGICAL_AND;
 }
 
-static struct mid_Diag unnecessary_qual_warn(const char *qual,
-                                             const struct midlex_Token *tok)
+static struct mid_Diag duplicate_qual_warn(const char *qual,
+                                           const struct midlex_Token *tok)
 {
-    return middiag_create_simple(MIDDIAG_TYPE_WARNING, tok,
-                                 "unnecessary '%s' qualifier", qual);
+    return middiag_create_warn(MIDDIAG_WARN_DUPLICATE_DECL_SPECIFIER, tok,
+                               "duplicate '%s' declaration specifier", qual);
 }
 
 static struct mid_Diag spec_unsignable_err(const char *type_name,
                                            const struct midlex_Token *tok)
 {
-    return middiag_create_simple(MIDDIAG_TYPE_WARNING, tok,
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
                                  "type '%s' can not be made signed or unsigned",
                                  type_name);
 }
@@ -212,22 +212,31 @@ static enum midpar_TypeSpec make_spec_longlong(enum midpar_TypeSpec spec,
 }
 
 void midpar_set_squal_flag(struct midpar_TypeStorQual *qual,
-                           enum midlex_TokenType type)
+                           const struct midlex_Token *tok,
+                           struct mid_DiagVec *diags)
 {
-    switch (type) {
+    switch (tok->type) {
     case MIDLEX_TOKENTYPE_STATIC:
+        if (diags && qual->is_static)
+            midgen_dynpush(diags, duplicate_qual_warn("static", tok));
         qual->is_static = true;
         break;
 
     case MIDLEX_TOKENTYPE_CONSTEXPR:
+        if (diags && qual->is_constexpr)
+            midgen_dynpush(diags, duplicate_qual_warn("constexpr", tok));
         qual->is_constexpr = true;
         break;
 
     case MIDLEX_TOKENTYPE_TYPEDEF:
+        if (diags && qual->is_typedef)
+            midgen_dynpush(diags, duplicate_qual_warn("typedef", tok));
         qual->is_typedef = true;
         break;
 
     case MIDLEX_TOKENTYPE_EXPLICIT:
+        if (diags && qual->is_explicit)
+            midgen_dynpush(diags, duplicate_qual_warn("explicit", tok));
         qual->is_explicit = true;
         break;
 
@@ -237,14 +246,19 @@ void midpar_set_squal_flag(struct midpar_TypeStorQual *qual,
 }
 
 void midpar_set_dqual_flag(struct midpar_TypeDataQual *qual,
-                           enum midlex_TokenType type)
+                           const struct midlex_Token *tok,
+                           struct mid_DiagVec *diags)
 {
-    switch (type) {
+    switch (tok->type) {
     case MIDLEX_TOKENTYPE_CONST:
+        if (diags && qual->is_const)
+            midgen_dynpush(diags, duplicate_qual_warn("const", tok));
         qual->is_const = true;
         break;
 
     case MIDLEX_TOKENTYPE_VOLATILE:
+        if (diags && qual->is_volatile)
+            midgen_dynpush(diags, duplicate_qual_warn("volatile", tok));
         qual->is_volatile = true;
         break;
 
@@ -255,14 +269,15 @@ void midpar_set_dqual_flag(struct midpar_TypeDataQual *qual,
 
 midlex_TokenIter midpar_parse_quals(midlex_TokenIter start,
                                     struct midpar_TypeStorQual *squals,
-                                    struct midpar_TypeDataQual *dquals)
+                                    struct midpar_TypeDataQual *dquals,
+                                    struct mid_DiagVec *diags)
 {
     midlex_TokenIter i;
     for (i = start; midlex_is_typequal(i->type); ++i) {
         if (midlex_is_typestorqual(i->type))
-            midpar_set_squal_flag(squals, i->type);
+            midpar_set_squal_flag(squals, i, diags);
         else
-            midpar_set_dqual_flag(dquals, i->type);
+            midpar_set_dqual_flag(dquals, i, diags);
     }
 
     return i;
@@ -337,22 +352,22 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
            i->type == MIDLEX_TOKENTYPE_SCOPE_RES;
          ++i) {
         if (midlex_is_typedataqual(i->type)) {
-            midpar_set_dqual_flag(&dquals, i->type);
+            midpar_set_dqual_flag(&dquals, i, diags);
         } else if (i->type == MIDLEX_TOKENTYPE_SIGNED) {
             if (is_signed)
-                midgen_dynpush(diags, unnecessary_qual_warn("signed", i));
+                midgen_dynpush(diags, duplicate_qual_warn("signed", i));
             if (is_unsigned)
                 midgen_dynpush(diags, bad_qual_err("signed", i));
             is_signed = i;
         } else if (i->type == MIDLEX_TOKENTYPE_UNSIGNED) {
             if (is_unsigned)
-                midgen_dynpush(diags, unnecessary_qual_warn("unsigned", i));
+                midgen_dynpush(diags, duplicate_qual_warn("unsigned", i));
             if (is_signed)
                 midgen_dynpush(diags, bad_qual_err("unsigned", i));
             is_unsigned = i;
         } else if (i->type == MIDLEX_TOKENTYPE_SHORT) {
             if (is_short)
-                midgen_dynpush(diags, unnecessary_qual_warn("short", i));
+                midgen_dynpush(diags, duplicate_qual_warn("short", i));
             else if (is_long || is_longlong)
                 midgen_dynpush(diags, bad_qual_err("short", i));
             is_short = i;
@@ -366,7 +381,7 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
                 is_long = i;
             }
         } else if (midlex_is_typequal(i->type) || midlex_is_funcqual(i->type)) {
-            midpar_set_squal_flag(&squals, i->type);
+            midpar_set_squal_flag(&squals, i, diags);
         } else if (missing_spec) {
             missing_spec = false;
             if (midpar_is_scope_res(i)) {
@@ -731,18 +746,8 @@ static void parse_type_ptrs(midlex_TokenIter start, midlex_TokenIter *out_end,
             midgen_dyninsert(&res->dquals, 0, (struct midpar_TypeDataQual){});
         ++i;
 
-        while (midlex_is_typedataqual(i->type)) {
-            if (i->type == MIDLEX_TOKENTYPE_CONST) {
-                if (res->dquals.arr[0].is_const)
-                    midgen_dynpush(diags, unnecessary_qual_warn("const", i));
-                res->dquals.arr[0].is_const = true;
-            } else {
-                if (res->dquals.arr[0].is_volatile)
-                    midgen_dynpush(diags, unnecessary_qual_warn("volatile", i));
-                res->dquals.arr[0].is_volatile = true;
-            }
-
-            ++i;
+        for (; midlex_is_typedataqual(i->type); ++i) {
+            midpar_set_dqual_flag(&res->dquals.arr[0], i, diags);
         }
     }
 

@@ -457,7 +457,7 @@ midlex_TokenIter midpar_parse_class(struct midpar_Class *self,
 
     struct midpar_TypeStorQual squals = {};
     struct midpar_TypeDataQual dquals = {};
-    start = midpar_parse_quals(start, &squals, &dquals);
+    start = midpar_parse_quals(start, &squals, &dquals, diags);
 
     midlex_TokenIter body_end = parse_class_till_instances(
         self, parent_scope, start, skip_def, allocs, diags);

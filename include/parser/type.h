@@ -71,13 +71,19 @@ struct midpar_TypeDataQual {
 midgen_dynarray_struct_named(midpar_TypeDataQualVec,
                              struct midpar_TypeDataQual);
 
+// diags - optional
 void midpar_set_squal_flag(struct midpar_TypeStorQual *qual,
-                           enum midlex_TokenType type);
+                           const struct midlex_Token *tok,
+                           struct mid_DiagVec *diags);
+// diags - optional
 void midpar_set_dqual_flag(struct midpar_TypeDataQual *qual,
-                           enum midlex_TokenType type);
+                           const struct midlex_Token *tok,
+                           struct mid_DiagVec *diags);
+// diags - optional
 midlex_TokenIter midpar_parse_quals(midlex_TokenIter start,
                                     struct midpar_TypeStorQual *squals,
-                                    struct midpar_TypeDataQual *dquals);
+                                    struct midpar_TypeDataQual *dquals,
+                                    struct mid_DiagVec *diags);
 
 // not to be confused with an fptr. a func type can refer to multiple overloads
 // of the same name, while a fptr refers to a specific overload without any

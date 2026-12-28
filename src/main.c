@@ -52,14 +52,34 @@ static char *read_file(const char *path)
     return str;
 }
 
+static bool is_warn_disabled(enum middiag_WarnFlag flag)
+{
+    const struct middiag_WarnFlagVec *disabled =
+        &midcmd_get_args()->disabled_warns;
+
+    for (mid_isize i = 0; i < disabled->len; ++i) {
+        if (disabled->arr[i] == flag)
+            return true;
+    }
+
+    return false;
+}
+
 // returns true if at least one of them was an error
-static bool print_diags(struct mid_DiagVec *diags)
+static bool print_diags(const struct mid_DiagVec *diags)
 {
     bool err = false;
     for (mid_isize i = 0; i < diags->len; ++i) {
-        if (diags->arr[i].type == MIDDIAG_TYPE_ERROR)
+        const struct mid_Diag *diag = &diags->arr[i];
+
+        if (diag->type == MIDDIAG_TYPE_ERROR) {
             err = true;
-        middiag_print(&diags->arr[i]);
+        } else if (diag->type == MIDDIAG_TYPE_WARNING &&
+                   is_warn_disabled(diag->warn_flag)) {
+            continue;
+        }
+
+        middiag_print(diag);
     }
 
     return err;
@@ -127,47 +147,11 @@ static void log_ast(const char *path, const struct midpar_ASTNode *root)
     fclose(f);
 }
 
-/*
-static void test_mangling(const struct midsema_Scope *scope)
-{
-    for (mid_isize i = 0; i < scope->idents.len; ++i) {
-        struct midsema_Ident *ident = &scope->idents.arr[i];
-
-        if (ident->type != MIDSEMA_IDENTTYPE_FUNC)
-            continue;
-
-        char *mangled = midllvm_mangle_func(&ident->decl->func_decl);
-        printf("func at %d:%d becomes '%s'\n", ident->decl->start->pos.line,
-               ident->decl->start->pos.column, mangled);
-        free(mangled);
-    }
-
-    for (mid_isize i = 0; i < scope->childs.len; ++i)
-        test_mangling(scope->childs.arr[i]);
-}
-*/
-
 static void init_modules()
 {
     midflt_init_module();
     midtype_init_module();
 }
-
-/*
-static void test_struct_lits(struct midpar_ASTNode *root)
-{
-    assert(root->root.arr[0]->type == MIDPAR_ASTNODETYPE_CLASS);
-    struct midpar_Class *class = &root->root.arr[0]->class_;
-
-    struct midsema_StructLit lit;
-    assert(midsema_constexpr_default_init_struct(class, &lit));
-
-    midsema_print_structlit(&lit);
-    printf("\n");
-
-    midsema_struct_lit_deinit(&lit);
-}
-*/
 
 int main(int argc, char **argv)
 {
@@ -202,7 +186,7 @@ int main(int argc, char **argv)
     if (midcmd_get_args()->log_symbols)
         log_symbols(&lex.symtbl);
 
-    struct mid_DiagVec parser_diags = midgen_dyninit();
+    struct mid_DiagVec parser_diags = {};
 
     struct midpar_ASTNode root = {.type = MIDPAR_ASTNODETYPE_ROOT};
     struct midsema_Scope scope = {.type = MIDSEMA_SCOPETYPE_ROOT,
@@ -216,6 +200,7 @@ int main(int argc, char **argv)
                               &allocs, &parser_diags);
         midgen_dynpush(&root.root, node);
     }
+
     if (print_diags(&parser_diags)) {
         ret = 1;
         goto parser_failed;
@@ -225,8 +210,6 @@ int main(int argc, char **argv)
         log_ast(midcmd_get_args()->ast_out, &root);
     if (midcmd_get_args()->dump_ast)
         midsema_dump_json(&root, stdout);
-
-    // test_struct_lits(&root);
 
     /*
     test_mangling(&scope);

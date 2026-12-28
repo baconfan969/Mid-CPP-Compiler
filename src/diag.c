@@ -26,18 +26,21 @@ void middiag_print(const struct mid_Diag *diag)
            diag->pos.column);
     switch (diag->type) {
     case MIDDIAG_TYPE_ERROR:
-        printf("%serror%s: ", midcmd_ansi_red, midcmd_ansi_reset);
+        printf("%serror%s: %s\n", midcmd_ansi_red, midcmd_ansi_reset,
+               diag->msg);
         break;
 
     case MIDDIAG_TYPE_WARNING:
-        printf("%swarning%s: ", midcmd_ansi_magenta, midcmd_ansi_reset);
+        printf("%swarning%s: %s [-W%s]\n", midcmd_ansi_magenta,
+               midcmd_ansi_reset, diag->msg,
+               middiag_warn_flag_to_str(diag->warn_flag));
         break;
 
     case MIDDIAG_TYPE_NOTE:
-        printf("%snote%s: ", midcmd_ansi_cyan, midcmd_ansi_reset);
+        printf("%snote%s: %s\n", midcmd_ansi_cyan, midcmd_ansi_reset,
+               diag->msg);
         break;
     }
-    printf("%s\n", diag->msg);
 
     printf("%05" PRId32 " | ", diag->pos.line);
     midcmd_prt_line(diag->line);
@@ -62,6 +65,25 @@ struct mid_Diag middiag_create_simple(enum middiag_Type type,
         .line = tok->line,
         .msg = midcmd_v_fmt_to_str(fmt, args),
         .type = type,
+    };
+
+    va_end(args);
+    return diag;
+}
+
+struct mid_Diag middiag_create_warn(enum middiag_WarnFlag flag,
+                                    const struct midlex_Token *tok,
+                                    const char *restrict fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+
+    struct mid_Diag diag = {
+        .pos = tok->pos,
+        .line = tok->line,
+        .msg = midcmd_v_fmt_to_str(fmt, args),
+        .type = MIDDIAG_TYPE_WARNING,
+        .warn_flag = flag,
     };
 
     va_end(args);
@@ -162,4 +184,15 @@ struct mid_Diag middiag_using_this_func_note(const struct midpar_FuncDecl *func)
         .msg = midcmd_fmt_to_str("using %s declared here", kind),
         .type = MIDDIAG_TYPE_NOTE,
     };
+}
+
+const char *middiag_warn_flag_to_str(enum middiag_WarnFlag flag)
+{
+    switch (flag) {
+    case MIDDIAG_WARN_DUPLICATE_DECL_SPECIFIER:
+        return "duplicate-decl-specifier";
+
+    case MIDDIAG_WARN_END:
+        MID_CRASH("can't convert MIDDIAG_WARN_END to a string");
+    }
 }

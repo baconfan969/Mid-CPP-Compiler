@@ -1,5 +1,7 @@
 #include "cmd.h"
 #include "apfloat.h"
+#include "diag.h"
+#include "generics/dynarray.h"
 #include "ints.h"
 #include "mid_alloc.h"
 #include <assert.h>
@@ -68,12 +70,12 @@ static char *get_arg_with_eq_value(const char *arg, mid_isize eq)
     return val;
 }
 
-static void print_err(const char *restrict fmt, ...)
+static void print_warn(const char *restrict fmt, ...)
 {
     va_list args;
     va_start(args);
 
-    fprintf(stderr, "%serror%s: ", midcmd_ansi_red, midcmd_ansi_reset);
+    fprintf(stderr, "%swarning%s: ", midcmd_ansi_magenta, midcmd_ansi_reset);
     vfprintf(stderr, fmt, args);
 
     va_end(args);
@@ -92,7 +94,7 @@ static void fset_rounding_mode(struct midcmd_Args *args, const char *val)
     else if (!strcmp(val, "towards-zero"))
         args->fpu.rmode = MIDFLT_ROUND_TOWARDS_ZERO;
     else
-        print_err("unknown rounding mode '%s'\n", val);
+        print_warn("unknown rounding mode '%s'\n", val);
 }
 
 // returns true if the argument was successfully read, false otherwise
@@ -108,9 +110,9 @@ static bool read_arg_with_eq(struct midcmd_Args *args, const char *arg)
     bool found = true;
     if (!strcmp(name, "-fset-rounding-mode"))
         fset_rounding_mode(args, val);
-    if (!strcmp(name, "-fconstexpr-depth"))
+    else if (!strcmp(name, "-fconstexpr-depth"))
         args->max_constexpr_recursion = strtol(val, nullptr, 0);
-    if (!strcmp(name, "-fconstexpr-steps"))
+    else if (!strcmp(name, "-fconstexpr-steps"))
         args->max_constexpr_steps = strtol(val, nullptr, 0);
     else
         found = false;
@@ -118,6 +120,78 @@ static bool read_arg_with_eq(struct midcmd_Args *args, const char *arg)
     free(name);
     free(val);
     return found;
+}
+
+// returns MIDDIAG_WARN_END if there was no matching warning flag
+// NOTE: str shouldn't include the "-W" or "-Wno-" prefix
+static enum middiag_WarnFlag get_warning_flag(const char *str)
+{
+    for (enum middiag_WarnFlag i = 0; i < MIDDIAG_WARN_END; ++i) {
+        const char *flag = middiag_warn_flag_to_str(i);
+        if (!strcmp(flag, str))
+            return i;
+    }
+
+    return MIDDIAG_WARN_END;
+}
+
+enum middiag_WarnFlag *
+find_disabled_flag(const struct middiag_WarnFlagVec *flags,
+                   enum middiag_WarnFlag flag)
+{
+    for (mid_isize i = 0; i < flags->len; ++i) {
+        if (flags->arr[i] == flag)
+            return &flags->arr[i];
+    }
+
+    return nullptr;
+}
+
+static void disable_warning(struct midcmd_Args *args, const char *arg)
+{
+    const char *flag_str = &arg[sizeof("-Wno-") - 1];
+
+    enum middiag_WarnFlag flag = get_warning_flag(flag_str);
+    if (flag == MIDDIAG_WARN_END) {
+        print_warn("unknown warning flag '%s'\n", flag_str);
+        return;
+    }
+
+    // make sure not to add any duplicates
+    if (!find_disabled_flag(&args->disabled_warns, flag))
+        midgen_dynpush(&args->disabled_warns, flag);
+}
+
+static void enable_warning(struct midcmd_Args *args, const char *arg)
+{
+    const char *flag_str = &arg[sizeof("-W") - 1];
+    if (!strcmp(flag_str, "all")) {
+        midgen_dynclear(&args->disabled_warns);
+        return;
+    }
+
+    enum middiag_WarnFlag flag = get_warning_flag(flag_str);
+    if (flag == MIDDIAG_WARN_END) {
+        print_warn("unknown warning flag '%s'\n", flag_str);
+        return;
+    }
+
+    enum middiag_WarnFlag *disabled =
+        find_disabled_flag(&args->disabled_warns, flag);
+    if (!disabled)
+        return;
+
+    mid_isize idx = disabled - args->disabled_warns.arr;
+    midgen_dynremove(&args->disabled_warns, idx);
+}
+
+static void disable_all_warnings(struct midcmd_Args *args)
+{
+    midgen_dynclear(&args->disabled_warns);
+
+    for (enum middiag_WarnFlag i = 0; i < MIDDIAG_WARN_END; ++i) {
+        midgen_dynpush(&args->disabled_warns, i);
+    }
 }
 
 static void set_default_args(struct midcmd_Args *args)
@@ -135,7 +209,13 @@ void midcmd_init_args(int argc, const char *const *argv)
     bool help = false;
 
     for (int i = 1; i < argc; ++i) {
-        if (!strcmp(argv[i], "--ast"))
+        if (!strncmp(argv[i], "-Wno-", 5))
+            disable_warning(&cmd_args, argv[i]);
+        else if (!strncmp(argv[i], "-W", 2))
+            enable_warning(&cmd_args, argv[i]);
+        else if (!strcmp(argv[i], "-w"))
+            disable_all_warnings(&cmd_args);
+        else if (!strcmp(argv[i], "--ast"))
             cmd_args.ast_out = argv[++i];
         else if (!strcmp(argv[i], "--log-tokens"))
             cmd_args.log_tokens = true;
@@ -148,7 +228,7 @@ void midcmd_init_args(int argc, const char *const *argv)
         else if (read_arg_with_eq(&cmd_args, argv[i]))
             continue;
         else if (argv[i][0] == '-')
-            print_err("unknown cmd line argument '%s'\n", argv[i]);
+            print_warn("unknown cmd line argument '%s'\n", argv[i]);
         else
             cmd_args.src = argv[i];
     }

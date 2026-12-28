@@ -1,6 +1,7 @@
 #pragma once
 
 #include "apfloat.h"
+#include "diag.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,6 +21,7 @@ struct midcmd_FPUArgs {
 
 struct midcmd_Args {
     struct midcmd_FPUArgs fpu;
+    struct middiag_WarnFlagVec disabled_warns;
     const char *src;
     const char *ast_out;
     const char *asm_out;
