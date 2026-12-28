@@ -54,12 +54,14 @@ void midpar_copy_lambda_capture(struct midpar_LambdaCapture *dest,
 
 // expr info for lambda expressions
 struct midpar_ExprLambda {
+    struct midpar_Type ret;
     struct midpar_LambdaCapturePVec captures;
     struct midpar_VarDeclPVec params;
     struct midpar_ASTNodePVec body;
     struct midsema_Scope *param_scope;
     struct midsema_Scope *body_scope;
     bool variadic;
+    bool explicit_ret_type; // was the return type explicitly provided
 };
 
 struct midpar_Expr {

@@ -1,4 +1,4 @@
 int main()
 {
-    [](int x, float y) { return x + y; };
+    [](int x, float y) -> int { return x + y; };
 }

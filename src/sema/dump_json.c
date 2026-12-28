@@ -308,6 +308,9 @@ static void dump_expr_lambda_field(FILE *out, int indent, bool last,
 
     int n_indent = indent + 1;
 
+    dump_bool_field(out, n_indent, false, "explicit_ret_type",
+                    lambda->explicit_ret_type);
+    dump_type_field(out, n_indent, false, "ret", &lambda->ret);
     dump_bool_field(out, n_indent, false, "variadic", lambda->variadic);
 
     dump_array_field_start(out, n_indent, "captures");

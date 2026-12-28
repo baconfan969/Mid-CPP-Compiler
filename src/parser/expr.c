@@ -556,6 +556,24 @@ parse_lambda_body(struct midpar_Expr *lambda, midlex_TokenIter l_curly,
     }
 }
 
+static void parse_lambda_trailing_ret(struct midpar_ExprLambda *lambda,
+                                      midlex_TokenIter start,
+                                      midlex_TokenIter *out_end,
+                                      struct midsema_Scope *scope,
+                                      struct midpar_Allocators *allocs,
+                                      struct mid_DiagVec *diags)
+{
+    if (start->type != MIDLEX_TOKENTYPE_PTR_MEMB_SEL) {
+        *out_end = start;
+        return;
+    }
+
+    midlex_TokenIter type_start = start + 1;
+    lambda->explicit_ret_type = true;
+    lambda->ret = midpar_parse_type(type_start, out_end, scope, nullptr, true,
+                                    allocs, diags);
+}
+
 static struct midpar_Expr *
 parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
              midlex_TokenIter *out_end, struct midsema_Scope *scope,
@@ -581,30 +599,24 @@ parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
                                                allocs, diags);
 
     midlex_TokenIter l_paren = r_sqbracket + 1;
-    if (l_paren->type != MIDLEX_TOKENTYPE_L_PAREN) {
-        // dont print another error if the right square bracket was already
-        // missing
-        if (r_sqbracket->type == MIDLEX_TOKENTYPE_R_SQBRACKET) {
-            midgen_dynpush(diags,
-                           middiag_expected_token_err("'('", r_sqbracket));
-        }
+    midlex_TokenIter l_curly;
+    if (l_paren->type == MIDLEX_TOKENTYPE_L_PAREN) {
+        info->param_scope = midsema_create_scope(scope, lambda_node, allocs,
+                                                 MIDSEMA_SCOPETYPE_FUNC_PARAMS);
 
-        MIDPAR_GET_ERR(lambda) = true;
-        *out_end = l_paren;
-        return lambda;
+        midlex_TokenIter r_paren;
+        info->params = midpar_parse_func_params(l_paren, &r_paren, lambda_node,
+                                                info->param_scope, true,
+                                                &info->variadic, allocs, diags);
+        l_curly = r_paren + 1;
+    } else {
+        l_curly = l_paren;
     }
 
-    info->param_scope = midsema_create_scope(scope, lambda_node, allocs,
-                                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+    parse_lambda_trailing_ret(info, l_curly, &l_curly, scope, allocs, diags);
 
-    midlex_TokenIter r_paren;
-    info->params = midpar_parse_func_params(l_paren, &r_paren, lambda_node,
-                                            info->param_scope, true,
-                                            &info->variadic, allocs, diags);
-
-    midlex_TokenIter l_curly = r_paren + 1;
     if (l_curly->type != MIDLEX_TOKENTYPE_L_CURLY) {
-        midgen_dynpush(diags, middiag_expected_token_err("'{'", r_paren));
+        midgen_dynpush(diags, middiag_expected_token_err("'{'", l_curly - 1));
         MIDPAR_GET_ERR(lambda) = true;
         *out_end = l_curly;
         return lambda;
