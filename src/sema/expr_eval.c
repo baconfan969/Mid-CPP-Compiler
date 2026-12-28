@@ -1924,6 +1924,7 @@ static bool fold_expr(struct midpar_Expr *expr,
                                  .valtype = valtype,
                                  .typechecked = true,
                                  .constant = true};
+    MIDPAR_GET_IS_IMPLICIT(expr) = true;
 
     return true;
 }
