@@ -333,7 +333,7 @@ static struct midpar_Class *get_this_class_from_lambda(
     const struct midsema_Scope *lambda_scope, const struct midlex_Token *tok,
     struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
 {
-    const struct midpar_Expr *lambda = &lambda_scope->node->expr;
+    struct midpar_Expr *lambda = &lambda_scope->node->expr;
     assert(lambda->type == MIDPAR_EXPRTYPE_LAMBDA);
 
     const struct midpar_LambdaCapture *cap =
@@ -347,7 +347,11 @@ static struct midpar_Class *get_this_class_from_lambda(
         midgen_dynpush(diags, implicitly_capture_this_err(tok));
         return nullptr;
     } else {
-        return get_this_class(lambda_scope->parent, tok, out_dquals, diags);
+        struct midpar_Class *class =
+            get_this_class(lambda_scope->parent, tok, out_dquals, diags);
+        if (class)
+            lambda->info.lambda.implicitly_cap_this = true;
+        return class;
     }
 }
 

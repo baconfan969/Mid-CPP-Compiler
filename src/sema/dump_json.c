@@ -14,6 +14,7 @@
 #include "parser/type.h"
 #include "parser/var_decl.h"
 #include "sema/expr.h"
+#include "sema/ident.h"
 #include "sema/init_kind.h"
 #include "sema/type.h"
 #include "sema/type_conv.h"
@@ -43,6 +44,26 @@ static void dump_type(const struct midpar_Type *type, FILE *out)
 static const char *bool_to_str(bool x)
 {
     return x ? "true" : "false";
+}
+
+MID_ATTRIBUTE((format(printf, 4, 5)))
+static void dump_str_obj(FILE *out, int indent, bool last,
+                         const char *restrict fmt, ...)
+{
+    dump_indent(indent, out);
+    fprintf(out, "\"");
+
+    va_list args;
+    va_start(args);
+
+    vfprintf(out, fmt, args);
+
+    if (last)
+        fprintf(out, "\"\n");
+    else
+        fprintf(out, "\",\n");
+
+    va_end(args);
 }
 
 MID_ATTRIBUTE((format(printf, 5, 6)))
@@ -315,11 +336,22 @@ static void dump_expr_lambda_field(FILE *out, int indent, bool last,
 
     dump_str_field(out, n_indent, false, "cap_default", "%s",
                    midpar_lambda_capture_default_to_str(lambda->cap_default));
+    dump_bool_field(out, n_indent, false, "implicitly_cap_this",
+                    lambda->implicitly_cap_this);
     dump_array_field_start(out, n_indent, "captures");
     for (mid_isize i = 0; i < lambda->captures.len; ++i) {
         bool last = i == lambda->captures.len - 1;
         dump_node_obj(MIDPAR_GET_NODE(lambda->captures.arr[i]), n_indent + 1,
                       out, last);
+    }
+    dump_array_end(out, n_indent, false);
+
+    dump_array_field_start(out, n_indent, "implicit_caps");
+    for (mid_isize i = 0; i < lambda->implicit_caps.len; ++i) {
+        bool last = i == lambda->implicit_caps.len - 1;
+        dump_str_obj(
+            out, n_indent + 1, last, "%s",
+            midsema_deref_identptr(&lambda->implicit_caps.arr[i])->name);
     }
     dump_array_end(out, n_indent, false);
 

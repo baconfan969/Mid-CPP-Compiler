@@ -10,6 +10,7 @@
 #include "parser/expr_vec.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
+#include "sema/ident.h"
 #include "sema/type_conv.h"
 
 #ifdef __cplusplus
@@ -68,14 +69,21 @@ midpar_lambda_capture_default_to_str(enum midpar_LambdaCaptureDefault type);
 // expr info for lambda expressions
 struct midpar_ExprLambda {
     struct midpar_Type ret;
+
     struct midpar_LambdaCapturePVec captures;
+    struct midsema_IdentPtrVec implicit_caps; // every identifier that's been
+                                              // implicitly captured.
+
     struct midpar_VarDeclPVec params;
     struct midpar_ASTNodePVec body;
     struct midsema_Scope *param_scope;
     struct midsema_Scope *body_scope;
+
     enum midpar_LambdaCaptureDefault cap_default;
+
     bool variadic;
-    bool explicit_ret_type; // was the return type explicitly provided
+    bool explicit_ret_type;   // was the return type explicitly provided
+    bool implicitly_cap_this; // was "this" implicitly captured
 };
 
 struct midpar_Expr {

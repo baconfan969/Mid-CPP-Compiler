@@ -4,6 +4,6 @@ class Class {
 
     void func()
     {
-        [] -> void { [this] -> void {}; };
+        [&] -> void { [&, this] -> void { x + y - z; }; };
     }
 };

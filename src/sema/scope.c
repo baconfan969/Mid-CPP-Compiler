@@ -182,16 +182,28 @@ static bool scope_is_lambda(const struct midsema_Scope *scope)
     return expr->type == MIDPAR_EXPRTYPE_LAMBDA;
 }
 
-static bool can_fetch_outside_ident_in_lambda(const struct midsema_Ident *ident,
-                                              const struct midpar_Expr *lambda)
+static void mark_as_implicitly_captured(struct midsema_Ident *ident,
+                                        struct midpar_ExprLambda *lambda)
+{
+    for (mid_isize i = 0; i < lambda->implicit_caps.len; ++i) {
+        const struct midsema_Ident *implicit_cap =
+            midsema_deref_identptr(&lambda->implicit_caps.arr[i]);
+
+        // ident has already been marked as implicitly captured
+        if (implicit_cap == ident)
+            return;
+    }
+
+    midgen_dynpush(&lambda->implicit_caps, midsema_create_identptr(ident));
+}
+
+static bool can_fetch_outside_ident_in_lambda(struct midsema_Ident *ident,
+                                              struct midpar_Expr *lambda)
 {
     if (MIDPAR_GET_ERR(lambda))
         return true;
 
-    const struct midpar_ExprLambda *info = &lambda->info.lambda;
-
-    if (info->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE)
-        return true;
+    struct midpar_ExprLambda *info = &lambda->info.lambda;
 
     if (ident->type != MIDSEMA_IDENTTYPE_VAR)
         return true;
@@ -211,6 +223,11 @@ static bool can_fetch_outside_ident_in_lambda(const struct midsema_Ident *ident,
             return true;
     }
 
+    if (info->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+        mark_as_implicitly_captured(ident, info);
+        return true;
+    }
+
     return false;
 }
 
@@ -227,7 +244,7 @@ struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
             return nullptr;
 
         if (scope_is_lambda(scope)) {
-            const struct midpar_Expr *lambda = &scope->node->expr;
+            struct midpar_Expr *lambda = &scope->node->expr;
             if (!can_fetch_outside_ident_in_lambda(ident, lambda))
                 return nullptr;
         }
