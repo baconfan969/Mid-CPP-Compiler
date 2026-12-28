@@ -73,8 +73,6 @@ extern "C" {
         assert((idx) >= 0 && (idx) < (self)->len);                             \
     } while (0)
 
-#define midgen_dyninit() {0}
-
 #define MIDGEN_DYNDEINIT_NO_FREE(self_arg)                                     \
     do {                                                                       \
         typeof(self_arg) self_super_specific_name______ = self_arg;            \
@@ -99,6 +97,29 @@ extern "C" {
 #define midgen_dyndeinit(...)                                                  \
     MIDGEN_EXPAND(MIDGEN_GET_MACRO_2(__VA_ARGS__, MIDGEN_DYNDEINIT_W_FREE,     \
                                      MIDGEN_DYNDEINIT_NO_FREE)(__VA_ARGS__))
+
+#define MIDGEN_DYNCLEAR_NO_FREE(self_arg)                                      \
+    do {                                                                       \
+        typeof(self_arg) self_super_specific_name______ = self_arg;            \
+        self_super_specific_name______->len = 0;                               \
+    } while (0)
+
+#define MIDGEN_DYNCLEAR_W_FREE(self_arg, free_func)                            \
+    do {                                                                       \
+        typeof(self_arg) self_super_specific_name______ = self_arg;            \
+        for (typeof(self_super_specific_name______->len) i = 0;                \
+             i < self_super_specific_name______->len; ++i)                     \
+            free_func(&self_super_specific_name______->arr[i]);                \
+        self_super_specific_name______->len = 0;                               \
+    } while (0)
+
+// unlike midgen_dyndeinit this doesn't deallocate the array, it just sets the
+// length to 0 and optionally deinits each element.
+// void midgen_dynclear(midgen_dynarray<elem_type> *self,
+//                    /* optional */ void free_func(elem_type *))
+#define midgen_dynclear(...)                                                   \
+    MIDGEN_EXPAND(MIDGEN_GET_MACRO_2(__VA_ARGS__, MIDGEN_DYNCLEAR_W_FREE,      \
+                                     MIDGEN_DYNCLEAR_NO_FREE)(__VA_ARGS__))
 
 // rounds new_cap up to a power of 2
 // void midgen_dynreserve(midgen_dynarray<elem_type> *self, size_type new_cap)
