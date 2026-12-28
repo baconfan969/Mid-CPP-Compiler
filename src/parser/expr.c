@@ -457,6 +457,12 @@ create_err_lambda_capture_node(struct midpar_ASTNode *parent,
     return create_lambda_capture_node_ex(parent, tok, allocs, true);
 }
 
+static struct mid_Diag capture_this_by_ref_err(const struct midlex_Token *tok)
+{
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "can't capture 'this' by reference");
+}
+
 static struct midpar_LambdaCapture *
 parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
                      midlex_TokenIter *out_end,
@@ -477,13 +483,19 @@ parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
         return capture;
     } else if (start->type == MIDLEX_TOKENTYPE_BITWISE_AND) {
         midlex_TokenIter ident = start + 1;
+        // make sure not to skip the end of the capture list
+        if (ident->type != MIDLEX_TOKENTYPE_R_SQBRACKET)
+            *out_end = ident + 1;
+
+        if (ident->type == MIDLEX_TOKENTYPE_THIS) {
+            midgen_dynpush(diags, capture_this_by_ref_err(ident));
+            return create_err_lambda_capture_node(parent, start, allocs);
+        }
         if (ident->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
             midgen_dynpush(diags,
                            middiag_expected_token_err("identifier", start));
             return create_err_lambda_capture_node(parent, start, allocs);
         }
-
-        *out_end = ident + 1;
 
         struct midpar_LambdaCapture *capture =
             create_lambda_capture_node(parent, start, allocs);
