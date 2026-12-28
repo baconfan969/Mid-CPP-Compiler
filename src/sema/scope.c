@@ -8,9 +8,12 @@
 #include "parser/ast.h"
 #include "parser/class.h"
 #include "parser/expr.h"
+#include "parser/expr_type.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
+#include "parser/var_decl.h"
 #include "sema/ident.h"
+#include "sema/storage_duration.h"
 #include "sema/template.h"
 #include "sema/type.h"
 #include "sema/typecheck.h"
@@ -169,6 +172,48 @@ midsema_find_local_ident(const struct midsema_Scope *scope, const char *name)
     return ident;
 }
 
+// is scope a lambda's body or parameter scope
+static bool scope_is_lambda(const struct midsema_Scope *scope)
+{
+    if (scope->node->type != MIDPAR_ASTNODETYPE_EXPR)
+        return false;
+
+    const struct midpar_Expr *expr = &scope->node->expr;
+    return expr->type == MIDPAR_EXPRTYPE_LAMBDA;
+}
+
+static bool can_fetch_outside_ident_in_lambda(const struct midsema_Ident *ident,
+                                              const struct midpar_Expr *lambda)
+{
+    if (MIDPAR_GET_ERR(lambda))
+        return true;
+
+    const struct midpar_ExprLambda *info = &lambda->info.lambda;
+
+    if (info->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE)
+        return true;
+
+    if (ident->type != MIDSEMA_IDENTTYPE_VAR)
+        return true;
+
+    const struct midpar_VarDeclInst *var = &ident->decl->var_inst;
+    if (var->flags.storage != MIDSEMA_STORAGE_DURATION_AUTO)
+        return true;
+
+    for (mid_isize i = 0; i < info->captures.len; ++i) {
+        const struct midpar_LambdaCapture *cap = info->captures.arr[i];
+        if (MIDPAR_GET_ERR(cap) || cap->is_this)
+            continue;
+
+        const struct midsema_Ident *cap_ident =
+            midsema_deref_identptr(&cap->ident);
+        if (cap_ident == ident)
+            return true;
+    }
+
+    return false;
+}
+
 struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
                                          const char *name)
 {
@@ -176,8 +221,20 @@ struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
     if (ident)
         return ident;
 
-    if (scope->parent)
-        return midsema_find_ident(scope->parent, name);
+    if (scope->parent) {
+        struct midsema_Ident *ident = midsema_find_ident(scope->parent, name);
+        if (!ident)
+            return nullptr;
+
+        if (scope_is_lambda(scope)) {
+            const struct midpar_Expr *lambda = &scope->node->expr;
+            if (!can_fetch_outside_ident_in_lambda(ident, lambda))
+                return nullptr;
+        }
+
+        return ident;
+    }
+
     return nullptr;
 }
 

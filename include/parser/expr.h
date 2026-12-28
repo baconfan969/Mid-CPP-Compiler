@@ -41,8 +41,12 @@ struct midpar_ExprCall {
 };
 
 struct midpar_LambdaCapture {
-    const char *ident;
-    bool is_this; // is the lambda capture a "this" token
+    union {
+        struct midsema_IdentPtr ident; // used if is_this is false
+        struct midpar_Type this_type;  // used if is_this is true
+    };
+    const char *name; // NULL if is_this is true
+    bool is_this;     // does the lambda capture refer to "this"
     bool by_ref;
 };
 

@@ -654,8 +654,8 @@ static void dump_return(const struct midpar_Return *self, int indent, FILE *out)
 static void dump_lambda_capture(const struct midpar_LambdaCapture *self,
                                 int indent, FILE *out)
 {
-    if (self->ident)
-        dump_str_field(out, indent, false, "ident", "%s", self->ident);
+    if (self->name)
+        dump_str_field(out, indent, false, "ident", "%s", self->name);
     dump_bool_field(out, indent, false, "is_this", self->is_this);
     dump_bool_field(out, indent, true, "by_ref", self->by_ref);
 }

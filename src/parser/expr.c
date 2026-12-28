@@ -474,7 +474,7 @@ parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
     if (start->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
         struct midpar_LambdaCapture *capture =
             create_lambda_capture_node(parent, start, allocs);
-        capture->ident = start->ident;
+        capture->name = start->ident;
         return capture;
     } else if (start->type == MIDLEX_TOKENTYPE_THIS) {
         struct midpar_LambdaCapture *capture =
@@ -499,7 +499,7 @@ parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
 
         struct midpar_LambdaCapture *capture =
             create_lambda_capture_node(parent, start, allocs);
-        capture->ident = ident->ident;
+        capture->name = ident->ident;
         capture->by_ref = true;
         return capture;
     } else {
@@ -642,6 +642,7 @@ parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
 
     midlex_TokenIter r_sqbracket;
     parse_lambda_capture_list(lambda, start, &r_sqbracket, allocs, diags);
+    midsema_typecheck_lambda_captures(info, scope, diags);
 
     midlex_TokenIter l_paren = r_sqbracket + 1;
     midlex_TokenIter l_curly;

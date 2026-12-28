@@ -10,6 +10,7 @@
 #include "mid_alloc.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
+#include "parser/class.h"
 #include "parser/expr.h"
 #include "parser/find_twin.h"
 #include "parser/scope.h"
@@ -1081,6 +1082,15 @@ struct midpar_Type midpar_create_named_type(struct midsema_IdentPtr ident,
     midgen_dynpush(&ret.dquals, ((struct midpar_TypeDataQual){}));
 
     return ret;
+}
+
+struct midpar_Type midpar_create_class_type(const struct midpar_Class *class_)
+{
+    enum midpar_TypeSpec spec = class_->type == MIDPAR_CLASSTYPE_UNION
+                                    ? MIDPAR_TYPESPEC_UNION
+                                    : MIDPAR_TYPESPEC_STRUCT;
+
+    return midpar_create_named_type(class_->ident, spec);
 }
 
 struct midpar_Type midpar_create_templated_type(struct midsema_IdentPtr ident)

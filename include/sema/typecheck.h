@@ -24,6 +24,9 @@ void midsema_typecheck_expr(struct midpar_Expr *expr,
                             struct midsema_Scope *scope,
                             struct midpar_Allocators *allocs,
                             struct mid_DiagVec *diags);
+void midsema_typecheck_lambda_captures(struct midpar_ExprLambda *lambda,
+                                       struct midsema_Scope *scope,
+                                       struct mid_DiagVec *diags);
 void midsema_typecheck_return(struct midpar_Return *self,
                               const struct midsema_Scope *scope,
                               struct midpar_Allocators *allocs,

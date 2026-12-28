@@ -275,7 +275,39 @@ this_outside_nonstatic_method_err(const struct midlex_Token *tok)
 {
     return middiag_create_simple(
         MIDDIAG_TYPE_ERROR, tok,
-        "can't use 'this' outside a non-static member function");
+        "can't use 'this' outside of a non-static member function");
+}
+
+// returns the class "this" refers to. if "this" can't be accessed in the scope,
+// an appropriate error is logged and the function returns NULL
+// tok                      - the token to refer to for diagnostics.
+// out_dquals               - optional, the data qualifiers of the class in
+//                            the scope.
+static struct midpar_Class *get_this_class(
+    const struct midsema_Scope *scope, const struct midlex_Token *tok,
+    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
+{
+    const struct midsema_Scope *func_scope =
+        midsema_closest_scope_of_type_const(scope, MIDSEMA_SCOPETYPE_FUNC);
+    if (!func_scope) {
+        midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
+        return nullptr;
+    }
+
+    const struct midpar_FuncDecl *func = &func_scope->node->func_decl;
+    if (!midsema_func_is_method(func) || func->ret.squals.is_static) {
+        midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
+        return nullptr;
+    }
+
+    assert(midpar_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
+    struct midpar_Class *class_ = &midpar_func_parent(func)->node->class_;
+
+    if (out_dquals) {
+        out_dquals->is_const = func->quals.is_const;
+        out_dquals->is_volatile = func->quals.is_volatile;
+    }
+    return class_;
 }
 
 static void typecheck_this_expr(struct midpar_Expr *expr,
@@ -287,39 +319,18 @@ static void typecheck_this_expr(struct midpar_Expr *expr,
     // "this" is a prvalue
     expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
 
-    auto func_scope =
-        midsema_closest_scope_of_type_const(scope, MIDSEMA_SCOPETYPE_FUNC);
-    if (!func_scope) {
-        midgen_dynpush(
-            diags, this_outside_nonstatic_method_err(MIDPAR_GET_START(expr)));
-        goto invalid_this;
+    struct midpar_TypeDataQual dquals;
+    const struct midpar_Class *class_ =
+        get_this_class(scope, MIDPAR_GET_START(expr), &dquals, diags);
+    if (!class_) {
+        set_err(expr);
+        return;
     }
 
-    const struct midpar_FuncDecl *func = &func_scope->node->func_decl;
-    if (!midsema_func_is_method(func) || func->ret.squals.is_static) {
-        midgen_dynpush(
-            diags, this_outside_nonstatic_method_err(MIDPAR_GET_START(expr)));
-        goto invalid_this;
-    }
-
-    assert(midpar_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
-    const struct midpar_Class *class_ = &midpar_func_parent(func)->node->class_;
-
-    expr->ret.spec = class_->type == MIDPAR_CLASSTYPE_UNION
-                         ? MIDPAR_TYPESPEC_UNION
-                         : MIDPAR_TYPESPEC_STRUCT;
-    expr->ret.named = class_->ident;
-
-    midgen_dynpush(
-        &expr->ret.dquals,
-        ((struct midpar_TypeDataQual){.is_const = func->quals.is_const,
-                                      .is_volatile = func->quals.is_volatile}));
-    midgen_dynpush(&expr->ret.dquals, ((struct midpar_TypeDataQual){}));
+    expr->ret = midpar_create_class_type(class_);
+    midgen_dynpush(&expr->ret.dquals, dquals);
 
     return;
-
-invalid_this:
-    expr->ret = midpar_create_unknown_type();
 }
 
 // also works with member select operators:
@@ -3503,5 +3514,114 @@ void midsema_typecheck_return(struct midpar_Return *self,
         midgen_dynpush(diags, invalid_return_stmt_type_err(
                                   func_ret, NULL, MIDPAR_GET_START(self)));
         MIDPAR_GET_ERR(self) = true;
+    }
+}
+
+static struct mid_Diag
+non_var_in_capture_list_err(const char *name, const struct midlex_Token *tok)
+{
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "'%s' in the lambda capture list is not a variable", name);
+}
+
+static struct mid_Diag
+var_in_capture_list_not_auto(const char *name, const struct midlex_Token *tok)
+{
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "'%s' in the lambda capture list does not "
+                                 "have automatic storage duration",
+                                 name);
+}
+
+static void typecheck_lambda_capture_name(struct midpar_LambdaCapture *cap,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags)
+{
+    struct midsema_Ident *ident = midsema_find_ident(scope, cap->name);
+    if (!ident) {
+        midgen_dynpush(diags, middiag_ident_undeclared_err(
+                                  cap->name, MIDPAR_GET_START(cap)));
+        MIDPAR_GET_ERR(cap) = true;
+        return;
+    }
+
+    if (ident->type != MIDSEMA_IDENTTYPE_VAR) {
+        midgen_dynpush(diags, non_var_in_capture_list_err(
+                                  ident->name, MIDPAR_GET_START(cap)));
+        MIDPAR_GET_ERR(cap) = true;
+        return;
+    }
+
+    const struct midpar_VarDeclInst *var = &ident->decl->var_inst;
+    if (var->flags.storage != MIDSEMA_STORAGE_DURATION_AUTO) {
+        midgen_dynpush(diags, var_in_capture_list_not_auto(
+                                  ident->name, MIDPAR_GET_START(cap)));
+        MIDPAR_GET_ERR(cap) = true;
+        return;
+    }
+
+    cap->ident = midsema_create_identptr(ident);
+}
+
+static void typecheck_lambda_capture_this(struct midpar_LambdaCapture *cap,
+                                          struct midsema_Scope *scope,
+                                          struct mid_DiagVec *diags)
+{
+    struct midpar_TypeDataQual dquals;
+    const struct midpar_Class *class =
+        get_this_class(scope, MIDPAR_GET_START(cap), &dquals, diags);
+    if (!class) {
+        MIDPAR_GET_ERR(cap) = true;
+        return;
+    }
+
+    cap->this_type = midpar_create_class_type(class);
+    midgen_dynpush(&cap->this_type.dquals, dquals);
+}
+
+static struct mid_Diag
+capture_mode_and_default_mismatch(const char *mode,
+                                  enum midpar_LambdaCaptureDefault cap_default,
+                                  const struct midlex_Token *tok)
+{
+    char symbol =
+        cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_REF ? '&' : '=';
+
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can't capture by %s when the capture default is '%c'", mode, symbol);
+}
+
+static void typecheck_lambda_capture(struct midpar_LambdaCapture *cap,
+                                     struct midpar_ExprLambda *lambda,
+                                     struct midsema_Scope *scope,
+                                     struct mid_DiagVec *diags)
+{
+    if (cap->is_this)
+        typecheck_lambda_capture_this(cap, scope, diags);
+    else
+        typecheck_lambda_capture_name(cap, scope, diags);
+
+    if (lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_REF &&
+        cap->by_ref) {
+        midgen_dynpush(diags, capture_mode_and_default_mismatch(
+                                  "reference", lambda->cap_default,
+                                  MIDPAR_GET_START(cap)));
+    } else if (lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_VALUE &&
+               !cap->by_ref) {
+        midgen_dynpush(
+            diags, capture_mode_and_default_mismatch(
+                       "value", lambda->cap_default, MIDPAR_GET_START(cap)));
+    }
+}
+
+void midsema_typecheck_lambda_captures(struct midpar_ExprLambda *lambda,
+                                       struct midsema_Scope *scope,
+                                       struct mid_DiagVec *diags)
+{
+    for (mid_isize i = 0; i < lambda->captures.len; ++i) {
+        struct midpar_LambdaCapture *cap = lambda->captures.arr[i];
+        typecheck_lambda_capture(cap, lambda, scope, diags);
     }
 }

@@ -169,6 +169,7 @@ enum midpar_TypeSpec midpar_uint_type_of_width(int32_t bytes);
 enum midpar_TypeSpec midpar_sint_type_of_width(int32_t bytes);
 struct midpar_Type midpar_create_func_type(struct midsema_Scope *scope,
                                            const char *name);
+struct midpar_Type midpar_create_class_type(const struct midpar_Class *class_);
 struct midpar_Type midpar_create_named_type(struct midsema_IdentPtr ident,
                                             enum midpar_TypeSpec spec);
 struct midpar_Type midpar_create_templated_type(struct midsema_IdentPtr ident);
