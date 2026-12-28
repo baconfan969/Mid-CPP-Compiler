@@ -3,7 +3,6 @@
 // TODO: move the helper functions into a different file to prevent circular
 //       includes
 
-#include "attribute.h"
 #include "generics/dynarray.h"
 #include "position.h"
 
@@ -12,6 +11,10 @@ extern "C" {
 #endif
 
 struct midpar_FuncDecl;
+
+enum middiag_WarnFlag {
+    MIDDIAG_WARN_EXTRA_QUALIFICATION,
+};
 
 enum middiag_Type {
     MIDDIAG_TYPE_ERROR,
@@ -32,10 +35,10 @@ void middiag_print(const struct mid_Diag *diag);
 
 struct midlex_Token;
 
+[[gnu::format(printf, 3, 4)]]
 struct mid_Diag middiag_create_simple(enum middiag_Type type,
                                       const struct midlex_Token *tok,
-                                      const char *restrict fmt, ...)
-    MID_ATTRIBUTE((format(printf, 3, 4)));
+                                      const char *restrict fmt, ...);
 
 struct mid_Diag middiag_missing_semicolon_err(const struct midlex_Token *tok);
 struct mid_Diag middiag_expected_token_err(const char *name,

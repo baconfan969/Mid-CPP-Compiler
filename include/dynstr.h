@@ -2,7 +2,6 @@
 
 /* resizable strings */
 
-#include "attribute.h"
 #include "ints.h"
 
 #ifdef __cplusplus
@@ -24,8 +23,8 @@ void midstr_deinit(struct mid_Dynstr *self);
 void midstr_append(struct mid_Dynstr *self, const char *src);
 void midstr_append_dyn(struct mid_Dynstr *self, const struct mid_Dynstr *other);
 /* appends the formatted string to self */
-void midstr_append_printf(struct mid_Dynstr *self, const char *fmt, ...)
-    MID_ATTRIBUTE((format(printf, 2, 3)));
+[[gnu::format(printf, 2, 3)]]
+void midstr_append_printf(struct mid_Dynstr *self, const char *fmt, ...);
 void midstr_append_char(struct mid_Dynstr *self, char c);
 /* doesn't do anything if self->size == 0 */
 void midstr_pop(struct mid_Dynstr *self);

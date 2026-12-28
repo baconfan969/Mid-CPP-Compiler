@@ -1,5 +1,4 @@
 #include "parser/ast_log.h"
-#include "attribute.h"
 #include "ints.h"
 #include "literal.h"
 #include "macros.h"
@@ -24,7 +23,7 @@
 
 constexpr int indent_width = 4;
 
-MID_ATTRIBUTE((format(printf, 3, 4)))
+[[gnu::format(printf, 3, 4)]]
 static void log_w_indent(FILE *out, int indent, const char *fmt, ...)
 {
     for (int i = 0; i < indent; ++i) {

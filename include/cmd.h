@@ -1,7 +1,6 @@
 #pragma once
 
 #include "apfloat.h"
-#include "attribute.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,8 +40,8 @@ void midcmd_prt_line(const char *line);
 // like printf but returns the string that would have been printed to the
 // console.
 // NOTE: returned string must be free'd
-char *midcmd_fmt_to_str(const char *restrict fmt, ...)
-    MID_ATTRIBUTE((format(printf, 1, 2)));
+[[gnu::format(printf, 1, 2)]]
+char *midcmd_fmt_to_str(const char *restrict fmt, ...);
 // like vprintf but returns the string that would have been printed to the
 // console.
 // NOTE: returned string must be free'd

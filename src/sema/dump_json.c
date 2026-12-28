@@ -1,5 +1,4 @@
 #include "sema/dump_json.h"
-#include "attribute.h"
 #include "ints.h"
 #include "lexer/token_type.h"
 #include "macros.h"
@@ -46,7 +45,7 @@ static const char *bool_to_str(bool x)
     return x ? "true" : "false";
 }
 
-MID_ATTRIBUTE((format(printf, 4, 5)))
+[[gnu::format(printf, 4, 5)]]
 static void dump_str_obj(FILE *out, int indent, bool last,
                          const char *restrict fmt, ...)
 {
@@ -66,7 +65,7 @@ static void dump_str_obj(FILE *out, int indent, bool last,
     va_end(args);
 }
 
-MID_ATTRIBUTE((format(printf, 5, 6)))
+[[gnu::format(printf, 5, 6)]]
 static void dump_str_field(FILE *out, int indent, bool last, const char *field,
                            const char *restrict fmt, ...)
 {
