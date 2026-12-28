@@ -212,7 +212,6 @@ static void dump_node_field(FILE *out, int indent, bool last, const char *field,
 {
     dump_obj_field_start(out, indent, field);
     dump_indent(indent, out);
-    fprintf(out, "\"%s\": {\n", field);
 
     dump_node(node, indent + 1, out);
 
