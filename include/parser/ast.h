@@ -308,6 +308,16 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
 //                        node
 bool midpar_node_is_templated(const struct midpar_ASTNode *node);
 
+struct midpar_AST {
+    struct midpar_Allocators allocs;
+    struct mid_DiagVec diags;
+    struct midpar_ASTNode *root;
+    struct midsema_Scope *root_scope;
+};
+
+struct midpar_AST midpar_create_ast(const struct midlex_Token *toks);
+void midpar_ast_deinit(struct midpar_AST *ast);
+
 #ifdef __cplusplus
 }
 #endif

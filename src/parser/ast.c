@@ -288,6 +288,35 @@ bool midpar_node_is_templated(const struct midpar_ASTNode *node)
     return node->parent && node->parent->type == MIDPAR_ASTNODETYPE_TMPLT;
 }
 
+struct midpar_AST midpar_create_ast(const struct midlex_Token *toks)
+{
+    struct midpar_AST ast = {};
+
+    midgen_bumpmalloc(&ast.allocs.ast, &ast.root);
+    *ast.root = (struct midpar_ASTNode){.type = MIDPAR_ASTNODETYPE_ROOT};
+
+    midgen_bumpmalloc(&ast.allocs.scope, &ast.root_scope);
+    *ast.root_scope = (struct midsema_Scope){.type = MIDSEMA_SCOPETYPE_ROOT,
+                                             .node = ast.root};
+
+    for (midlex_TokenIter i = &toks[0]; i->type != MIDLEX_TOKENTYPE_END;) {
+        struct midpar_ASTNode *node =
+            midpar_parse_node(i, &i, ast.root, ast.root_scope,
+                              (struct midpar_ParseNodeFlags){.skip_def = false},
+                              &ast.allocs, &ast.diags);
+
+        midgen_dynpush(&ast.root->root, node);
+    }
+
+    return ast;
+}
+
+void midpar_ast_deinit(struct midpar_AST *ast)
+{
+    midgen_dyndeinit(&ast->diags);
+    midpar_allocators_deinit(&ast->allocs);
+}
+
 const char *midpar_ast_node_type_to_str(enum midpar_ASTNodeType type)
 {
     switch (type) {

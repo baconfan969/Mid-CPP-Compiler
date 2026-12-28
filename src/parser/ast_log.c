@@ -610,12 +610,10 @@ void midpar_log_node(const struct midpar_ASTNode *node, FILE *out, int indent)
         log_tmplt_node(&node->tmplt, out, indent);
 }
 
-void midpar_log_ast(const struct midpar_ASTNode *root, FILE *out)
+void midpar_log_ast(const struct midpar_AST *ast, FILE *out)
 {
-    assert(root->type == MIDPAR_ASTNODETYPE_ROOT);
-
-    for (mid_isize i = 0; i < root->root.len; ++i) {
-        const struct midpar_ASTNode *child = root->root.arr[i];
+    for (mid_isize i = 0; i < ast->root->root.len; ++i) {
+        const struct midpar_ASTNode *child = ast->root->root.arr[i];
         midpar_log_node(child, out, 0);
     }
 }

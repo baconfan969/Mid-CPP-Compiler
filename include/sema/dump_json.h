@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-void midsema_dump_json(const struct midpar_ASTNode *root, FILE *out);
+void midsema_dump_json(const struct midpar_AST *ast, FILE *out);
 
 #ifdef __cplusplus
 }

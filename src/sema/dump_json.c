@@ -787,8 +787,7 @@ static void dump_node(const struct midpar_ASTNode *node, int indent, FILE *out)
     }
 }
 
-void midsema_dump_json(const struct midpar_ASTNode *root, FILE *out)
+void midsema_dump_json(const struct midpar_AST *ast, FILE *out)
 {
-    assert(root->type == MIDPAR_ASTNODETYPE_ROOT);
-    dump_node_obj(root, 0, out, true);
+    dump_node_obj(ast->root, 0, out, true);
 }

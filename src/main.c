@@ -134,7 +134,7 @@ static void log_symbols(const struct midsymb_Table *symtbl)
         printf("symtbl[%" MID_PRIisz "] = '%s'\n", i, symtbl->arr[i]);
 }
 
-static void log_ast(const char *path, const struct midpar_ASTNode *root)
+static void log_ast(const char *path, const struct midpar_AST *ast)
 {
     FILE *f = fopen(path, "w");
     if (!f) {
@@ -142,7 +142,7 @@ static void log_ast(const char *path, const struct midpar_ASTNode *root)
         return;
     }
 
-    midpar_log_ast(root, f);
+    midpar_log_ast(ast, f);
 
     fclose(f);
 }
@@ -162,54 +162,37 @@ int main(int argc, char **argv)
 
     midcmd_init_args(argc, (const char *const *)argv);
 
-    int ret = 0;
-
-    struct midpar_Allocators allocs = {};
+    char *src = nullptr;
+    struct midlex_Tokenize lex = {};
+    struct midpar_AST ast = {};
 
     if (!midcmd_get_args()->src) {
         fprintf(stderr, "expected an input file\n");
-        goto reading_src_failed;
+        goto failed;
     }
 
-    char *src = read_file(midcmd_get_args()->src);
+    src = read_file(midcmd_get_args()->src);
     if (!src)
-        goto reading_src_failed;
+        goto failed;
 
-    auto lex = midlex_tokenize(src, midcmd_get_args()->src);
-    if (print_diags(&lex.diags)) {
-        ret = 1;
-        goto tokenize_failed;
-    }
+    lex = midlex_tokenize(src, midcmd_get_args()->src);
+    if (print_diags(&lex.diags))
+        goto failed;
+
+    ast = midpar_create_ast(lex.toks.arr);
+
+    if (print_diags(&ast.diags))
+        goto failed;
 
     if (midcmd_get_args()->log_tokens)
         log_tokens(&lex.toks);
     if (midcmd_get_args()->log_symbols)
         log_symbols(&lex.symtbl);
 
-    struct mid_DiagVec parser_diags = {};
-
-    struct midpar_ASTNode root = {.type = MIDPAR_ASTNODETYPE_ROOT};
-    struct midsema_Scope scope = {.type = MIDSEMA_SCOPETYPE_ROOT,
-                                  .node = &root};
-
-    for (midlex_TokenIter i = &lex.toks.arr[0];
-         i->type != MIDLEX_TOKENTYPE_END;) {
-        auto node =
-            midpar_parse_node(i, &i, &root, &scope,
-                              (struct midpar_ParseNodeFlags){.skip_def = false},
-                              &allocs, &parser_diags);
-        midgen_dynpush(&root.root, node);
-    }
-
-    if (print_diags(&parser_diags)) {
-        ret = 1;
-        goto parser_failed;
-    }
-
     if (midcmd_get_args()->ast_out)
-        log_ast(midcmd_get_args()->ast_out, &root);
+        log_ast(midcmd_get_args()->ast_out, &ast);
     if (midcmd_get_args()->dump_ast)
-        midsema_dump_json(&root, stdout);
+        midsema_dump_json(&ast, stdout);
 
     /*
     test_mangling(&scope);
@@ -218,16 +201,14 @@ int main(int argc, char **argv)
     midllvm_codegen(&root);
     */
 
-parser_failed:
-    // the root scope and root node need to be deallocated manually cuz they
-    // weren't dynamically allocated
-    midsema_scope_deinit(&scope);
-    midpar_ast_node_deinit(&root);
-    midgen_dyndeinit(&parser_diags, middiag_deinit);
-tokenize_failed:
+    midpar_ast_deinit(&ast);
     midlex_tokenize_deinit(&lex);
     free(src);
-reading_src_failed:
-    midpar_allocators_deinit(&allocs);
-    return ret;
+    return 0;
+
+failed:
+    midpar_ast_deinit(&ast);
+    midlex_tokenize_deinit(&lex);
+    free(src);
+    return 1;
 }
