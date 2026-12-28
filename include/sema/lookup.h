@@ -70,6 +70,12 @@ midsema_find_method(const char *name, const struct midpar_ExprSpan *args,
 struct midpar_FuncDecl *midsema_find_op_overload(
     enum midpar_ExprType op, const struct midpar_ExprSpan *args,
     const struct midsema_Scope *scope, bool *out_ambiguous);
+// only looks at the return type and value category of each arg expr.
+// out_ambiguous        - optional, true if the call is ambiguous, false
+//                        otherwise.
+struct midpar_FuncDecl *midsema_find_call_overload(
+    const struct midpar_Type *callee, const struct midpar_ExprSpan *args,
+    const struct midsema_Scope *scope, bool *out_ambiguous);
 
 #ifdef __cplusplus
 }

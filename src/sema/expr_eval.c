@@ -1715,7 +1715,7 @@ static struct midlit_Value eval_overloaded_unary_op(
     struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
     bool *failed, int recursion_depth, int32_t *steps)
 {
-    struct midpar_FuncDecl *func = &expr->node->func_decl;
+    const struct midpar_FuncDecl *func = &expr->node->func_decl;
 
     if (midsema_func_is_method(func)) {
         struct midlit_Value this =
@@ -1740,7 +1740,7 @@ static struct midlit_Value eval_overloaded_bin_op(
     struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
     bool *failed, int recursion_depth, int32_t *steps)
 {
-    struct midpar_FuncDecl *func = &expr->node->func_decl;
+    const struct midpar_FuncDecl *func = &expr->node->func_decl;
 
     if (midsema_func_is_method(func)) {
         struct midlit_Value this =
@@ -1763,6 +1763,24 @@ static struct midlit_Value eval_overloaded_bin_op(
     }
 }
 
+static struct midlit_Value eval_overloaded_call_op(
+    const struct midpar_Expr *expr, const struct midsema_Scope *scope,
+    struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
+    bool *failed, int recursion_depth, int32_t *steps)
+{
+    struct midlit_Value this =
+        eval_expr(expr->info.call.callee, scope, deinit_queue, f_args, failed,
+                  recursion_depth, steps);
+    if (*failed)
+        return (struct midlit_Value){};
+
+    const struct midpar_FuncDecl *func = &expr->node->func_decl;
+
+    return eval_call_to_func(
+        func, &this, &MIDPAR_EXPRSPAN(expr->info.call.args), scope,
+        deinit_queue, f_args, failed, recursion_depth, steps);
+}
+
 static struct midlit_Value eval_overloaded_op(
     const struct midpar_Expr *expr, const struct midsema_Scope *scope,
     struct midlit_ValueVec *deinit_queue, const struct FuncArgValVec *f_args,
@@ -1771,10 +1789,13 @@ static struct midlit_Value eval_overloaded_op(
     if (midsema_is_unaryop(expr->type)) {
         return eval_overloaded_unary_op(expr, scope, deinit_queue, f_args,
                                         failed, recursion_depth, steps);
-    } else {
-        assert(midsema_is_binop(expr->type));
+    } else if (midsema_is_binop(expr->type)) {
         return eval_overloaded_bin_op(expr, scope, deinit_queue, f_args, failed,
                                       recursion_depth, steps);
+    } else {
+        assert(expr->type == MIDPAR_EXPRTYPE_FUNC_CALL);
+        return eval_overloaded_call_op(expr, scope, deinit_queue, f_args,
+                                       failed, recursion_depth, steps);
     }
 }
 

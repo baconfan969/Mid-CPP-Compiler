@@ -171,7 +171,7 @@ static void log_func_call_expr(const struct midpar_Expr *expr, FILE *out)
     else if (dest->ret.spec == MIDPAR_TYPESPEC_FUNC)
         fprintf(out, "%s", dest->ret.func.name);
     else
-        MID_CRASH("func call dest expr not supported");
+        log_expr(dest, out);
 
     fprintf(out, "#%" PRIi32 ":%" PRIi32 "(", expr->node->start->pos.line,
             expr->node->start->pos.column);

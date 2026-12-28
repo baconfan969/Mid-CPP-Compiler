@@ -128,12 +128,13 @@ static void find_funcs_in_scope(const char *name,
         if (ident->type != MIDSEMA_IDENTTYPE_FUNC)
             continue;
 
-        struct midpar_FuncDecl *func = &ident->decl->func_decl;
-        if (MIDPAR_GET_ERR(func))
+        struct midpar_FuncDecl *cur = &ident->decl->func_decl;
+        assert(cur);
+        if (MIDPAR_GET_ERR(cur))
             continue;
 
-        if (!already_found_func(funcs, &ident->decl->func_decl))
-            midgen_dynpush(funcs, &ident->decl->func_decl);
+        if (!already_found_func(funcs, cur))
+            midgen_dynpush(funcs, cur);
     }
 }
 
@@ -262,6 +263,36 @@ midsema_find_op_overload(enum midpar_ExprType op,
 
     midgen_dyndeinit(&funcs);
     midgen_dyndeinit(&scopes);
+    return ret;
+}
+
+struct midpar_FuncDecl *midsema_find_call_overload(
+    const struct midpar_Type *callee, const struct midpar_ExprSpan *args,
+    const struct midsema_Scope *scope, bool *out_ambiguous)
+{
+    if (out_ambiguous)
+        *out_ambiguous = false;
+
+    if (!midsema_type_is_class(callee))
+        return nullptr;
+
+    const struct midpar_Class *class =
+        &midsema_deref_identptr(&callee->named)->def->class_;
+    if (!class)
+        return nullptr;
+
+    const struct midsema_Scope *class_scope =
+        midsema_deref_identptr(&class->ident)->class_info.def_scope;
+
+    struct midpar_FuncDeclPVec funcs = {};
+    find_op_overloads_in_scope(MIDPAR_EXPRTYPE_FUNC_CALL, class_scope, &funcs);
+
+    struct midpar_FuncDecl *ret = nullptr;
+    if (funcs.len > 0)
+        ret = midsema_best_viable_func(
+            args, scope, &funcs, &callee->dquals.arr[0], true, out_ambiguous);
+
+    midgen_dyndeinit(&funcs);
     return ret;
 }
 

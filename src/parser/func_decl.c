@@ -52,7 +52,8 @@ void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
                            struct midsema_Scope *dest_scope,
                            struct midpar_Allocators *allocs)
 {
-    // FIXME: copy ctor memb inits and use midsema_add_func_to_scope
+    // FIXME: copy ctor memb inits and use midsema_add_func_to_scope to add the
+    //        dest to dest_scope
 
     *dest = *src;
 

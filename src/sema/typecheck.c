@@ -1934,14 +1934,12 @@ static void typecheck_args(struct midpar_Expr *expr,
 static struct midpar_FuncDecl *
 check_for_overloads(const struct midpar_Expr *expr,
                     const struct midsema_Scope *scope,
-                    struct mid_DiagVec *diags, bool *failed)
+                    struct mid_DiagVec *diags, bool *out_failed)
 {
-    *failed = false;
+    *out_failed = false;
 
     bool ambiguous = false;
     struct midpar_FuncDecl *overload = nullptr;
-
-    // FIXME: implement overloading the call expr too
 
     if (midsema_is_unaryop(expr->type)) {
         overload = midsema_find_op_overload(
@@ -1958,13 +1956,19 @@ check_for_overloads(const struct midpar_Expr *expr,
                                           },
                                       .len = 2},
             scope, &ambiguous);
+    } else if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL &&
+               midsema_type_is_class(&expr->info.call.callee->ret)) {
+        const struct midpar_ExprCall *call = &expr->info.call;
+        overload = midsema_find_call_overload(&call->callee->ret,
+                                              &MIDPAR_EXPRSPAN(call->args),
+                                              scope, &ambiguous);
     }
 
     if (ambiguous) {
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(expr),
                                   "ambiguous operator overload call"));
-        *failed = true;
+        *out_failed = true;
     }
 
     return overload;

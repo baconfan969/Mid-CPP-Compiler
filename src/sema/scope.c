@@ -259,7 +259,10 @@ static bool are_func_decls_same(const struct midpar_FuncDecl *a,
         return false;
     else if (!a->is_op_overload && strcmp(a->name, b->name))
         return false;
-    else if (memcmp(&a->quals, &b->quals, sizeof(a->quals)))
+    else if (a->quals.is_const != b->quals.is_const ||
+             a->quals.is_volatile != b->quals.is_volatile ||
+             a->quals.lv_ref != b->quals.lv_ref ||
+             a->quals.rv_ref != b->quals.rv_ref)
         return false;
 
     return are_params_same(a, b);
@@ -393,6 +396,8 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
         } else {
             old->def = MIDPAR_GET_NODE(func);
         }
+        // if old isnt in the same scope as func then we're screwed
+        assert(old->parent == midpar_func_parent(func));
         func->ident_idx = old - scope->idents.arr;
     } else {
         // qualified names have to refer to an existing identifier
