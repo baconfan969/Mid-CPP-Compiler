@@ -313,6 +313,8 @@ static void dump_expr_lambda_field(FILE *out, int indent, bool last,
     dump_type_field(out, n_indent, false, "ret", &lambda->ret);
     dump_bool_field(out, n_indent, false, "variadic", lambda->variadic);
 
+    dump_str_field(out, n_indent, false, "cap_default", "%s",
+                   midpar_lambda_capture_default_to_str(lambda->cap_default));
     dump_array_field_start(out, n_indent, "captures");
     for (mid_isize i = 0; i < lambda->captures.len; ++i) {
         bool last = i == lambda->captures.len - 1;

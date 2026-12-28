@@ -52,6 +52,15 @@ midgen_dynarray_struct_named(midpar_LambdaCapturePVec,
 void midpar_copy_lambda_capture(struct midpar_LambdaCapture *dest,
                                 const struct midpar_LambdaCapture *src);
 
+enum midpar_LambdaCaptureDefault {
+    MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE,
+    MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_VALUE,
+    MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_REF,
+};
+
+const char *
+midpar_lambda_capture_default_to_str(enum midpar_LambdaCaptureDefault type);
+
 // expr info for lambda expressions
 struct midpar_ExprLambda {
     struct midpar_Type ret;
@@ -60,6 +69,7 @@ struct midpar_ExprLambda {
     struct midpar_ASTNodePVec body;
     struct midsema_Scope *param_scope;
     struct midsema_Scope *body_scope;
+    enum midpar_LambdaCaptureDefault cap_default;
     bool variadic;
     bool explicit_ret_type; // was the return type explicitly provided
 };
