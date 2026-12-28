@@ -211,15 +211,10 @@ static void dump_node_field(FILE *out, int indent, bool last, const char *field,
                             const struct midpar_ASTNode *node)
 {
     dump_obj_field_start(out, indent, field);
-    dump_indent(indent, out);
 
     dump_node(node, indent + 1, out);
 
-    dump_indent(indent, out);
-    if (last)
-        fprintf(out, "}\n");
-    else
-        fprintf(out, "},\n");
+    dump_obj_end(out, indent, last);
 }
 
 static void dump_expr_unary_field(FILE *out, int indent, bool last,
