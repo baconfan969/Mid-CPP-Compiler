@@ -476,5 +476,6 @@ void midsema_setup_lambda_def_scope(struct midpar_Expr *lambda,
     info->body_scope = midsema_create_scope(parent, MIDPAR_GET_NODE(lambda),
                                             allocs, MIDSEMA_SCOPETYPE_FUNC);
     // necessary to make the function parameters visible in the func body
-    copy_params_to_scope(info->param_scope, info->body_scope);
+    if (info->param_scope)
+        copy_params_to_scope(info->param_scope, info->body_scope);
 }
