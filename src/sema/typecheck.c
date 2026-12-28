@@ -278,6 +278,27 @@ this_outside_nonstatic_method_err(const struct midlex_Token *tok)
         "can't use 'this' outside of a non-static member function");
 }
 
+static struct mid_Diag
+implicitly_capture_this_err(const struct midlex_Token *tok)
+{
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "can't implicitly capture 'this'");
+}
+
+static struct midpar_LambdaCapture *
+get_this_capture(const struct midpar_LambdaCapturePVec *captures)
+{
+    for (mid_isize i = 0; i < captures->len; ++i) {
+        if (MIDPAR_GET_ERR(captures->arr[i]))
+            continue;
+
+        if (captures->arr[i]->is_this)
+            return captures->arr[i];
+    }
+
+    return nullptr;
+}
+
 // returns the class "this" refers to. if "this" can't be accessed in the scope,
 // an appropriate error is logged and the function returns NULL
 // tok                      - the token to refer to for diagnostics.
@@ -285,17 +306,15 @@ this_outside_nonstatic_method_err(const struct midlex_Token *tok)
 //                            the scope.
 static struct midpar_Class *get_this_class(
     const struct midsema_Scope *scope, const struct midlex_Token *tok,
+    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags);
+
+static struct midpar_Class *get_this_class_from_func(
+    const struct midsema_Scope *func_scope, const struct midlex_Token *tok,
     struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
 {
-    const struct midsema_Scope *func_scope =
-        midsema_closest_scope_of_type_const(scope, MIDSEMA_SCOPETYPE_FUNC);
-    if (!func_scope) {
-        midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
-        return nullptr;
-    }
-
     const struct midpar_FuncDecl *func = &func_scope->node->func_decl;
-    if (!midsema_func_is_method(func) || func->ret.squals.is_static) {
+    if (MIDPAR_GET_ERR(func) || !midsema_func_is_method(func) ||
+        func->ret.squals.is_static) {
         midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
         return nullptr;
     }
@@ -308,6 +327,51 @@ static struct midpar_Class *get_this_class(
         out_dquals->is_volatile = func->quals.is_volatile;
     }
     return class_;
+}
+
+static struct midpar_Class *get_this_class_from_lambda(
+    const struct midsema_Scope *lambda_scope, const struct midlex_Token *tok,
+    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
+{
+    const struct midpar_Expr *lambda = &lambda_scope->node->expr;
+    assert(lambda->type == MIDPAR_EXPRTYPE_LAMBDA);
+
+    const struct midpar_LambdaCapture *cap =
+        get_this_capture(&lambda->info.lambda.captures);
+    if (cap) {
+        if (out_dquals)
+            *out_dquals = cap->this_type.dquals.arr[1];
+        return &midsema_deref_identptr(&cap->this_type.named)->def->class_;
+    } else if (lambda->info.lambda.cap_default ==
+               MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+        midgen_dynpush(diags, implicitly_capture_this_err(tok));
+        return nullptr;
+    } else {
+        return get_this_class(lambda_scope->parent, tok, out_dquals, diags);
+    }
+}
+
+static struct midpar_Class *get_this_class(
+    const struct midsema_Scope *scope, const struct midlex_Token *tok,
+    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
+{
+    const struct midsema_Scope *func_scope =
+        midsema_closest_scope_of_type_const(scope, MIDSEMA_SCOPETYPE_FUNC);
+    if (!func_scope)
+        func_scope = midsema_closest_scope_of_type_const(
+            scope, MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+
+    if (!func_scope) {
+        midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
+        return nullptr;
+    }
+
+    if (func_scope->node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
+        return get_this_class_from_func(func_scope, tok, out_dquals, diags);
+    } else {
+        assert(func_scope->node->type == MIDPAR_ASTNODETYPE_EXPR);
+        return get_this_class_from_lambda(func_scope, tok, out_dquals, diags);
+    }
 }
 
 static void typecheck_this_expr(struct midpar_Expr *expr,
