@@ -371,7 +371,7 @@ static struct midpar_Class *get_this_class_from_lambda(
         if (class) {
             lambda->implicitly_cap_this = true;
             lambda->this_type = midpar_create_class_type(class);
-            lambda->this_type.dquals.arr[1] = dquals;
+            midgen_dynpush(&lambda->this_type.dquals, dquals);
         }
         return class;
     }
