@@ -6,6 +6,7 @@
 #include "ints.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
+#include "parser/astvec.h"
 #include "parser/expr_vec.h"
 #include "sema/init_kind.h"
 #include "sema/scope.h"
@@ -67,62 +68,49 @@ void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
                                struct midsema_Scope *dest_scope,
                                struct midpar_Allocators *allocs,
                                struct mid_DiagVec *diags);
-
-struct midpar_VarDecl {
-    struct midpar_VarDeclInstPVec insts;
-};
-midgen_dynarray_struct_named(midpar_VarDeclVec, struct midpar_VarDecl);
-midgen_dynarray_struct_named(midpar_VarDeclPVec, struct midpar_VarDecl *);
-
-void midpar_var_decl_deinit(struct midpar_VarDecl *self);
-void midpar_copy_var_decl(struct midpar_VarDecl *dest,
-                          const struct midpar_VarDecl *src,
-                          struct midsema_Scope *dest_scope,
-                          struct midpar_Allocators *allocs,
-                          struct mid_DiagVec *diags);
+struct midpar_VarDeclInstPVec midpar_copy_var_vec(
+    const struct midpar_VarDeclInstPVec *src,
+    struct midpar_ASTNode *dest_parent, struct midsema_Scope *dest_scope,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
 
 struct midpar_ParseVarDeclFlags {
     bool add_to_scope; // if true, the variable is added as an identifier in
                        // the passed scope.
+    /*
     bool single_inst;  // if true, the declaration is parsed under the
                        // assumption that it only declares a single instance.
                        // this is the case for stuff like function parameters.
-    bool skip_init;    // if true, the var initializer won't be parsed, but
-                       // init_start will still be set to the first token of
-                       // the initializer if there is one.
+                       */
+    bool skip_init; // if true, the var initializer won't be parsed, but
+                    // init_start will still be set to the first token of
+                    // the initializer if there is one.
 };
 
-midlex_TokenIter midpar_parse_var_decl(
-    struct midpar_VarDecl *self, midlex_TokenIter start,
+// out                      - every var decl gets appended to this vec.
+void midpar_parse_var_decl_list(
+    struct midpar_ASTNodePVec *out, struct midpar_ASTNode *parent,
+    midlex_TokenIter start, midlex_TokenIter *out_end,
     const enum midlex_TokenType *end_types, mid_isize n_end_types,
     struct midpar_ParseVarDeclFlags flags, struct midsema_Scope *scope,
     struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
-// node     - ignored if add_to_scope is false.
-midlex_TokenIter midpar_parse_var_decl_inst(
+// scope     - ignored if add_to_scope is false.
+void midpar_parse_var_decl_inst(
     struct midpar_VarDeclInst *self, midlex_TokenIter start,
-    const enum midlex_TokenType *end_types, mid_isize n_end_types,
-    const struct midpar_Type *base, struct midsema_Scope *scope,
-    struct midpar_ParseVarDeclFlags flags, struct midpar_Allocators *allocs,
-    struct mid_DiagVec *diags);
-midlex_TokenIter midpar_parse_var_decl_inst_list(
-    midlex_TokenIter start, const enum midlex_TokenType *end_types,
+    midlex_TokenIter *out_end, const enum midlex_TokenType *end_types,
     mid_isize n_end_types, const struct midpar_Type *base,
-    struct midpar_VarDeclInstPVec *insts, struct midpar_VarDecl *decl,
     struct midsema_Scope *scope, struct midpar_ParseVarDeclFlags flags,
     struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
+// skip_init            - if true, the initializers for each param that has one
+//                        is skipped.
+void midpar_parse_param_decl(struct midpar_VarDeclInst *self,
+                             midlex_TokenIter start, midlex_TokenIter *out_end,
+                             bool skip_init, struct midsema_Scope *scope,
+                             struct midpar_Allocators *allocs,
+                             struct mid_DiagVec *diags);
 
-// expr_prealloced        - if true, inst->init.expr is assumed to be
-//                          preallocated to a valid ptr.
 midlex_TokenIter midpar_parse_var_decl_inst_def(
     struct midpar_VarDeclInst *inst, struct midsema_Scope *scope,
     struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
-void midpar_parse_var_decl_def(struct midpar_VarDecl *decl,
-                               struct midsema_Scope *scope,
-                               struct midpar_Allocators *allocs,
-                               struct mid_DiagVec *diags);
-
-struct midpar_VarDeclInst *
-midpar_decl_inst_of_name(const struct midpar_VarDecl *decl, const char *name);
 
 #ifdef __cplusplus
 }

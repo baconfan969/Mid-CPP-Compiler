@@ -56,7 +56,7 @@ void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,
 struct midpar_FuncDecl {
     struct midpar_Type ret; // for ctors this is the type of the
                             // class its in
-    struct midpar_VarDeclPVec params;
+    struct midpar_VarDeclInstPVec params;
     struct midpar_ASTNodePVec nodes;
     struct midpar_CtorMemberInitPVec memb_inits; // only used by ctors
     struct midpar_FuncQuals quals;
@@ -85,11 +85,13 @@ void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
                            struct mid_DiagVec *diags);
 struct midsema_Scope *midpar_func_parent(const struct midpar_FuncDecl *func);
 struct midsema_Ident *midpar_func_ident(const struct midpar_FuncDecl *func);
-struct midpar_VarDeclPVec
+// skip_init                    - if true, the initializer expression for each
+//                                param that has one is skipped.
+struct midpar_VarDeclInstPVec
 midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
-                         struct midpar_ASTNode *parent,
-                         struct midsema_Scope *scope, bool add_to_scope,
-                         bool *out_variadic, struct midpar_Allocators *allocs,
+                         struct midpar_ASTNode *parent, bool skip_init,
+                         struct midsema_Scope *scope, bool *out_variadic,
+                         struct midpar_Allocators *allocs,
                          struct mid_DiagVec *diags);
 // skip_def -  if true, the func definition won't be parsed, but def_start will
 //             still be set to the first token of the definition and has_def

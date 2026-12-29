@@ -1,6 +1,13 @@
 int main()
 {
     int x;
+    [&](int arg) { return x + arg; };
+}
+
+/*
+int main()
+{
+    int x;
     char *str;
     const float &ref = x;
 
@@ -14,3 +21,4 @@ int main()
         return x;
     };
 }
+*/

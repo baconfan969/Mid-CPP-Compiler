@@ -63,25 +63,26 @@ void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
     midsema_typecheck_var_decl_inst(dest, dest_scope, allocs, diags);
 }
 
-void midpar_var_decl_deinit(struct midpar_VarDecl *self)
+struct midpar_VarDeclInstPVec
+midpar_copy_var_vec(const struct midpar_VarDeclInstPVec *src,
+                    struct midpar_ASTNode *dest_parent,
+                    struct midsema_Scope *dest_scope,
+                    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    midgen_dyndeinit(&self->insts);
-}
+    struct midpar_ASTNodePVec src_nodes = {
+        .arr = (struct midpar_ASTNode **)src->arr,
+        .len = src->len,
+        .cap = src->cap,
+    };
 
-void midpar_copy_var_decl(struct midpar_VarDecl *dest,
-                          const struct midpar_VarDecl *src,
-                          struct midsema_Scope *dest_scope,
-                          struct midpar_Allocators *allocs,
-                          struct mid_DiagVec *diags)
-{
-    *dest = (struct midpar_VarDecl){};
+    struct midpar_ASTNodePVec dest_nodes = midpar_copy_nodepvec(
+        &src_nodes, dest_parent, dest_scope, allocs, diags);
 
-    struct midpar_ASTNodePVec inst_nodes =
-        midpar_copy_nodepvec((const struct midpar_ASTNodePVec *)&src->insts,
-                             MIDPAR_GET_NODE(dest), dest_scope, allocs, diags);
-    dest->insts = (struct midpar_VarDeclInstPVec){.arr = (void *)inst_nodes.arr,
-                                                  .len = inst_nodes.len,
-                                                  .cap = inst_nodes.cap};
+    return (struct midpar_VarDeclInstPVec){
+        .arr = (struct midpar_VarDeclInst **)dest_nodes.arr,
+        .len = dest_nodes.len,
+        .cap = dest_nodes.cap,
+    };
 }
 
 static void resolve_auto(struct midpar_VarDeclInst *inst)
@@ -126,17 +127,6 @@ midlex_TokenIter midpar_parse_var_decl_inst_def(
     return end;
 }
 
-void midpar_parse_var_decl_def(struct midpar_VarDecl *decl,
-                               struct midsema_Scope *scope,
-                               struct midpar_Allocators *allocs,
-                               struct mid_DiagVec *diags)
-{
-    for (mid_isize i = 0; i < decl->insts.len; ++i) {
-        struct midpar_VarDeclInst *inst = decl->insts.arr[i];
-        midpar_parse_var_decl_inst_def(inst, scope, allocs, diags);
-    }
-}
-
 static struct mid_Diag uninited_deduced_type_err(const char *name,
                                                  const char *type,
                                                  midlex_TokenIter tok)
@@ -147,11 +137,11 @@ static struct mid_Diag uninited_deduced_type_err(const char *name,
         type);
 }
 
-static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
-                                             struct midpar_VarDeclInst *inst,
-                                             struct midsema_Scope *scope,
-                                             struct midpar_Allocators *allocs,
-                                             struct mid_DiagVec *diags)
+static midlex_TokenIter parse_var_init_list(midlex_TokenIter lparen,
+                                            struct midpar_VarDeclInst *inst,
+                                            struct midsema_Scope *scope,
+                                            struct midpar_Allocators *allocs,
+                                            struct mid_DiagVec *diags)
 {
     midlex_TokenIter rparen = inst->init_list.braced
                                   ? midpar_find_twin_curly(lparen, nullptr)
@@ -182,15 +172,15 @@ static midlex_TokenIter parse_inst_init_list(midlex_TokenIter lparen,
 }
 
 static midlex_TokenIter
-parse_inst_init(midlex_TokenIter start, const enum midlex_TokenType *end_types,
-                mid_isize n_end_types, struct midpar_VarDeclInst *inst,
-                bool skip_init, struct midsema_Scope *scope,
-                struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+parse_var_init(midlex_TokenIter start, const enum midlex_TokenType *end_types,
+               mid_isize n_end_types, struct midpar_VarDeclInst *inst,
+               bool skip_init, struct midsema_Scope *scope,
+               struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
     inst->init.start = start;
-    if (skip_init) {
-        return midpar_skip_expr(start, end_types, n_end_types, NULL);
-    }
+
+    if (skip_init)
+        return midpar_skip_expr(start, end_types, n_end_types, nullptr);
     return midpar_parse_var_decl_inst_def(inst, scope, allocs, diags);
 }
 
@@ -239,13 +229,17 @@ static bool var_is_initialized(const struct midpar_VarDeclInst *var)
     return var->uses_init_list || var->init.expr;
 }
 
-static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
-                                     midlex_TokenIter name_start,
-                                     bool add_to_scope,
-                                     struct midsema_Scope *scope,
-                                     struct mid_DiagVec *diags)
+// returns whether or not the identifier is qualified
+static bool parse_var_name(struct midpar_VarDeclInst *self,
+                           midlex_TokenIter name_start, bool add_to_scope,
+                           struct midsema_Scope *scope,
+                           struct mid_DiagVec *diags)
 {
+    bool qualified = false;
+
     if (name_start && midpar_is_scope_res(name_start)) {
+        qualified = true;
+
         struct midsema_Ident *ident =
             midpar_parse_scope_res(name_start, nullptr, scope, diags);
         self->ident = midsema_create_identptr(ident);
@@ -285,14 +279,16 @@ static void parse_var_decl_inst_name(struct midpar_VarDeclInst *self,
         midgen_dynpush(diags, void_var_err(self->name, MIDPAR_GET_START(self)));
         MIDPAR_GET_ERR(self) = true;
     }
+
+    return qualified;
 }
 
-midlex_TokenIter midpar_parse_var_decl_inst(
+void midpar_parse_var_decl_inst(
     struct midpar_VarDeclInst *self, midlex_TokenIter start,
-    const enum midlex_TokenType *end_types, mid_isize n_end_types,
-    const struct midpar_Type *base, struct midsema_Scope *parent_scope,
-    struct midpar_ParseVarDeclFlags flags, struct midpar_Allocators *allocs,
-    struct mid_DiagVec *diags)
+    midlex_TokenIter *out_end, const enum midlex_TokenType *end_types,
+    mid_isize n_end_types, const struct midpar_Type *base,
+    struct midsema_Scope *parent_scope, struct midpar_ParseVarDeclFlags flags,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
     *self = (struct midpar_VarDeclInst){};
 
@@ -301,8 +297,7 @@ midlex_TokenIter midpar_parse_var_decl_inst(
     self->type = midpar_parse_type_no_base(start, &type_end, base, parent_scope,
                                            &name, false, allocs, diags);
 
-    parse_var_decl_inst_name(self, name, flags.add_to_scope, parent_scope,
-                             diags);
+    parse_var_name(self, name, flags.add_to_scope, parent_scope, diags);
 
     midlex_TokenIter assign_idx = type_end;
     self->uses_init_list = assign_idx->type == MIDLEX_TOKENTYPE_L_PAREN ||
@@ -316,12 +311,12 @@ midlex_TokenIter midpar_parse_var_decl_inst(
             ? parent_scope
             : midsema_deref_identptr(&self->ident)->parent;
 
-    midlex_TokenIter ret = type_end;
+    midlex_TokenIter end = type_end;
     if (self->uses_init_list) {
-        ret = parse_inst_init_list(assign_idx, self, scope, allocs, diags);
+        end = parse_var_init_list(assign_idx, self, scope, allocs, diags);
     } else if (has_init) {
-        ret = parse_inst_init(assign_idx + 1, end_types, n_end_types, self,
-                              flags.skip_init, scope, allocs, diags);
+        end = parse_var_init(assign_idx + 1, end_types, n_end_types, self,
+                             flags.skip_init, scope, allocs, diags);
     } else if (self->type.spec == MIDPAR_TYPESPEC_AUTO) {
         midgen_dynpush(diags,
                        uninited_deduced_type_err(self->name, "auto", start));
@@ -330,7 +325,48 @@ midlex_TokenIter midpar_parse_var_decl_inst(
 
     midsema_typecheck_var_decl_inst(self, parent_scope, allocs, diags);
 
-    return ret;
+    if (out_end)
+        *out_end = end;
+}
+
+static struct mid_Diag
+func_param_with_qual_name_err(const struct midlex_Token *tok)
+{
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "function parameters can't have a qualified name");
+}
+
+void midpar_parse_param_decl(struct midpar_VarDeclInst *self,
+                             midlex_TokenIter start, midlex_TokenIter *out_end,
+                             bool skip_init, struct midsema_Scope *scope,
+                             struct midpar_Allocators *allocs,
+                             struct mid_DiagVec *diags)
+{
+    *self = (struct midpar_VarDeclInst){};
+
+    midlex_TokenIter type_end;
+    midlex_TokenIter name;
+    self->type =
+        midpar_parse_type(start, &type_end, scope, &name, false, allocs, diags);
+
+    bool qual_name = parse_var_name(self, name, true, scope, diags);
+
+    if (qual_name) {
+        midgen_dynpush(diags, func_param_with_qual_name_err(name));
+    }
+
+    midlex_TokenIter assign_idx = type_end;
+    midlex_TokenIter end = assign_idx;
+    if (assign_idx->type == MIDLEX_TOKENTYPE_ASSIGN) {
+        end = parse_var_init(assign_idx + 1, nullptr, 0, self, skip_init, scope,
+                             allocs, diags);
+    }
+
+    midsema_typecheck_var_decl_inst(self, scope, allocs, diags);
+
+    if (out_end)
+        *out_end = end;
 }
 
 static bool is_end_type(const enum midlex_TokenType *end_types, mid_isize n,
@@ -344,66 +380,37 @@ static bool is_end_type(const enum midlex_TokenType *end_types, mid_isize n,
     return false;
 }
 
-midlex_TokenIter midpar_parse_var_decl_inst_list(
-    midlex_TokenIter start, const enum midlex_TokenType *end_types,
-    mid_isize n_end_types, const struct midpar_Type *base,
-    struct midpar_VarDeclInstPVec *insts, struct midpar_VarDecl *decl,
-    struct midsema_Scope *parent_scope, struct midpar_ParseVarDeclFlags flags,
+void midpar_parse_var_decl_list(
+    struct midpar_ASTNodePVec *out, struct midpar_ASTNode *parent,
+    midlex_TokenIter start, midlex_TokenIter *out_end,
+    const enum midlex_TokenType *end_types, mid_isize n_end_types,
+    struct midpar_ParseVarDeclFlags flags, struct midsema_Scope *scope,
     struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    auto i = start;
+    midlex_TokenIter base_end;
+    struct midpar_Type base =
+        midpar_parse_type_base(start, &base_end, scope, allocs, diags);
+
+    midlex_TokenIter i = base_end;
     do {
         struct midpar_VarDeclInst *inst;
-        midgen_bumpmalloc(&allocs->ast, (void **)&inst);
+        midgen_bumpmalloc(&allocs->ast, (struct midpar_ASTNode **)&inst);
 
-        MIDPAR_GET_PARENT(inst) = MIDPAR_GET_NODE(decl);
+        MIDPAR_GET_PARENT(inst) = parent;
         MIDPAR_GET_START(inst) = i;
         MIDPAR_GET_TYPE(inst) = MIDPAR_ASTNODETYPE_VAR_DECL_INST;
 
-        i = midpar_parse_var_decl_inst(inst, i, end_types, n_end_types, base,
-                                       parent_scope, flags, allocs, diags);
+        midpar_parse_var_decl_inst(inst, i, &i, end_types, n_end_types, &base,
+                                   scope, flags, allocs, diags);
 
-        midgen_dynpush(insts, inst);
+        midgen_dynpush(out, MIDPAR_GET_NODE(inst));
 
-        if (flags.single_inst || i->type != MIDLEX_TOKENTYPE_COMMA)
+        if (i->type != MIDLEX_TOKENTYPE_COMMA)
             break;
         ++i;
     } while (!is_end_type(end_types, n_end_types, i->type));
 
-    return i;
-}
-
-midlex_TokenIter midpar_parse_var_decl(
-    struct midpar_VarDecl *self, midlex_TokenIter start,
-    const enum midlex_TokenType *end_types, mid_isize n_end_types,
-    struct midpar_ParseVarDeclFlags flags, struct midsema_Scope *parent_scope,
-    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
-{
-    midlex_TokenIter base_end;
-    auto base =
-        midpar_parse_type_base(start, &base_end, parent_scope, allocs, diags);
-
-    midlex_TokenIter end = midpar_parse_var_decl_inst_list(
-        base_end, end_types, n_end_types, &base, &self->insts, self,
-        parent_scope, flags, allocs, diags);
-
     midpar_type_deinit(&base);
-    return end;
-}
-
-struct midpar_VarDeclInst *
-midpar_decl_inst_of_name(const struct midpar_VarDecl *decl, const char *name)
-{
-    if (!name)
-        return nullptr;
-
-    for (mid_isize i = 0; i < decl->insts.len; ++i) {
-        if (!decl->insts.arr[i]->name)
-            continue;
-
-        if (!strcmp(decl->insts.arr[i]->name, name))
-            return decl->insts.arr[i];
-    }
-
-    return NULL;
+    if (out_end)
+        *out_end = i;
 }

@@ -437,20 +437,6 @@ static void dump_expr_stmt(const struct midpar_ExprStmt *stmt, int indent,
     }
 }
 
-static void dump_var_decl(const struct midpar_VarDecl *decl, int indent,
-                          FILE *out)
-{
-    dump_array_field_start(out, indent, "insts");
-
-    for (mid_isize i = 0; i < decl->insts.len; ++i) {
-        bool last = i == decl->insts.len - 1;
-        dump_node_obj(MIDPAR_GET_NODE(decl->insts.arr[i]), indent + 1, out,
-                      last);
-    }
-
-    dump_array_end(out, indent, true);
-}
-
 static void dump_var_decl_inst(const struct midpar_VarDeclInst *var, int indent,
                                FILE *out)
 {
@@ -741,12 +727,6 @@ static void dump_node(const struct midpar_ASTNode *node, int indent, FILE *out)
     case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
         dump_obj_field_start(out, indent, "lambda_capture");
         dump_lambda_capture(&node->lambda_capture, n_indent, out);
-        dump_obj_end(out, indent, true);
-        break;
-
-    case MIDPAR_ASTNODETYPE_VAR_DECL:
-        dump_obj_field_start(out, indent, "var_decl");
-        dump_var_decl(&node->var_decl, n_indent, out);
         dump_obj_end(out, indent, true);
         break;
 

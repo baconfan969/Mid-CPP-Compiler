@@ -174,8 +174,7 @@ static void mangle_func_params(const struct midpar_FuncDecl *func,
     }
 
     for (mid_isize i = 0; i < func->params.len; ++i) {
-        const struct midpar_VarDeclInst *param =
-            func->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *param = func->params.arr[i];
 
         mangle_type_impl(&param->type, str);
     }

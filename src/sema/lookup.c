@@ -429,8 +429,7 @@ bool midsema_is_func_viable(const struct midpar_ExprSpan *args,
                 ? args->arr[param_i + 1]
                 : args->arr[param_i];
 
-        const struct midpar_Type *param =
-            &func->params.arr[param_i]->insts.arr[0]->type;
+        const struct midpar_Type *param = &func->params.arr[param_i]->type;
 
         if (param_implicit_conv_rank(param, cur_arg, call_scope,
                                      allow_user_defined_conv) ==
@@ -482,10 +481,8 @@ int midsema_cmp_viable_funcs(const struct midpar_FuncDecl *lhs,
         }
 
         const struct midpar_Expr *arg = args->arr[i];
-        const struct midpar_VarDeclInst *lhs_param =
-            lhs->params.arr[i]->insts.arr[0];
-        const struct midpar_VarDeclInst *rhs_param =
-            rhs->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *lhs_param = lhs->params.arr[i];
+        const struct midpar_VarDeclInst *rhs_param = rhs->params.arr[i];
 
         enum midsema_TypeConvRank lhs_rank = param_implicit_conv_rank(
             &lhs_param->type, arg, call_scope, allow_user_defined_conv);

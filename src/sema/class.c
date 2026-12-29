@@ -23,6 +23,7 @@
 #include "sema/init_kind.h"
 #include "sema/lookup.h"
 #include "sema/scope.h"
+#include "sema/storage_duration.h"
 #include "sema/type.h"
 #include "sema/typecheck.h"
 #include "sema/var.h"
@@ -133,8 +134,6 @@ get_base_child_const(const struct midpar_Class *parent,
                      const struct midpar_ASTNode *child)
 {
     if (child->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
-        child = child->parent;
-        assert(child->type == MIDPAR_ASTNODETYPE_VAR_DECL);
         assert(child->parent->type == MIDPAR_ASTNODETYPE_CLASS);
 
         if (child->parent != MIDPAR_GET_NODE(parent)) {
@@ -206,24 +205,37 @@ midsema_class_field_access(const struct midpar_Class *self,
         MID_CRASH("child isn't in class");
 }
 
+static struct midpar_VarDeclInst *
+class_decl_of_name(const struct midpar_Class *class, const char *name)
+{
+    for (mid_isize i = 0; i < class->decl_list.len; ++i) {
+        struct midpar_VarDeclInst *var = class->decl_list.arr[i];
+
+        if (!strcmp(var->name, name))
+            return var;
+    }
+
+    return nullptr;
+}
+
 struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
                                                 const char *name)
 {
+    // FIXME: check fields of anonymous union children
+
     if (!name)
         return nullptr;
 
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         auto child = self->childs.arr[i];
 
-        if (child->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
-            struct midpar_VarDeclInst *inst =
-                midpar_decl_inst_of_name(&child->var_decl, name);
-            if (inst)
+        if (child->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
+            struct midpar_VarDeclInst *inst = &child->var_inst;
+            if (inst->name && !strcmp(inst->name, name))
                 return MIDPAR_GET_NODE(inst);
-        } else if (child->type == MIDPAR_ASTNODETYPE_CLASS &&
-                   child->class_.var) {
+        } else if (child->type == MIDPAR_ASTNODETYPE_CLASS) {
             struct midpar_VarDeclInst *inst =
-                midpar_decl_inst_of_name(child->class_.var, name);
+                class_decl_of_name(&child->class_, name);
             if (inst)
                 return MIDPAR_GET_NODE(inst);
         } else if (child->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
@@ -237,6 +249,21 @@ struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
     return nullptr;
 }
 
+static void scope_nonstatic_dfields(const struct midsema_IdentVec *idents,
+                                    struct midpar_VarDeclInstPVec *dfields)
+{
+    for (mid_isize i = 0; i < idents->len; ++i) {
+        if (idents->arr[i].type != MIDSEMA_IDENTTYPE_VAR)
+            continue;
+
+        struct midpar_VarDeclInst *var = &idents->arr[i].decl->var_inst;
+        if (var->flags.storage == MIDSEMA_STORAGE_DURATION_STATIC)
+            continue;
+
+        midgen_dynpush(dfields, var);
+    }
+}
+
 // skip_variant                 - if true, any variant members are ignored.
 // only_variant                 - if true, only variant members are included.
 static void
@@ -247,30 +274,33 @@ noninherited_nonstatic_dfields(const struct midpar_Class *self,
     // both cant be true at the same time
     assert(!skip_variant || !only_variant);
 
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midpar_ASTNode *field = self->childs.arr[i];
+    bool check_local;
+    if (self->type == MIDPAR_CLASSTYPE_UNION)
+        check_local = !skip_variant;
+    else
+        check_local = !only_variant;
 
-        if (!skip_variant && field->type == MIDPAR_ASTNODETYPE_CLASS &&
-            midsema_class_is_anonymous_union(&field->class_)) {
-            noninherited_nonstatic_dfields(&field->class_, dfields, false,
-                                           false);
+    const struct midsema_Scope *scope =
+        midsema_deref_identptr(&self->ident)->class_info.def_scope;
+
+    if (check_local)
+        scope_nonstatic_dfields(&scope->idents, dfields);
+
+    if (skip_variant)
+        return;
+
+    for (mid_isize i = 0; i < scope->idents.len; ++i) {
+        const struct midsema_Ident *ident = &scope->idents.arr[i];
+        if (ident->type != MIDSEMA_IDENTTYPE_CLASS)
             continue;
-        }
 
-        if (only_variant && self->type != MIDPAR_CLASSTYPE_UNION)
+        const struct midpar_Class *class = &ident->def->class_;
+        if (!class)
+            continue;
+        if (!midsema_class_is_anonymous_union(self))
             continue;
 
-        struct midpar_VarDecl *decl = nullptr;
-        if (field->type == MIDPAR_ASTNODETYPE_VAR_DECL)
-            decl = &field->var_decl;
-        else if (field->type == MIDPAR_ASTNODETYPE_CLASS)
-            decl = field->class_.var;
-
-        if (!decl || decl->insts.arr[0]->type.squals.is_static)
-            return;
-
-        for (mid_isize i = 0; i < decl->insts.len; ++i)
-            midgen_dynpush(dfields, decl->insts.arr[i]);
+        noninherited_nonstatic_dfields(class, dfields, false, only_variant);
     }
 }
 
@@ -483,11 +513,6 @@ bool midsema_class_has_user_provided_dtor(const struct midpar_Class *self)
         return midsema_func_is_user_provided(dtor);
 }
 
-static bool decl_is_nonstatic(const struct midpar_VarDecl *decl)
-{
-    return !decl->insts.arr[0]->type.squals.is_static;
-}
-
 bool midsema_class_has_trivial_dtor(const struct midpar_Class *self)
 {
     const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
@@ -504,49 +529,46 @@ bool midsema_class_has_trivial_dtor(const struct midpar_Class *self)
             return false;
     }
 
-    // every non-static data member must have a trivial destructor as well
-    for (mid_isize child_i = 0; child_i < self->childs.len; ++child_i) {
-        const struct midpar_ASTNode *child = self->childs.arr[child_i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
-            continue;
-        const struct midpar_VarDecl *decl = &child->var_decl;
-        if (decl_is_nonstatic(decl))
-            continue;
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
 
-        for (mid_isize inst_i = 0; inst_i < decl->insts.len; ++inst_i) {
-            const struct midpar_VarDeclInst *inst = decl->insts.arr[inst_i];
-
-            if (!midsema_type_has_trivial_dtor(&inst->type))
-                return false;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        const struct midpar_VarDeclInst *field = dfields.arr[i];
+        if (!midsema_type_has_trivial_dtor(&field->type)) {
+            midgen_dyndeinit(&dfields);
+            return false;
         }
     }
 
+    midgen_dyndeinit(&dfields);
     return true;
 }
 
 static bool
 all_fields_are_constexpr_in_class_inited(const struct midpar_Class *self)
 {
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        const struct midpar_ASTNode *child = self->childs.arr[i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
-            continue;
-        if (decl_is_nonstatic(&child->var_decl))
-            continue;
+    bool ret = true;
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
 
-        const struct midpar_VarDecl *decl = &child->var_decl;
-        for (int i = 0; i < decl->insts.len; ++i) {
-            if (!midsema_var_inst_is_constexpr_inited(decl->insts.arr[i]))
-                return false;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        struct midpar_VarDeclInst *field = dfields.arr[i];
+        if (!midsema_var_inst_is_constexpr_inited(field)) {
+            ret = false;
+            goto end;
         }
     }
 
     for (mid_isize i = 0; i < self->bases.len; ++i) {
-        if (!all_fields_are_constexpr_in_class_inited(self->bases.arr[i]))
-            return false;
+        if (!all_fields_are_constexpr_in_class_inited(self->bases.arr[i])) {
+            ret = false;
+            goto end;
+        }
     }
 
-    return true;
+end:
+    midgen_dyndeinit(&dfields);
+    return ret;
 }
 
 bool midsema_class_is_default_constructible(const struct midpar_Class *self,
@@ -684,23 +706,26 @@ union_has_nonvolatile_literal_variant(const struct midpar_Class *self)
 {
     assert(self->type == MIDPAR_CLASSTYPE_UNION);
 
-    for (mid_isize child_i = 0; child_i < self->childs.len; ++child_i) {
-        const struct midpar_ASTNode *child = self->childs.arr[child_i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
+    bool ret = false;
+
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
+
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        const struct midpar_VarDeclInst *field = dfields.arr[i];
+
+        if (field->type.dquals.arr[0].is_volatile)
             continue;
-        const struct midpar_VarDecl *decl = &child->var_decl;
 
-        for (mid_isize inst_i = 0; inst_i < decl->insts.len; ++inst_i) {
-            const struct midpar_VarDeclInst *inst = decl->insts.arr[inst_i];
-            if (inst->type.dquals.arr[0].is_volatile)
-                continue;
-
-            if (midsema_type_is_literal(&inst->type))
-                return true;
+        if (midsema_type_is_literal(&field->type)) {
+            ret = true;
+            goto end;
         }
     }
 
-    return false;
+end:
+    midgen_dyndeinit(&dfields);
+    return ret;
 }
 
 static bool is_literal_nonunion_aggr_case(const struct midpar_Class *self)
@@ -758,6 +783,28 @@ static bool is_literal_default_case(const struct midpar_Class *self)
     return res;
 }
 
+static bool all_nonstatic_nonvariant_fields_are_nonvolatile_literal(
+    const struct midpar_Class *self)
+{
+    bool ret = true;
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonvariant_nonstatic_dfields(self);
+
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        const struct midpar_VarDeclInst *field = dfields.arr[i];
+
+        if (field->type.dquals.arr[0].is_volatile ||
+            !midsema_type_is_literal(&field->type)) {
+            ret = false;
+            goto end;
+        }
+    }
+
+end:
+    midgen_dyndeinit(&dfields);
+    return ret;
+}
+
 bool midsema_class_is_literal(const struct midpar_Class *self)
 {
     if (self->virt_bases.len > 0)
@@ -767,29 +814,8 @@ bool midsema_class_is_literal(const struct midpar_Class *self)
 
     bool is_union = self->type == MIDPAR_CLASSTYPE_UNION;
 
-    // every non-static non-variant data member must be of non-volatile
-    // literal type
-    for (mid_isize child_i = 0; !is_union && child_i < self->childs.len;
-         ++child_i) {
-        const struct midpar_ASTNode *child = self->childs.arr[child_i];
-        if (child->type == MIDPAR_ASTNODETYPE_CLASS) {
-            if (!child->class_.var)
-                continue;
-            child = MIDPAR_GET_NODE(child->class_.var);
-        }
-
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
-            continue;
-        const struct midpar_VarDecl *decl = &child->var_decl;
-
-        for (mid_isize inst_i = 0; inst_i < decl->insts.len; ++inst_i) {
-            const struct midpar_VarDeclInst *inst = decl->insts.arr[inst_i];
-            if (inst->type.dquals.arr[0].is_volatile)
-                return false;
-            else if (!midsema_type_is_literal(&inst->type))
-                return false;
-        }
-    }
+    if (!all_nonstatic_nonvariant_fields_are_nonvolatile_literal(self))
+        return false;
 
     // every base class also has to be a literal type
     for (mid_isize i = 0; i < self->bases.len; ++i) {
@@ -809,33 +835,44 @@ bool midsema_class_is_literal(const struct midpar_Class *self)
 }
 
 static bool
-has_direct_nonstatic_priv_data_membs(const struct midpar_Class *self)
+has_direct_nonstatic_data_membs_of_access(const struct midpar_Class *self,
+                                          enum midpar_ClassAccess search_access)
 {
-    for (mid_isize child_i = 0; child_i < self->priv_childs.len; ++child_i) {
-        const struct midpar_ASTNode *child = self->priv_childs.arr[child_i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
+    bool ret = false;
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_noninherited_nonstatic_dfields(self);
+
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        struct midpar_VarDeclInst *field = dfields.arr[i];
+
+        if (field->flags.storage == MIDSEMA_STORAGE_DURATION_STATIC)
             continue;
 
-        if (decl_is_nonstatic(&child->var_decl))
-            return true;
+        enum midpar_ClassAccess access =
+            midsema_class_field_access(self, MIDPAR_GET_NODE(field));
+        if (access == search_access) {
+            ret = true;
+            goto end;
+        }
     }
 
-    return false;
+end:
+    midgen_dyndeinit(&dfields);
+    return ret;
+}
+
+static bool
+has_direct_nonstatic_priv_data_membs(const struct midpar_Class *self)
+{
+    return has_direct_nonstatic_data_membs_of_access(
+        self, MIDPAR_CLASSACCESS_PRIVATE);
 }
 
 static bool
 has_direct_nonstatic_prot_data_membs(const struct midpar_Class *self)
 {
-    for (mid_isize child_i = 0; child_i < self->prot_childs.len; ++child_i) {
-        const struct midpar_ASTNode *child = self->prot_childs.arr[child_i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
-            continue;
-
-        if (decl_is_nonstatic(&child->var_decl))
-            return true;
-    }
-
-    return false;
+    return has_direct_nonstatic_data_membs_of_access(
+        self, MIDPAR_CLASSACCESS_PROTECTED);
 }
 
 // ignores static members
@@ -922,16 +959,14 @@ bool midsema_union_has_variant_member(const struct midpar_Class *self)
 {
     assert(self->type == MIDPAR_CLASSTYPE_UNION);
 
-    for (mid_isize child_i = 0; child_i < self->childs.len; ++child_i) {
-        const struct midpar_ASTNode *child = self->childs.arr[child_i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
-            continue;
-        const struct midpar_VarDecl *decl = &child->var_decl;
-        if (!decl_is_nonstatic(decl))
-            return true;
-    }
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonstatic_dfields(self);
 
-    return false;
+    bool has_field = dfields.len > 0;
+
+    midgen_dyndeinit(&dfields);
+
+    return has_field;
 }
 
 bool midsema_class_has_default_ctor(const struct midpar_Class *self)
@@ -979,30 +1014,28 @@ bool midsema_class_is_trivially_constructible(const struct midpar_Class *self)
     if (self->type == MIDPAR_CLASSTYPE_UNION)
         return true;
 
-    // every non-static non-variant data member of self that is of class type or
-    // an array thereof must have a trivial default ctor
-    for (mid_isize child_i = 0; child_i < self->childs.len; ++child_i) {
-        const struct midpar_ASTNode *child = self->childs.arr[child_i];
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
-            continue;
-        const struct midpar_VarDecl *decl = &child->var_decl;
-        if (!decl_is_nonstatic(decl))
-            continue;
+    struct midpar_VarDeclInstPVec dfields =
+        midsema_class_nonvariant_nonstatic_dfields(self);
 
-        for (mid_isize inst_i = 0; inst_i < self->childs.len; ++inst_i) {
-            const struct midpar_VarDeclInst *inst = decl->insts.arr[inst_i];
+    bool ret = true;
+    for (mid_isize i = 0; i < dfields.len; ++i) {
+        struct midpar_VarDeclInst *field = dfields.arr[i];
 
-            if (midsema_type_is_class(&inst->type) &&
-                !class_type_has_trivial_default_ctor(&inst->type))
-                return false;
-            else if (midsema_type_is_array(&inst->type) &&
-                     !class_type_has_trivial_default_ctor(
-                         &inst->type.array->elem))
-                return false;
+        if (midsema_type_is_class(&field->type) &&
+            !class_type_has_trivial_default_ctor(&field->type)) {
+            ret = false;
+            goto end;
+        } else if (midsema_type_is_array(&field->type) &&
+                   !class_type_has_trivial_default_ctor(
+                       &field->type.array->elem)) {
+            return false;
+            goto end;
         }
     }
 
-    return true;
+end:
+    midgen_dyndeinit(&dfields);
+    return ret;
 }
 
 bool midsema_class_can_value_init(const struct midpar_Class *self,
@@ -1400,8 +1433,7 @@ static void check_for_narrowing_conv(const struct midpar_FuncDecl *ctor,
     bool err = false;
 
     for (mid_isize i = 0; i < args->len; ++i) {
-        const struct midpar_Type *param =
-            &ctor->params.arr[i]->insts.arr[0]->type;
+        const struct midpar_Type *param = &ctor->params.arr[i]->type;
         if (midsema_type_is_ref(param))
             continue;
 
@@ -1895,7 +1927,7 @@ static bool special_memb_func_is_trivial(const struct midpar_Class *self,
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
     struct midpar_TypeDataQual arg_dqual =
-        func->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
+        func->params.arr[0]->type.dquals.arr[0];
     enum midpar_ExprValueType val_cat =
         midsema_func_is_copy_ctor(func) || midsema_func_is_copy_assign(func)
             ? MIDPAR_EXPRVALUE_LVALUE
@@ -2204,49 +2236,30 @@ bool midsema_class_implicit_move_assign_is_deleted(
     return deleted;
 }
 
-static void create_func_param_inst(const struct midpar_Type *type,
-                                   const char *name,
-                                   struct midpar_VarDecl *vdecl,
-                                   struct midsema_Scope *param_scope,
-                                   struct midpar_Allocators *allocs)
-{
-    struct midpar_ASTNode *node;
-    midgen_bumpmalloc(&allocs->ast, &node);
-
-    *node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(vdecl),
-                                    .start = MIDPAR_GET_START(vdecl),
-                                    .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST};
-
-    struct midpar_VarDeclInst *var = &node->var_inst;
-    midgen_dynpush(&vdecl->insts, var);
-
-    *var = (struct midpar_VarDeclInst){.type = midpar_copy_type(type),
-                                       .name = name};
-
-    midsema_add_var_to_scope(var, param_scope);
-
-    struct mid_DiagVec diags_mask = {};
-    midsema_typecheck_var_decl_inst(var, param_scope, allocs, &diags_mask);
-
-    assert(diags_mask.len == 0); // no errors or warnings should have occurred
-    midgen_dyndeinit(&diags_mask, middiag_deinit);
-}
-
 static void create_func_param(const struct midpar_Type *type, const char *name,
                               struct midpar_FuncDecl *func,
                               struct midpar_Allocators *allocs)
 {
     struct midpar_ASTNode *node;
     midgen_bumpmalloc(&allocs->ast, &node);
-
     *node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(func),
                                     .start = MIDPAR_GET_START(func),
-                                    .type = MIDPAR_ASTNODETYPE_VAR_DECL};
+                                    .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST};
 
-    create_func_param_inst(type, name, &node->var_decl, func->param_scope,
-                           allocs);
+    struct midpar_VarDeclInst *var = &node->var_inst;
+    *var = (struct midpar_VarDeclInst){.type = midpar_copy_type(type),
+                                       .name = name};
 
-    midgen_dynpush(&func->params, &node->var_decl);
+    midsema_add_var_to_scope(var, func->param_scope);
+
+    struct mid_DiagVec diags_mask = {};
+    midsema_typecheck_var_decl_inst(var, func->param_scope, allocs,
+                                    &diags_mask);
+
+    assert(diags_mask.len == 0); // no errors or warnings should have occurred
+    midgen_dyndeinit(&diags_mask, middiag_deinit);
+
+    midgen_dynpush(&func->params, var);
 }
 
 static bool has_const_copy_ctor(const struct midpar_Class *self)
@@ -2255,8 +2268,7 @@ static bool has_const_copy_ctor(const struct midpar_Class *self)
 
     bool has_const = false;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        struct midpar_VarDeclInst *param =
-            ctors.arr[i]->params.arr[0]->insts.arr[0];
+        struct midpar_VarDeclInst *param = ctors.arr[i]->params.arr[0];
         if (param->type.dquals.arr[0].is_const) {
             has_const = true;
             break;
@@ -2276,8 +2288,8 @@ static bool has_const_copy_assign(const struct midpar_Class *self)
         if (!midsema_func_is_copy_assign(methods.arr[i]))
             continue;
 
-        struct midpar_VarDeclInst *param =
-            methods.arr[i]->params.arr[0]->insts.arr[0];
+        struct midpar_VarDeclInst *param = methods.arr[i]->params.arr[0];
+
         if (!midsema_type_is_ref(&param->type) ||
             param->type.dquals.arr[0].is_const) {
             has_const = true;
@@ -2368,7 +2380,7 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
     create_implicitly_decl_copy_ctor_param(self, ctor, allocs, is_copy);
 
     struct midpar_TypeDataQual arg_dqual =
-        ctor->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
+        ctor->params.arr[0]->type.dquals.arr[0];
 
     bool deleted =
         is_copy
@@ -2381,6 +2393,7 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
 
     struct mid_DiagVec diags_mask = {};
     midsema_add_func_to_scope(scope, ctor, true, &diags_mask);
+
     midsema_typecheck_func_decl(ctor, &diags_mask);
     midsema_typecheck_func_body(ctor, allocs, &diags_mask);
 
@@ -2474,7 +2487,7 @@ static void implicitly_decl_assign(struct midpar_Class *self,
     create_implicitly_decl_assign_param(self, func, allocs, is_copy);
 
     struct midpar_TypeDataQual arg_dqual =
-        func->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
+        func->params.arr[0]->type.dquals.arr[0];
 
     bool is_deleted =
         is_copy
@@ -2606,7 +2619,8 @@ bool midsema_class_is_union_like(const struct midpar_Class *self)
 
 bool midsema_class_is_anonymous_union(const struct midpar_Class *self)
 {
-    return !self->name && !self->var && self->type == MIDPAR_CLASSTYPE_UNION;
+    return !self->name && self->decl_list.len == 0 &&
+           self->type == MIDPAR_CLASSTYPE_UNION;
 }
 
 bool midsema_class_is_destructible(const struct midpar_Class *self,
@@ -2791,27 +2805,18 @@ create_var_decl_inst(const char *name, struct midpar_Class *closure,
     struct midsema_Scope *scope =
         midsema_deref_identptr(&closure->ident)->class_info.def_scope;
 
-    struct midpar_ASTNode *decl_node;
-    midgen_bumpmalloc(&allocs->ast, &decl_node);
-    *decl_node = (struct midpar_ASTNode){
-        .parent = MIDPAR_GET_NODE(closure),
-        .start = MIDPAR_GET_START(closure),
-        .type = MIDPAR_ASTNODETYPE_VAR_DECL,
-        .is_implicit = true,
-    };
-    midgen_dynpush(&closure->childs, decl_node);
-    midgen_dynpush(&closure->priv_childs, decl_node);
-
     struct midpar_ASTNode *var_node;
     midgen_bumpmalloc(&allocs->ast, &var_node);
     *var_node = (struct midpar_ASTNode){
-        .parent = decl_node,
+        .parent = MIDPAR_GET_NODE(closure),
         .start = MIDPAR_GET_START(closure),
         .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST,
         .is_implicit = true,
     };
+    midgen_dynpush(&closure->childs, var_node);
+    midgen_dynpush(&closure->priv_childs, var_node);
+
     struct midpar_VarDeclInst *var = &var_node->var_inst;
-    midgen_dynpush(&decl_node->var_decl.insts, var);
     var->name = name;
 
     midgen_dynpush(&scope->idents, ((struct midsema_Ident){
@@ -2898,7 +2903,7 @@ static void create_closure_fields(struct midpar_ExprLambda *lambda,
 static void
 create_closure_call_op_params(struct midpar_FuncDecl *call_op,
                               struct midpar_Class *closure,
-                              const struct midpar_VarDeclPVec *src_params,
+                              const struct midpar_VarDeclInstPVec *src_params,
                               struct midpar_Allocators *allocs)
 {
     midgen_dynreserve(&call_op->params, src_params->len);
@@ -2922,8 +2927,8 @@ create_closure_call_op_params(struct midpar_FuncDecl *call_op,
                          MIDPAR_GET_NODE(call_op), call_op->param_scope, allocs,
                          &diag_mask);
 
-        assert(param_node->type == MIDPAR_ASTNODETYPE_VAR_DECL);
-        midgen_dynpush(&call_op->params, &param_node->var_decl);
+        assert(param_node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST);
+        midgen_dynpush(&call_op->params, &param_node->var_inst);
     }
 
     midgen_dyndeinit(&diag_mask, middiag_deinit);

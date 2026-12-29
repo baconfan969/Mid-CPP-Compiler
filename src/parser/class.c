@@ -9,7 +9,6 @@
 #include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
-#include "parser/end_types.h"
 #include "parser/find_twin.h"
 #include "parser/func_decl.h"
 #include "parser/scope.h"
@@ -100,12 +99,8 @@ void midpar_copy_class(struct midpar_Class *dest,
                                              dest->childs.arr, src->childs.len);
     }
 
-    if (src->var) {
-        midgen_bumpmalloc(&allocs->ast, (void **)&dest->var);
-        midpar_copy_node(MIDPAR_GET_NODE(dest->var), MIDPAR_GET_NODE(src->var),
-                         MIDPAR_GET_NODE(dest), midpar_class_parent(dest),
-                         allocs, diags);
-    }
+    dest->decl_list = midpar_copy_var_vec(
+        &src->decl_list, MIDPAR_GET_NODE(dest), dest_scope, allocs, diags);
 }
 
 struct midsema_Scope *midpar_class_parent(const struct midpar_Class *self)
@@ -224,11 +219,17 @@ static void parse_node_def(struct midpar_ASTNode *node,
                            struct midpar_Allocators *allocs,
                            struct mid_DiagVec *diags)
 {
-    if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
-        midpar_parse_var_decl_def(&node->var_decl, scope, allocs, diags);
+    if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
+        midpar_parse_var_decl_inst_def(&node->var_inst, scope, allocs, diags);
     } else if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
         if (node->is_implicit)
             return;
+
+        struct midpar_FuncDecl *func = &node->func_decl;
+        for (mid_isize i = 0; i < func->params.len; ++i) {
+            midpar_parse_var_decl_inst_def(func->params.arr[i], scope, allocs,
+                                           diags);
+        }
 
         // we need to typecheck here so the typechecker can have full knowledge
         // of the class
@@ -326,20 +327,24 @@ static void parse_decls(struct midpar_Class *self, midlex_TokenIter lcurly,
         if (midlex_is_accessspec(i->type)) {
             i = parse_accessspec(i, &mode, diags);
         } else {
-            struct midpar_ASTNode *child =
-                midpar_parse_node(i, &i, MIDPAR_GET_NODE(self), def_scope,
-                                  (struct midpar_ParseNodeFlags){
-                                      .skip_def = true, .is_field = true},
-                                  allocs, diags);
+            mid_isize old_len = self->childs.len;
 
-            midgen_dynpush(&self->childs, child);
+            midpar_parse_node(&self->childs, i, &i, MIDPAR_GET_NODE(self),
+                              def_scope,
+                              (struct midpar_ParseNodeFlags){.skip_def = true,
+                                                             .is_field = true},
+                              allocs, diags);
 
-            if (mode == MIDPAR_CLASSACCESS_PUBLIC)
-                midgen_dynpush(&self->pub_childs, child);
-            else if (mode == MIDPAR_CLASSACCESS_PRIVATE)
-                midgen_dynpush(&self->priv_childs, child);
-            else
-                midgen_dynpush(&self->prot_childs, child);
+            for (mid_isize i = old_len; i < self->childs.len; ++i) {
+                struct midpar_ASTNode *child = self->childs.arr[i];
+
+                if (mode == MIDPAR_CLASSACCESS_PUBLIC)
+                    midgen_dynpush(&self->pub_childs, child);
+                else if (mode == MIDPAR_CLASSACCESS_PRIVATE)
+                    midgen_dynpush(&self->priv_childs, child);
+                else
+                    midgen_dynpush(&self->prot_childs, child);
+            }
         }
     }
 }
@@ -393,8 +398,10 @@ void midpar_parse_class_def(struct midpar_Class *self,
 
     parse_defs(self, allocs, diags);
 
-    if (self->var)
-        midpar_parse_var_decl_def(self->var, scope, allocs, diags);
+    for (mid_isize i = 0; i < self->decl_list.len; ++i) {
+        midpar_parse_var_decl_inst_def(self->decl_list.arr[i], scope, allocs,
+                                       diags);
+    }
 }
 
 static midlex_TokenIter parse_class_till_instances(
@@ -430,24 +437,34 @@ static midlex_TokenIter parse_class_instances(
     const struct midpar_TypeDataQual *dquals, midlex_TokenIter start,
     bool skip_def, struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    midgen_bumpcalloc(&allocs->ast, (struct midpar_ASTNode **)&self->var);
-    MIDPAR_GET_PARENT(self->var) = MIDPAR_GET_NODE(self);
-    MIDPAR_GET_START(self->var) = start;
-    MIDPAR_GET_TYPE(self->var) = MIDPAR_ASTNODETYPE_VAR_DECL;
-
-    auto base = midsema_node_type(MIDPAR_GET_NODE(self));
+    struct midpar_Type base = midsema_node_type(MIDPAR_GET_NODE(self));
     base.squals = *squals;
     base.dquals.arr[0] = *dquals;
 
-    midlex_TokenIter end = midpar_parse_var_decl_inst_list(
-        start, MIDPAR_VARDECL_ENDTYPES, &base, &self->var->insts, self->var,
-        parent_scope,
-        (struct midpar_ParseVarDeclFlags){.add_to_scope = true,
-                                          .skip_init = skip_def},
-        allocs, diags);
+    midlex_TokenIter i = start;
+    do {
+        struct midpar_VarDeclInst *inst;
+        midgen_bumpmalloc(&allocs->ast, (struct midpar_ASTNode **)&inst);
+
+        MIDPAR_GET_PARENT(inst) = MIDPAR_GET_NODE(self);
+        MIDPAR_GET_START(inst) = i;
+        MIDPAR_GET_TYPE(inst) = MIDPAR_ASTNODETYPE_VAR_DECL_INST;
+
+        midpar_parse_var_decl_inst(
+            inst, i, &i, nullptr, 0, &base, parent_scope,
+            (struct midpar_ParseVarDeclFlags){.add_to_scope = true,
+                                              .skip_init = skip_def},
+            allocs, diags);
+
+        midgen_dynpush(&self->decl_list, inst);
+
+        if (i->type != MIDLEX_TOKENTYPE_COMMA)
+            break;
+        ++i;
+    } while (i->type != MIDLEX_TOKENTYPE_SEMICOLON);
 
     midpar_type_deinit(&base);
-    return end;
+    return i;
 }
 
 midlex_TokenIter midpar_parse_class(struct midpar_Class *self,

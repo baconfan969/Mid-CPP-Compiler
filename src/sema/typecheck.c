@@ -434,8 +434,7 @@ static void add_call_implicit_casts(const struct midpar_FuncDecl *callee,
         if (i >= callee->params.len)
             continue;
 
-        const struct midpar_Type *param =
-            &callee->params.arr[i]->insts.arr[0]->type;
+        const struct midpar_Type *param = &callee->params.arr[i]->type;
 
         if (midsema_type_is_ref(param)) {
             midsema_apply_implicit_ref_bind(param, args->arr[i], param->lv_ref,
@@ -3443,7 +3442,7 @@ static void typecheck_defaulted_func(struct midpar_FuncDecl *func,
 
     struct midpar_TypeDataQual *arg_dqual = nullptr;
     if (func->params.len >= 1)
-        arg_dqual = &func->params.arr[0]->insts.arr[0]->type.dquals.arr[0];
+        arg_dqual = &func->params.arr[0]->type.dquals.arr[0];
 
     const struct midpar_Class *parent = midsema_get_method_class(func);
     bool deleted = false;

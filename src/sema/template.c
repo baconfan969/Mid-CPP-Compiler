@@ -113,18 +113,6 @@ static void transform_var_inst(struct midpar_VarDeclInst *inst,
     transform_type(&inst->type, tmplt_node, args);
 }
 
-static void transform_var(struct midpar_ASTNode *var_node,
-                          const struct midpar_ASTNode *tmplt_node,
-                          const struct midpar_TmpltArgVec *args)
-{
-    auto var = &var_node->var_decl;
-
-    for (mid_isize i = 0; i < var->insts.len; ++i) {
-        auto inst = var->insts.arr[i];
-        transform_var_inst(inst, tmplt_node, args);
-    }
-}
-
 static void transform_func(struct midpar_ASTNode *func_node,
                            const struct midpar_ASTNode *tmplt_node,
                            const struct midpar_TmpltArgVec *args)
@@ -158,8 +146,8 @@ static void transform_node(struct midpar_ASTNode *node,
     case MIDPAR_ASTNODETYPE_EXPR_STMT:
         break;
 
-    case MIDPAR_ASTNODETYPE_VAR_DECL:
-        transform_var(node, tmplt_node, args);
+    case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
+        transform_var_inst(&node->var_inst, tmplt_node, args);
         break;
 
     case MIDPAR_ASTNODETYPE_FUNC_DECL:

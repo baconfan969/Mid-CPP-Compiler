@@ -237,7 +237,7 @@ static void log_func_params(const struct midpar_FuncDecl *func, FILE *out)
 {
     mid_isize end = func->params.len;
     for (mid_isize i = 0; i < end; ++i) {
-        auto param = func->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *param = func->params.arr[i];
 
         char *type = midsema_type_to_str(&param->type, param->name);
         fprintf(out, "%s", type);
@@ -392,20 +392,12 @@ static void log_var_inst(const struct midpar_VarDeclInst *inst, FILE *out)
     }
 }
 
-static void log_var_node(const struct midpar_VarDecl *var, FILE *out,
-                         int indent)
+static void log_var_inst_node(const struct midpar_VarDeclInst *inst, FILE *out,
+                              int indent)
 {
     log_w_indent(out, indent, "");
-
-    for (mid_isize i = 0; i < var->insts.len; ++i) {
-        log_var_inst(var->insts.arr[i], out);
-
-        if (i + 1 < var->insts.len) {
-            fprintf(out, ", ");
-        } else {
-            fprintf(out, ";\n\n");
-        }
-    }
+    log_var_inst(inst, out);
+    fprintf(out, ";\n");
 }
 
 static void log_class_bases(const struct midpar_Class *class_, FILE *out)
@@ -478,10 +470,20 @@ static void log_class_node(const struct midpar_Class *class_, FILE *out,
 
     log_w_indent(out, indent, "};\n");
 
-    if (class_->var)
-        log_var_node(class_->var, out, indent);
-    else
-        fprintf(out, "\n");
+    if (class_->decl_list.len > 0)
+        log_w_indent(out, indent, "");
+
+    for (mid_isize i = 0; i < class_->decl_list.len; ++i) {
+        if (i > 0)
+            fprintf(out, ", ");
+
+        log_var_inst(class_->decl_list.arr[i], out);
+
+        if (i == class_->decl_list.len - 1)
+            fprintf(out, ";");
+    }
+
+    fprintf(out, "\n");
 }
 
 static void log_namespace_node(const struct midpar_Namespace *nmspace,
@@ -600,8 +602,8 @@ void midpar_log_node(const struct midpar_ASTNode *node, FILE *out, int indent)
         log_class_node(&node->class_, out, indent);
     else if (node->type == MIDPAR_ASTNODETYPE_NAMESPACE)
         log_namespace_node(&node->nmspace, out, indent);
-    else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL)
-        log_var_node(&node->var_decl, out, indent);
+    else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST)
+        log_var_inst_node(&node->var_inst, out, indent);
     else if (node->type == MIDPAR_ASTNODETYPE_RETURN)
         log_return_node(&node->ret, out, indent);
     else if (node->type == MIDPAR_ASTNODETYPE_EXPR_STMT)

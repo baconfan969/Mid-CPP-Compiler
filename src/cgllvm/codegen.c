@@ -487,7 +487,7 @@ static LLVMValueRef *get_call_args(const struct midpar_Expr *expr,
 
     for (mid_isize i = 0; i < expr->info.call.args.len; ++i) {
         auto arg = expr->info.call.args.arr[i];
-        auto param = expr->node->func_decl.params.arr[i]->insts.arr[0];
+        auto param = expr->node->func_decl.params.arr[i];
 
         LLVMValueRef val;
         if (midsema_type_is_ref(&param->type)) {
@@ -751,7 +751,7 @@ static void add_params_to_func(const struct midpar_FuncDecl *func,
                                LLVMBuilderRef builder)
 {
     for (mid_isize i = 0; i < func->params.len; ++i) {
-        auto param = func->params.arr[i]->insts.arr[0];
+        auto param = func->params.arr[i];
 
         struct midllvm_Ident ident = {.name = strdup(param->name)};
 
@@ -830,7 +830,7 @@ static LLVMTypeRef *get_func_params(const struct midpar_ASTNode *node,
     LLVMTypeRef *params = mid_malloc(n_params * sizeof(*params));
     for (mid_isize i = 0; i < node->func_decl.params.len; ++i) {
         params[i + implicit_this] = midllvm_convert_parser_type(
-            &node->func_decl.params.arr[i]->insts.arr[0]->type, context, true);
+            &node->func_decl.params.arr[i]->type, context, true);
     }
 
     if (implicit_this)
@@ -880,7 +880,7 @@ static void call_ctor(const struct midpar_VarDeclInst *inst,
     for (mid_isize i = 0; i < inst->init_list.args.len; ++i) {
         auto arg = &args[i + 1];
         auto arg_expr = inst->init_list.args.arr[i];
-        auto param = inst->ctor->params.arr[i]->insts.arr[0];
+        auto param = inst->ctor->params.arr[i];
 
         *arg = codegen_expr(arg_expr, scope, context, mod, builder);
         *arg = cast_value(*arg, &arg_expr->ret, &param->type, context, builder);
@@ -924,16 +924,6 @@ static void codegen_var_inst_node(const struct midpar_VarDeclInst *inst,
 
         LLVMBuildStore(builder, init, ident.val);
     }
-}
-
-static void codegen_var_node(const struct midpar_ASTNode *node,
-                             struct midllvm_Scope *scope,
-                             LLVMContextRef context, LLVMModuleRef mod,
-                             LLVMBuilderRef builder)
-{
-    for (mid_isize i = 0; i < node->var_decl.insts.len; ++i)
-        codegen_var_inst_node(node->var_decl.insts.arr[i], scope, context, mod,
-                              builder);
 }
 
 static void codegen_ret_node(const struct midpar_ASTNode *node,
@@ -1010,9 +1000,8 @@ static void codegen_node(const struct midpar_ASTNode *node,
         codegen_func_node(node, scope, allocs, context, mod);
         break;
 
-    case MIDPAR_ASTNODETYPE_VAR_DECL:
-        codegen_var_node(node, scope, context, mod, builder);
-        break;
+    case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
+        codegen_var_inst_node(&node->var_inst, scope, context, mod, builder);
 
     case MIDPAR_ASTNODETYPE_RETURN:
         codegen_ret_node(node, scope, context, mod, builder);

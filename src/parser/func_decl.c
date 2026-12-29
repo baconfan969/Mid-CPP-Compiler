@@ -10,7 +10,6 @@
 #include "parser/ast.h"
 #include "parser/astvec.h"
 #include "parser/class.h"
-#include "parser/end_types.h"
 #include "parser/expr.h"
 #include "parser/expr_type.h"
 #include "parser/find_twin.h"
@@ -70,24 +69,23 @@ static bool missing_default_args(struct midpar_VarDeclInst **default_args,
     return false;
 }
 
-static void register_default_args(struct midpar_FuncDecl *decl,
+static void register_default_args(struct midpar_FuncDecl *func,
                                   struct mid_DiagVec *diags)
 {
     struct midpar_VarDeclInst **default_args =
-        midpar_func_ident(decl)->func_info.default_args;
+        midpar_func_ident(func)->func_info.default_args;
 
-    for (mid_isize i = 0; i < decl->params.len; ++i) {
+    for (mid_isize i = 0; i < func->params.len; ++i) {
         struct midpar_VarDeclInst *arg = default_args[i];
 
-        auto node = (struct midpar_ASTNode *)decl->params.arr[i];
-        auto param = node->var_decl.insts.arr[0];
+        struct midpar_VarDeclInst *param = func->params.arr[i];
         if (param->init_kind == MIDSEMA_INIT_DEFAULT_INIT ||
             param->init_kind == MIDSEMA_INIT_ERROR) // not a default arg
             continue;
 
         if (arg) {
-            midgen_dynpush(
-                diags, middiag_ident_redefined_err(param->name, node->start));
+            midgen_dynpush(diags, middiag_ident_redefined_err(
+                                      param->name, MIDPAR_GET_START(param)));
             continue;
         }
 
@@ -95,13 +93,13 @@ static void register_default_args(struct midpar_FuncDecl *decl,
     }
 
     mid_isize bad;
-    if (missing_default_args(default_args, decl->params.len, &bad)) {
+    if (missing_default_args(default_args, func->params.len, &bad)) {
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR,
-                                  MIDPAR_GET_START(decl->params.arr[bad]),
+                                  MIDPAR_GET_START(func->params.arr[bad]),
                                   "function '%s' is missing default arguments",
-                                  decl->name));
-        MIDPAR_GET_ERR(decl) = true;
+                                  func->name));
+        MIDPAR_GET_ERR(func) = true;
     }
 }
 
@@ -141,9 +139,10 @@ void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
     struct midpar_ASTNodePVec params_nodes = midpar_copy_nodepvec(
         (struct midpar_ASTNodePVec *)&src->params, MIDPAR_GET_NODE(dest),
         dest->param_scope, allocs, diags);
-    dest->params = (struct midpar_VarDeclPVec){.arr = (void *)params_nodes.arr,
-                                               .len = params_nodes.len,
-                                               .cap = params_nodes.cap};
+    dest->params =
+        (struct midpar_VarDeclInstPVec){.arr = (void *)params_nodes.arr,
+                                        .len = params_nodes.len,
+                                        .cap = params_nodes.cap};
     register_default_args(dest, diags);
 
     midsema_typecheck_func_decl(dest, diags);
@@ -180,22 +179,21 @@ struct midsema_Ident *midpar_func_ident(const struct midpar_FuncDecl *func)
 
 // accounts for functions taking a singular void parameter
 // example: int f(void)
-static void account_for_void_param(struct midpar_VarDeclPVec *params)
+static void account_for_void_param(struct midpar_VarDeclInstPVec *params)
 {
-    if (params->len == 1 &&
-        midsema_type_is_void(&params->arr[0]->insts.arr[0]->type)) {
+    if (params->len == 1 && midsema_type_is_void(&params->arr[0]->type)) {
         midgen_dyndeinit(params);
     }
 }
 
-struct midpar_VarDeclPVec
+struct midpar_VarDeclInstPVec
 midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
-                         struct midpar_ASTNode *parent,
-                         struct midsema_Scope *scope, bool add_to_scope,
-                         bool *out_variadic, struct midpar_Allocators *allocs,
+                         struct midpar_ASTNode *parent, bool skip_init,
+                         struct midsema_Scope *scope, bool *out_variadic,
+                         struct midpar_Allocators *allocs,
                          struct mid_DiagVec *diags)
 {
-    struct midpar_VarDeclPVec params = {};
+    struct midpar_VarDeclInstPVec params = {};
 
     midlex_TokenIter rparen = midpar_find_twin_paren(lparen, nullptr);
     if (out_rparen)
@@ -220,17 +218,14 @@ midpar_parse_func_params(midlex_TokenIter lparen, midlex_TokenIter *out_rparen,
         } else {
             struct midpar_ASTNode *child;
             midgen_bumpmalloc(&allocs->ast, &child);
-            *child =
-                (struct midpar_ASTNode){.parent = parent,
-                                        .start = i,
-                                        .type = MIDPAR_ASTNODETYPE_VAR_DECL};
-            i = midpar_parse_var_decl(
-                &child->var_decl, i, MIDPAR_PARAM_ENDTYPES,
-                (struct midpar_ParseVarDeclFlags){.add_to_scope = add_to_scope,
-                                                  .single_inst = true},
-                scope, allocs, diags);
+            *child = (struct midpar_ASTNode){
+                .parent = parent,
+                .start = i,
+                .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST};
+            midpar_parse_param_decl(&child->var_inst, i, &i, skip_init, scope,
+                                    allocs, diags);
 
-            midgen_dynpush(&params, &child->var_decl);
+            midgen_dynpush(&params, &child->var_inst);
         }
     }
 
@@ -517,10 +512,9 @@ midlex_TokenIter midpar_parse_func_body(struct midpar_FuncDecl *self,
     }
 
     for (auto i = lcurly + 1; i < rcurly;) {
-        auto child = midpar_parse_node(
-            i, &i, MIDPAR_GET_NODE(self), def,
-            (struct midpar_ParseNodeFlags){.skip_def = false}, allocs, diags);
-        midgen_dynpush(&self->nodes, child);
+        midpar_parse_node(&self->nodes, i, &i, MIDPAR_GET_NODE(self), def,
+                          (struct midpar_ParseNodeFlags){.skip_def = false},
+                          allocs, diags);
     }
 
     midsema_typecheck_func_body(self, allocs, diags);
@@ -904,7 +898,7 @@ midlex_TokenIter midpar_parse_func_decl(struct midpar_FuncDecl *self,
     auto lparen = type_end;
     midlex_TokenIter rparen;
     self->params = midpar_parse_func_params(
-        lparen, &rparen, MIDPAR_GET_NODE(self), self->param_scope, true,
+        lparen, &rparen, MIDPAR_GET_NODE(self), skip_def, self->param_scope,
         &self->variadic, allocs, diags);
 
     midlex_TokenIter body_start =
@@ -951,7 +945,7 @@ midpar_parse_tor(struct midpar_FuncDecl *self, midlex_TokenIter start,
 
     midlex_TokenIter rparen;
     self->params = midpar_parse_func_params(
-        lparen, &rparen, MIDPAR_GET_NODE(self), self->param_scope, true,
+        lparen, &rparen, MIDPAR_GET_NODE(self), skip_def, self->param_scope,
         &self->variadic, allocs, diags);
 
     midlex_TokenIter body_start =

@@ -23,7 +23,6 @@ enum midpar_ASTNodeType {
     MIDPAR_ASTNODETYPE_EXPR,
     MIDPAR_ASTNODETYPE_EXPR_STMT,
     MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE,
-    MIDPAR_ASTNODETYPE_VAR_DECL,
     MIDPAR_ASTNODETYPE_VAR_DECL_INST,
     MIDPAR_ASTNODETYPE_FUNC_DECL,
     MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT,
@@ -46,7 +45,6 @@ struct midpar_ASTNode {
         struct midpar_Expr expr;
         struct midpar_ExprStmt expr_stmt;
         struct midpar_LambdaCapture lambda_capture;
-        struct midpar_VarDecl var_decl;
         struct midpar_VarDeclInst var_inst;
         struct midpar_FuncDecl func_decl;
         struct midpar_CtorMemberInit memb_init;
@@ -311,13 +309,18 @@ struct midpar_ParseNodeFlags {
     bool is_field; // is the node a field of a class.
                    // parent is assumed to be the parent class.
 };
-// skip_def - if true and the node has a definition / initializer, then it
-//            won't be parsed and rather be skipped
-struct midpar_ASTNode *
-midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
-                  struct midpar_ASTNode *parent, struct midsema_Scope *scope,
-                  struct midpar_ParseNodeFlags flags,
-                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags);
+
+// out                      - every node that got parsed (there may be more
+//                            than one) gets appended.
+// skip_def                 - if true and the node has a
+//                            definition / initializer, then it
+//                            won't be parsed and instead be skipped
+void midpar_parse_node(struct midpar_ASTNodePVec *out, midlex_TokenIter start,
+                       midlex_TokenIter *out_end, struct midpar_ASTNode *parent,
+                       struct midsema_Scope *scope,
+                       struct midpar_ParseNodeFlags flags,
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags);
 // is the node a template, example:
 //    template <typename T> void func(T arg);
 //                          ^

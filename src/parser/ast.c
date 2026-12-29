@@ -41,10 +41,6 @@ void midpar_ast_node_deinit(struct midpar_ASTNode *self)
     case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
         break;
 
-    case MIDPAR_ASTNODETYPE_VAR_DECL:
-        midpar_var_decl_deinit(&self->var_decl);
-        break;
-
     case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
         midpar_var_decl_inst_deinit(&self->var_inst);
         break;
@@ -114,11 +110,6 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
 
     case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
         midpar_copy_lambda_capture(&dest->lambda_capture, &src->lambda_capture);
-        break;
-
-    case MIDPAR_ASTNODETYPE_VAR_DECL:
-        midpar_copy_var_decl(&dest->var_decl, &src->var_decl, dest_scope,
-                             allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
@@ -197,11 +188,25 @@ static bool is_dtor_start(const struct midlex_Token *tok)
     return tok->type == MIDLEX_TOKENTYPE_BITWISE_NOT; // '~'
 }
 
-struct midpar_ASTNode *
-midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
-                  struct midpar_ASTNode *parent, struct midsema_Scope *scope,
-                  struct midpar_ParseNodeFlags flags,
-                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+static struct midpar_ASTNode *alloc_node(const struct midlex_Token *start,
+                                         struct midpar_ASTNode *parent,
+                                         enum midpar_ASTNodeType type,
+                                         struct midpar_Allocators *allocs)
+{
+    struct midpar_ASTNode *ret;
+    midgen_bumpmalloc(&allocs->ast, &ret);
+    *ret =
+        (struct midpar_ASTNode){.start = start, .parent = parent, .type = type};
+
+    return ret;
+}
+
+void midpar_parse_node(struct midpar_ASTNodePVec *out, midlex_TokenIter start,
+                       midlex_TokenIter *out_end, struct midpar_ASTNode *parent,
+                       struct midsema_Scope *scope,
+                       struct midpar_ParseNodeFlags flags,
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags)
 {
 #ifdef MIDPAR_DEBUG_LOG_NODES
 #define LOG_NODE(x) x
@@ -209,65 +214,61 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
 #define LOG_NODE(x)
 #endif
 
-    // TODO: make this more readable
+    struct midpar_ASTNode *node = nullptr;
 
-    struct midpar_ASTNode *ret;
-    midgen_bumpmalloc(&allocs->ast, &ret);
-    *ret = (struct midpar_ASTNode){.start = start, .parent = parent};
-
-    LOG_NODE(printf("AST START AT %d:%d\n", ret->start->pos.line,
-                    ret->start->pos.column));
+    LOG_NODE(
+        printf("AST START AT %d:%d\n", start->pos.line, start->pos.column));
 
     midlex_TokenIter check_type = skip_typequals(start);
     midlex_TokenIter end;
     bool check_semi = true;
     if (is_class_start(check_type->type)) {
         LOG_NODE(printf("CLASS NODE\n"));
-        ret->type = MIDPAR_ASTNODETYPE_CLASS;
-        end = midpar_parse_class(&ret->class_, scope, start, flags.skip_def,
+        node = alloc_node(start, parent, MIDPAR_ASTNODETYPE_CLASS, allocs);
+        end = midpar_parse_class(&node->class_, scope, start, flags.skip_def,
                                  allocs, diags);
     } else if (flags.is_field && is_ctor_start(check_type, parent)) {
         LOG_NODE(printf("CTOR NODE\n"));
-        ret->type = MIDPAR_ASTNODETYPE_FUNC_DECL;
-        end = midpar_parse_tor(&ret->func_decl, start, scope, flags.skip_def,
+        node = alloc_node(start, parent, MIDPAR_ASTNODETYPE_FUNC_DECL, allocs);
+        end = midpar_parse_tor(&node->func_decl, start, scope, flags.skip_def,
                                allocs, diags);
-        check_semi = !ret->func_decl.has_def;
+        check_semi = !node->func_decl.has_def;
     } else if (flags.is_field && is_dtor_start(check_type)) {
         LOG_NODE(printf("DTOR NODE\n"));
-        ret->type = MIDPAR_ASTNODETYPE_FUNC_DECL;
-        end = midpar_parse_tor(&ret->func_decl, start, scope, flags.skip_def,
+        node = alloc_node(start, parent, MIDPAR_ASTNODETYPE_FUNC_DECL, allocs);
+        end = midpar_parse_tor(&node->func_decl, start, scope, flags.skip_def,
                                allocs, diags);
-        check_semi = !ret->func_decl.has_def;
+        check_semi = !node->func_decl.has_def;
     } else if (check_type->type == MIDLEX_TOKENTYPE_NAMESPACE) {
         LOG_NODE(printf("NAMESPACE NODE\n"));
         check_semi = false;
-        ret->type = MIDPAR_ASTNODETYPE_NAMESPACE;
+        node = alloc_node(start, parent, MIDPAR_ASTNODETYPE_NAMESPACE, allocs);
         end =
-            midpar_parse_namespace(&ret->nmspace, scope, start, allocs, diags);
+            midpar_parse_namespace(&node->nmspace, scope, start, allocs, diags);
     } else if (start->type == MIDLEX_TOKENTYPE_RETURN) {
         LOG_NODE(printf("RETURN NODE\n"));
-        ret->type = MIDPAR_ASTNODETYPE_RETURN;
-        end = midpar_parse_return(&ret->ret, start, scope, allocs, diags);
+        node = alloc_node(start, parent, MIDPAR_ASTNODETYPE_RETURN, allocs);
+        end = midpar_parse_return(&node->ret, start, scope, allocs, diags);
     } else if (start->type == MIDLEX_TOKENTYPE_TEMPLATE) {
         LOG_NODE(printf("TEMPLATE NODE\n"));
         check_semi = false;
-        ret->type = MIDPAR_ASTNODETYPE_TMPLT;
-        end = midpar_parse_tmplt(&ret->tmplt, scope, start, allocs, diags);
+        node = alloc_node(start, parent, MIDPAR_ASTNODETYPE_TMPLT, allocs);
+        end = midpar_parse_tmplt(&node->tmplt, scope, start, allocs, diags);
     } else if (midpar_valid_type_start(start, scope)) {
         bool mvp;
         bool is_func = midpar_decl_is_func(start, scope, allocs, &mvp);
         if (is_func) {
             LOG_NODE(printf("FUNC DECL NODE\n"));
             LOG_NODE(printf("mvp = %d\n", mvp));
-            ret->type = MIDPAR_ASTNODETYPE_FUNC_DECL;
-            end = midpar_parse_func_decl(&ret->func_decl, start, scope,
+            node =
+                alloc_node(start, parent, MIDPAR_ASTNODETYPE_FUNC_DECL, allocs);
+            end = midpar_parse_func_decl(&node->func_decl, start, scope,
                                          flags.skip_def, allocs, diags);
-            check_semi = !ret->func_decl.has_def;
+            check_semi = !node->func_decl.has_def;
         } else {
             LOG_NODE(printf("VAR DECL NODE\n"));
-            ret->type = MIDPAR_ASTNODETYPE_VAR_DECL;
-            end = midpar_parse_var_decl(
-                &ret->var_decl, start, MIDPAR_VARDECL_ENDTYPES,
+            midpar_parse_var_decl_list(
+                out, parent, start, &end, MIDPAR_VARDECL_ENDTYPES,
                 (struct midpar_ParseVarDeclFlags){.add_to_scope = true,
                                                   .skip_init = flags.skip_def},
                 scope, allocs, diags);
@@ -276,8 +277,8 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
         end = start;
     } else {
         LOG_NODE(printf("EXPR STMT NODE\n"));
-        ret->type = MIDPAR_ASTNODETYPE_EXPR_STMT;
-        midpar_parse_expr_stmt(&ret->expr_stmt, start, &end, scope, allocs,
+        node = alloc_node(start, parent, MIDPAR_ASTNODETYPE_EXPR_STMT, allocs);
+        midpar_parse_expr_stmt(&node->expr_stmt, start, &end, scope, allocs,
                                diags);
     }
 
@@ -289,7 +290,9 @@ midpar_parse_node(midlex_TokenIter start, midlex_TokenIter *out_end,
     if (out_end)
         *out_end = end;
     LOG_NODE(printf("AST END\n"));
-    return ret;
+
+    if (node)
+        midgen_dynpush(out, node);
 
 #undef LOG_NODE
 }
@@ -311,12 +314,9 @@ struct midpar_AST midpar_create_ast(const struct midlex_Token *toks)
                                              .node = ast.root};
 
     for (midlex_TokenIter i = &toks[0]; i->type != MIDLEX_TOKENTYPE_END;) {
-        struct midpar_ASTNode *node =
-            midpar_parse_node(i, &i, ast.root, ast.root_scope,
-                              (struct midpar_ParseNodeFlags){.skip_def = false},
-                              &ast.allocs, &ast.diags);
-
-        midgen_dynpush(&ast.root->root, node);
+        midpar_parse_node(&ast.root->root, i, &i, ast.root, ast.root_scope,
+                          (struct midpar_ParseNodeFlags){.skip_def = false},
+                          &ast.allocs, &ast.diags);
     }
 
     return ast;
@@ -342,9 +342,6 @@ const char *midpar_ast_node_type_to_str(enum midpar_ASTNodeType type)
 
     case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
         return "LAMBDA_CAPTURE";
-
-    case MIDPAR_ASTNODETYPE_VAR_DECL:
-        return "VAR_DECL";
 
     case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
         return "VAR_DECL_INST";

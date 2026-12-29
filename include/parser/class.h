@@ -5,6 +5,7 @@
 #include "lexer/token.h"
 #include "parser/allocator.h"
 #include "parser/astvec.h"
+#include "parser/var_decl.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
 
@@ -42,10 +43,11 @@ struct midpar_Class {
                                    // specifically points to their definitions
     struct midpar_ClassPVec virt_bases; // every virtual base class. also points
                                         // to their definitions
-    struct midpar_VarDecl *var;         // a class declaration can also act
-                                        // as a variable declaration:
-                                        // class A {...} x, *y, *const z;
-                                        // TODO: add support for func decls too
+    struct midpar_VarDeclInstPVec
+        decl_list; // a class declaration can also act
+                   // as a variable declaration:
+                   // class A {...} x, *y, *const z;
+                   // TODO: add support for func decls too
     const char *name;
 
     // the field holding the captured this type if the class is a closure,

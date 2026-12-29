@@ -5,7 +5,6 @@
 #include "lexer/token_type.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
-#include "parser/end_types.h"
 #include "parser/find_twin.h"
 #include "parser/scope.h"
 #include "parser/type.h"
@@ -144,32 +143,30 @@ static enum DeclKind param_decl_kind(midlex_TokenIter start,
 
     assert(midpar_valid_type_start(start, scope));
 
-    struct midpar_ASTNode decl = {.type = MIDPAR_ASTNODETYPE_VAR_DECL,
-                                  .start = start};
+    struct midpar_ASTNode var_node = {.type = MIDPAR_ASTNODETYPE_VAR_DECL_INST,
+                                      .start = start};
     // skip_init is true cuz the actual initializer isn't important, all that
     // really matters is whether or not there is one. it also avoids allocating
     // an expr tree to hold the initializer.
-    midlex_TokenIter end = midpar_parse_var_decl(
-        &decl.var_decl, start, MIDPAR_PARAM_ENDTYPES,
-        (struct midpar_ParseVarDeclFlags){
-            .add_to_scope = false, .single_inst = true, .skip_init = true},
-        scope, allocs, diags);
+    midlex_TokenIter end;
+    midpar_parse_param_decl(&var_node.var_inst, start, &end, false, scope,
+                            allocs, diags);
     if (out_end)
         *out_end = end;
 
-    auto inst = decl.var_decl.insts.arr[0];
+    struct midpar_VarDeclInst *var = &var_node.var_inst;
 
-    bool has_init = !inst->uses_init_list && inst->init.start;
+    bool has_init = !var->uses_init_list && var->init.start;
 
     bool has_dquals =
-        memcmp(&inst->type.dquals.arr[0], &(struct midpar_TypeDataQual){},
-               sizeof(inst->type.dquals.arr[0])) != 0;
+        memcmp(&var->type.dquals.arr[0], &(struct midpar_TypeDataQual){},
+               sizeof(var->type.dquals.arr[0])) != 0;
 
-    bool ambiguous = !has_init && midsema_typespec_is_named(inst->type.spec) &&
-                     midsema_n_indir(&inst->type) == 0 && !inst->type.lv_ref &&
-                     !inst->type.rv_ref && !has_dquals;
+    bool ambiguous = !has_init && midsema_typespec_is_named(var->type.spec) &&
+                     midsema_n_indir(&var->type) == 0 && !var->type.lv_ref &&
+                     !var->type.rv_ref && !has_dquals;
 
-    midpar_ast_node_deinit(&decl);
+    midpar_ast_node_deinit(&var_node);
     return ambiguous ? DECL_KIND_AMBIGUOUS : DECL_KIND_FUNC;
 }
 

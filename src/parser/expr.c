@@ -594,11 +594,9 @@ parse_lambda_body(struct midpar_ExprLambda *lambda, midlex_TokenIter l_curly,
     midsema_setup_lambda_def_scope(lambda, scope, allocs);
 
     for (midlex_TokenIter i = l_curly + 1; i < r_curly;) {
-        struct midpar_ASTNode *child = midpar_parse_node(
-            i, &i, MIDPAR_GET_NODE(lambda), lambda->body_scope,
-            (struct midpar_ParseNodeFlags){}, allocs, diags);
-
-        midgen_dynpush(&lambda->body, child);
+        midpar_parse_node(&lambda->body, i, &i, MIDPAR_GET_NODE(lambda),
+                          lambda->body_scope, (struct midpar_ParseNodeFlags){},
+                          allocs, diags);
     }
 }
 
@@ -654,7 +652,7 @@ parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
     if (l_paren->type == MIDLEX_TOKENTYPE_L_PAREN) {
         midlex_TokenIter r_paren;
         info->params = midpar_parse_func_params(l_paren, &r_paren, lambda_node,
-                                                info->param_scope, true,
+                                                false, info->param_scope,
                                                 &info->variadic, allocs, diags);
         l_curly = r_paren + 1;
     } else {
@@ -1326,8 +1324,8 @@ static void copy_lambda(struct midpar_ExprLambda *dest,
     struct midpar_ASTNodePVec param_nodes = midpar_copy_nodepvec(
         (struct midpar_ASTNodePVec *)&src->params, MIDPAR_GET_PARENT(dest),
         dest->param_scope, allocs, diags);
-    dest->params = (struct midpar_VarDeclPVec){
-        .arr = (struct midpar_VarDecl **)param_nodes.arr,
+    dest->params = (struct midpar_VarDeclInstPVec){
+        .arr = (struct midpar_VarDeclInst **)param_nodes.arr,
         .len = param_nodes.len,
         .cap = param_nodes.cap};
 

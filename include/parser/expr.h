@@ -75,7 +75,7 @@ struct midpar_ExprLambda {
     struct midsema_IdentPtrVec implicit_caps; // every identifier that's been
                                               // implicitly captured.
 
-    struct midpar_VarDeclPVec params;
+    struct midpar_VarDeclInstPVec params;
     struct midpar_ASTNodePVec body;
     struct midpar_ReturnPVec ret_stmts; // every return statement in the lambda
     struct midsema_Scope *param_scope;

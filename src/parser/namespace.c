@@ -120,11 +120,9 @@ midlex_TokenIter midpar_parse_namespace(struct midpar_Namespace *self,
     }
 
     for (midlex_TokenIter i = lcurly + 1; i < rcurly;) {
-        struct midpar_ASTNode *child = midpar_parse_node(
-            i, &i, MIDPAR_GET_NODE(self), self->scope,
+        midpar_parse_node(
+            &self->childs, i, &i, MIDPAR_GET_NODE(self), self->scope,
             (struct midpar_ParseNodeFlags){.skip_def = false}, allocs, diags);
-
-        midgen_dynpush(&self->childs, child);
     }
 
     return rcurly + 1;

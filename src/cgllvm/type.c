@@ -144,15 +144,12 @@ midllvm_class_to_struct_fields(const struct midpar_Class *src,
     for (mid_isize i = 0; i < src->childs.len; ++i) {
         const struct midpar_ASTNode *child = src->childs.arr[i];
 
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
+        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
             continue;
 
-        for (mid_isize j = 0; j < child->var_decl.insts.len; ++j) {
-            const struct midpar_VarDeclInst *inst =
-                child->var_decl.insts.arr[j];
-            midgen_dynpush(
-                &ret, midllvm_convert_parser_type(&inst->type, context, true));
-        }
+        const struct midpar_VarDeclInst *var = &child->var_inst;
+        midgen_dynpush(&ret,
+                       midllvm_convert_parser_type(&var->type, context, true));
     }
 
     return ret;
@@ -167,18 +164,15 @@ midllvm_class_field_to_struct_field_idx(const struct midpar_Class *src,
     for (mid_isize i = 0; i < src->childs.len; ++i) {
         const struct midpar_ASTNode *child = src->childs.arr[i];
 
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL)
+        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
             continue;
 
-        for (mid_isize j = 0; j < child->var_decl.insts.len; ++j) {
-            const struct midpar_VarDeclInst *inst =
-                child->var_decl.insts.arr[j];
+        const struct midpar_VarDeclInst *inst = &child->var_inst;
 
-            if (!strcmp(inst->name, name))
-                return ret;
+        if (!strcmp(inst->name, name))
+            return ret;
 
-            ++ret;
-        }
+        ++ret;
     }
 
     return -1;

@@ -488,8 +488,8 @@ static bool are_params_same(const struct midpar_FuncDecl *a,
         return false;
 
     for (mid_isize i = 0; i < a->params.len; ++i) {
-        if (!midsema_types_are_same(&a->params.arr[i]->insts.arr[0]->type,
-                                    &b->params.arr[i]->insts.arr[0]->type))
+        if (!midsema_types_are_same(&a->params.arr[i]->type,
+                                    &b->params.arr[i]->type))
             return false;
     }
 

@@ -11,11 +11,6 @@
 #include "sema/type.h"
 #include "sema/typecheck.h"
 
-static bool decl_is_typedef(const struct midpar_VarDecl *decl)
-{
-    return decl->insts.arr[0]->type.squals.is_typedef;
-}
-
 enum midsema_FuncConstexprSuitability
 midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
 {
@@ -37,8 +32,8 @@ midsema_func_body_constexpr_suitability(const struct midpar_FuncDecl *self)
             else if (ret_found)
                 return MIDSEMA_FUNC_CONSTEXPR_MULTIPLE_RET;
             ret_found = true;
-        } else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL) {
-            if (!decl_is_typedef(&node->var_decl))
+        } else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
+            if (node->var_inst.type.squals.is_typedef)
                 return MIDSEMA_FUNC_CONSTEXPR_BAD_BODY;
         } else if (node->type == MIDPAR_ASTNODETYPE_EXPR_STMT) {
             if (node->expr_stmt.expr_tree)
@@ -67,8 +62,7 @@ midsema_func_decl_constexpr_suitability(const struct midpar_FuncDecl *self)
     }
 
     for (int i = 0; i < self->params.len; ++i) {
-        const struct midpar_VarDeclInst *param =
-            self->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *param = self->params.arr[i];
         if (!midsema_type_is_literal(&param->type))
             return MIDSEMA_FUNC_CONSTEXPR_NONLITERAL_PARAM;
     }
@@ -138,7 +132,7 @@ bool midsema_func_is_copy_ctor(const struct midpar_FuncDecl *self)
     // Class(Class &)
     // with optional cv qualifiers
 
-    const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
+    const struct midpar_Type *param = &self->params.arr[0]->type;
     if (!midsema_type_is_class(param))
         return false;
     if (!param->lv_ref)
@@ -160,7 +154,7 @@ bool midsema_func_is_move_ctor(const struct midpar_FuncDecl *self)
     // Class(Class &&)
     // with optional cv qualifiers
 
-    const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
+    const struct midpar_Type *param = &self->params.arr[0]->type;
     if (!midsema_type_is_class(param))
         return false;
     if (!param->rv_ref)
@@ -184,7 +178,7 @@ bool midsema_func_is_copy_assign(const struct midpar_FuncDecl *self)
     // <return-type> operator=(Class)
     // with optional cvref qualifiers so long as its not an rvalue ref
 
-    const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
+    const struct midpar_Type *param = &self->params.arr[0]->type;
     if (!midsema_type_is_class(param))
         return false;
     if (param->rv_ref)
@@ -208,7 +202,7 @@ bool midsema_func_is_move_assign(const struct midpar_FuncDecl *self)
     // <return-type> operator=(Class &&)
     // with optional cv qualifiers
 
-    const struct midpar_Type *param = &self->params.arr[0]->insts.arr[0]->type;
+    const struct midpar_Type *param = &self->params.arr[0]->type;
     if (!midsema_type_is_class(param))
         return false;
     if (!param->rv_ref)

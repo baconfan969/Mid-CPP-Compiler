@@ -501,9 +501,16 @@ midlex_TokenIter midpar_parse_tmplt(struct midpar_Tmplt *self,
         parse_tmplt_impl(self, parent_scope, start, allocs, false, diags);
 
     midlex_TokenIter child_end;
-    self->child = midpar_parse_node(
-        child_start, &child_end, MIDPAR_GET_NODE(self), self->scope,
-        (struct midpar_ParseNodeFlags){}, allocs, diags);
+    struct midpar_ASTNodePVec nodes = {};
+
+    midpar_parse_node(&nodes, child_start, &child_end, MIDPAR_GET_NODE(self),
+                      self->scope, (struct midpar_ParseNodeFlags){}, allocs,
+                      diags);
+
+    self->child = nodes.arr[0];
+    for (mid_isize i = 1; i < nodes.len; ++i)
+        midpar_ast_node_deinit(nodes.arr[i]);
+    free(nodes.arr);
 
     check_child_valid(self, diags);
 

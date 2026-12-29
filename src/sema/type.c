@@ -2338,8 +2338,7 @@ static struct midpar_Type get_func_fptr(const struct midpar_FuncDecl *func)
     type.fptr->ret = midpar_copy_type(&func->ret);
 
     for (mid_isize i = 0; i < func->params.len; ++i) {
-        const struct midpar_VarDeclInst *param =
-            func->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *param = func->params.arr[i];
         midgen_dynpush(&type.fptr->params, midpar_copy_type(&param->type));
     }
 
@@ -2358,8 +2357,7 @@ static bool func_and_fptr_matches(const struct midpar_FuncDecl *func,
         return false;
 
     for (mid_isize i = 0; i < func->params.len; ++i) {
-        const struct midpar_VarDeclInst *param =
-            func->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *param = func->params.arr[i];
         if (!midsema_types_are_same(&param->type, &fptr->params.arr[i]))
             return false;
     }
@@ -2827,7 +2825,7 @@ enum midsema_TypeConvRank midsema_get_non_narrowing_explicit_ref_bind_rank(
 static struct midpar_Type *first_param_type(const struct midpar_FuncDecl *func)
 {
     assert(func->params.len >= 1);
-    return &func->params.arr[0]->insts.arr[0]->type;
+    return &func->params.arr[0]->type;
 }
 
 // doesn't apply user defined conversions.

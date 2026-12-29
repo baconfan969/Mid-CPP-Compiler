@@ -99,8 +99,7 @@ static struct FuncArgValVec get_func_arg_vals(
     midgen_dynreserve(&arg_vals, func->params.len);
 
     for (int i = 0; i < args->len; ++i) {
-        const struct midpar_VarDeclInst *param =
-            func->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *param = func->params.arr[i];
 
         struct FuncArgVal arg_val;
         arg_val.param = param->name;
@@ -114,8 +113,7 @@ static struct FuncArgValVec get_func_arg_vals(
 
     // apply default arguments
     for (int i = args->len; i < func->params.len; ++i) {
-        const struct midpar_VarDeclInst *param =
-            func->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *param = func->params.arr[i];
         const struct midpar_VarDeclInst *def_arg =
             midpar_func_ident(func)->func_info.default_args[i];
         assert(def_arg);
@@ -216,8 +214,7 @@ static struct midlit_Value smart_copy_class(
         return (struct midlit_Value){};
     }
 
-    const struct midpar_VarDeclInst *ctor_param =
-        ctor->params.arr[0]->insts.arr[0];
+    const struct midpar_VarDeclInst *ctor_param = ctor->params.arr[0];
     const struct midpar_Type *ctor_ptype = &ctor_param->type;
 
     enum midsema_TypeConvRank rank;
