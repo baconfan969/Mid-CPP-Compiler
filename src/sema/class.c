@@ -2757,3 +2757,161 @@ void midsema_class_define_implicit_special_memb_func(
     else if (midsema_func_is_move_ctor(func))
         midsema_class_define_implicit_move_ctor(func, allocs);
 }
+
+static struct midsema_Scope *
+find_closure_parent_scope(struct midsema_Scope *scope)
+{
+    enum midsema_ScopeType search[] = {
+        MIDSEMA_SCOPETYPE_ROOT, MIDSEMA_SCOPETYPE_BLOCK,
+        MIDSEMA_SCOPETYPE_NAMESPACE, MIDSEMA_SCOPETYPE_CLASS};
+    return midsema_closest_scope_of_type(scope, search, MID_SARRLEN(search));
+}
+
+static struct midpar_VarDeclInst *
+generate_var_decl_inst(const char *name, struct midpar_Class *closure,
+                       struct midpar_Allocators *allocs)
+{
+    struct midsema_Scope *scope =
+        midsema_deref_identptr(&closure->ident)->class_info.def_scope;
+
+    struct midpar_ASTNode *decl_node;
+    midgen_bumpmalloc(&allocs->ast, &decl_node);
+    *decl_node = (struct midpar_ASTNode){
+        .parent = MIDPAR_GET_NODE(closure),
+        .start = MIDPAR_GET_START(closure),
+        .type = MIDPAR_ASTNODETYPE_VAR_DECL,
+        .is_implicit = true,
+    };
+    midgen_dynpush(&closure->childs, decl_node);
+    midgen_dynpush(&closure->priv_childs, decl_node);
+
+    struct midpar_ASTNode *var_node;
+    midgen_bumpmalloc(&allocs->ast, &var_node);
+    *var_node = (struct midpar_ASTNode){
+        .parent = decl_node,
+        .start = MIDPAR_GET_START(closure),
+        .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST,
+        .is_implicit = true,
+    };
+    struct midpar_VarDeclInst *var = &var_node->var_inst;
+    midgen_dynpush(&decl_node->var_decl.insts, var);
+    var->name = name;
+
+    midgen_dynpush(&scope->idents, ((struct midsema_Ident){
+                                       .name = name,
+                                       .parent = scope,
+                                       .decl = MIDPAR_GET_NODE(var),
+                                       .def = MIDPAR_GET_NODE(var),
+                                       .type = MIDSEMA_IDENTTYPE_VAR,
+                                   }));
+    var->ident =
+        midsema_create_identptr(&scope->idents.arr[scope->idents.len - 1]);
+
+    return var;
+}
+
+static void generate_capture_field(const struct midsema_Ident *ident,
+                                   bool is_ref, struct midpar_Class *closure,
+                                   struct midpar_Allocators *allocs)
+{
+    struct midpar_VarDeclInst *var =
+        generate_var_decl_inst(ident->name, closure, allocs);
+
+    assert(ident->decl->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST);
+    struct midpar_VarDeclInst *src_var = &ident->decl->var_inst;
+    var->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
+    var->typechecked = true;
+
+    if (is_ref) {
+        var->type = midpar_copy_type(&src_var->type);
+        var->type.lv_ref = true;
+        var->type.rv_ref = false;
+    } else {
+        var->type = midsema_cvref_unqualify_type(&src_var->type);
+    }
+}
+
+static void generate_closure_this_field(struct midpar_Class *closure,
+                                        const struct midpar_Type *type,
+                                        struct midpar_Allocators *allocs)
+{
+    struct midpar_VarDeclInst *var =
+        generate_var_decl_inst("__this", closure, allocs);
+
+    var->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
+    var->typechecked = true;
+    var->type = midpar_copy_type(type);
+}
+
+static void generate_closure_fields(struct midpar_ExprLambda *lambda,
+                                    struct midpar_Allocators *allocs)
+{
+    for (mid_isize i = 0; i < lambda->captures.len; ++i) {
+        const struct midpar_LambdaCapture *cap = lambda->captures.arr[i];
+        if (MIDPAR_GET_ERR(cap))
+            return;
+
+        if (cap->is_this) {
+            generate_closure_this_field(lambda->closure, &lambda->this_type,
+                                        allocs);
+        } else {
+            generate_capture_field(midsema_deref_identptr(&cap->ident),
+                                   cap->by_ref, lambda->closure, allocs);
+        }
+    }
+
+    bool default_cap_by_ref =
+        lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_REF;
+    for (mid_isize i = 0; i < lambda->implicit_caps.len; ++i) {
+        generate_capture_field(
+            midsema_deref_identptr(&lambda->implicit_caps.arr[i]),
+            default_cap_by_ref, lambda->closure, allocs);
+    }
+
+    if (lambda->implicitly_cap_this) {
+        generate_closure_this_field(lambda->closure, &lambda->this_type,
+                                    allocs);
+    }
+}
+
+void midsema_class_generate_closure(struct midpar_ExprLambda *lambda,
+                                    struct midsema_Scope *scope,
+                                    struct midpar_Allocators *allocs)
+{
+    scope = find_closure_parent_scope(scope);
+    assert(scope);
+
+    struct midpar_ASTNode *closure_node;
+    midgen_bumpmalloc(&allocs->ast, &closure_node);
+    lambda->closure = &closure_node->class_;
+
+    *closure_node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(lambda),
+                                            .start = MIDPAR_GET_START(lambda),
+                                            .type = MIDPAR_ASTNODETYPE_CLASS,
+                                            .is_implicit = true};
+    lambda->closure->type = MIDPAR_CLASSTYPE_CLASS;
+    lambda->closure->def_start = MIDPAR_GET_START(lambda);
+    lambda->closure->has_def = true;
+
+    struct midsema_Scope *def_scope;
+    midgen_bumpmalloc(&allocs->scope, &def_scope);
+    midgen_dynpush(&scope->childs, def_scope);
+    *def_scope = (struct midsema_Scope){
+        .parent = scope,
+        .node = closure_node,
+        .type = MIDSEMA_SCOPETYPE_CLASS,
+    };
+
+    midgen_dynpush(&scope->idents, ((struct midsema_Ident){
+                                       .type = MIDSEMA_IDENTTYPE_CLASS,
+                                       .parent = scope,
+                                       .decl = closure_node,
+                                       .def = closure_node,
+                                       .class_info.def_scope = def_scope,
+                                   }));
+    lambda->closure->ident =
+        midsema_create_identptr(&scope->idents.arr[scope->idents.len - 1]);
+
+    generate_closure_fields(lambda, allocs);
+    midsema_class_implicitly_decl_special_memb_funcs(lambda->closure, allocs);
+}

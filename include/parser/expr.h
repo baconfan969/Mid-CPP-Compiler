@@ -45,7 +45,6 @@ struct midpar_ExprCall {
 struct midpar_LambdaCapture {
     union {
         struct midsema_IdentPtr ident; // used if is_this is false
-        struct midpar_Type this_type;  // used if is_this is true
     };
     const char *name; // NULL if is_this is true
     bool is_this;     // does the lambda capture refer to "this"
@@ -71,6 +70,9 @@ midpar_lambda_capture_default_to_str(enum midpar_LambdaCaptureDefault type);
 struct midpar_ExprLambda {
     struct midpar_Type ret;
 
+    struct midpar_Type this_type; // used if "this" was captured, holds the
+                                  // captured type of "this"
+
     struct midpar_LambdaCapturePVec captures;
     struct midsema_IdentPtrVec implicit_caps; // every identifier that's been
                                               // implicitly captured.
@@ -80,6 +82,8 @@ struct midpar_ExprLambda {
     struct midpar_ReturnPVec ret_stmts; // every return statement in the lambda
     struct midsema_Scope *param_scope;
     struct midsema_Scope *body_scope;
+
+    struct midpar_Class *closure;
 
     enum midpar_LambdaCaptureDefault cap_default;
 

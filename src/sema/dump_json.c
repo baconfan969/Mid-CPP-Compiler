@@ -337,6 +337,7 @@ static void dump_expr_lambda_field(FILE *out, int indent, bool last,
                    midpar_lambda_capture_default_to_str(lambda->cap_default));
     dump_bool_field(out, n_indent, false, "implicitly_cap_this",
                     lambda->implicitly_cap_this);
+    dump_type_field(out, n_indent, false, "type_type", &lambda->this_type);
     dump_array_field_start(out, n_indent, "captures");
     for (mid_isize i = 0; i < lambda->captures.len; ++i) {
         bool last = i == lambda->captures.len - 1;
@@ -367,7 +368,10 @@ static void dump_expr_lambda_field(FILE *out, int indent, bool last,
         bool last = i == lambda->body.len - 1;
         dump_node_obj(lambda->body.arr[i], n_indent + 1, out, last);
     }
-    dump_array_end(out, n_indent, true);
+    dump_array_end(out, n_indent, false);
+
+    dump_node_field(out, n_indent, true, "closure",
+                    MIDPAR_GET_NODE(lambda->closure));
 
     dump_obj_end(out, indent, last);
 }

@@ -1225,6 +1225,7 @@ static void deinit_lambda(struct midpar_ExprLambda *lambda)
     midgen_dyndeinit(&lambda->ret_stmts);
     midgen_dyndeinit(&lambda->captures);
     midgen_dyndeinit(&lambda->implicit_caps);
+    midpar_type_deinit(&lambda->this_type);
     midpar_type_deinit(&lambda->ret);
 }
 

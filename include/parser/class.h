@@ -43,9 +43,9 @@ struct midpar_Class {
     struct midpar_ClassPVec virt_bases; // every virtual base class. also points
                                         // to their definitions
     struct midpar_VarDecl *var;         // a class declaration can also act
-                                        // as a variable declaration cuz why
-                                        // tf not i guess.
+                                        // as a variable declaration:
                                         // class A {...} x, *y, *const z;
+                                        // TODO: add support for func decls too
     const char *name;
     midlex_TokenIter def_start; // the left curly '{'
     struct midsema_IdentPtr ident;

@@ -4,6 +4,7 @@
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "lexer/token.h"
+#include "macros.h"
 #include "mid_alloc.h"
 #include "parser/ast.h"
 #include "parser/class.h"
@@ -88,12 +89,11 @@ bool midsema_is_rnce_scope(enum midsema_ScopeType type)
 const struct midsema_Scope *
 midsema_closest_rnce_scope_const(const struct midsema_Scope *self)
 {
-    if (midsema_is_rnce_scope(self->type))
-        return self;
-    else if (self->parent)
-        return midsema_closest_rnce_scope_const(self->parent);
-    else
-        return NULL;
+    enum midsema_ScopeType search[] = {
+        MIDSEMA_SCOPETYPE_ROOT, MIDSEMA_SCOPETYPE_NAMESPACE,
+        MIDSEMA_SCOPETYPE_CLASS, MIDSEMA_SCOPETYPE_ENUM};
+    return midsema_closest_scope_of_type_const(self, search,
+                                               MID_SARRLEN(search));
 }
 
 struct midsema_Scope *midsema_closest_rnce_scope(struct midsema_Scope *self)
@@ -103,21 +103,26 @@ struct midsema_Scope *midsema_closest_rnce_scope(struct midsema_Scope *self)
 
 const struct midsema_Scope *
 midsema_closest_scope_of_type_const(const struct midsema_Scope *self,
-                                    enum midsema_ScopeType type)
+                                    const enum midsema_ScopeType *types,
+                                    mid_isize n)
 {
-    if (self->type == type)
-        return self;
-    else if (self->parent)
-        return midsema_closest_scope_of_type_const(self->parent, type);
+    for (mid_isize i = 0; i < n; ++i) {
+        if (self->type == types[i])
+            return self;
+    }
+
+    if (self->parent)
+        return midsema_closest_scope_of_type_const(self->parent, types, n);
     else
-        return NULL;
+        return nullptr;
 }
 
-struct midsema_Scope *midsema_closest_scope_of_type(struct midsema_Scope *self,
-                                                    enum midsema_ScopeType type)
+struct midsema_Scope *
+midsema_closest_scope_of_type(struct midsema_Scope *self,
+                              const enum midsema_ScopeType *types, mid_isize n)
 {
-    return (struct midsema_Scope *)midsema_closest_scope_of_type_const(self,
-                                                                       type);
+    return (struct midsema_Scope *)midsema_closest_scope_of_type_const(
+        self, types, n);
 }
 
 static struct midsema_Ident *

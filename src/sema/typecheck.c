@@ -330,28 +330,45 @@ static struct midpar_Class *get_this_class_from_func(
     return class_;
 }
 
+static struct midpar_Class *
+lambda_captured_this_class(struct midpar_ExprLambda *lambda,
+                           struct midpar_TypeDataQual *out_dquals)
+{
+    if (out_dquals)
+        *out_dquals = lambda->this_type.dquals.arr[1];
+    return &midsema_deref_identptr(&lambda->this_type.named)->def->class_;
+}
+
 static struct midpar_Class *get_this_class_from_lambda(
     const struct midsema_Scope *lambda_scope, const struct midlex_Token *tok,
     struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *lambda = &lambda_scope->node->expr;
-    assert(lambda->type == MIDPAR_EXPRTYPE_LAMBDA);
+    struct midpar_Expr *lambda_expr = &lambda_scope->node->expr;
+    assert(lambda_expr->type == MIDPAR_EXPRTYPE_LAMBDA);
+    struct midpar_ExprLambda *lambda = &lambda_expr->info.lambda;
+
+    if (lambda->implicitly_cap_this)
+        return lambda_captured_this_class(lambda, out_dquals);
 
     const struct midpar_LambdaCapture *cap =
-        get_this_capture(&lambda->info.lambda.captures);
+        get_this_capture(&lambda->captures);
     if (cap) {
-        if (out_dquals)
-            *out_dquals = cap->this_type.dquals.arr[1];
-        return &midsema_deref_identptr(&cap->this_type.named)->def->class_;
-    } else if (lambda->info.lambda.cap_default ==
-               MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+        return lambda_captured_this_class(lambda, out_dquals);
+    } else if (lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
         midgen_dynpush(diags, implicitly_capture_this_err(tok));
         return nullptr;
     } else {
+        struct midpar_TypeDataQual dquals;
         struct midpar_Class *class =
-            get_this_class(lambda_scope->parent, tok, out_dquals, diags);
-        if (class)
-            lambda->info.lambda.implicitly_cap_this = true;
+            get_this_class(lambda_scope->parent, tok, &dquals, diags);
+        if (out_dquals)
+            *out_dquals = dquals;
+
+        if (class) {
+            lambda->implicitly_cap_this = true;
+            lambda->this_type = midpar_create_class_type(class);
+            lambda->this_type.dquals.arr[1] = dquals;
+        }
         return class;
     }
 }
@@ -360,11 +377,10 @@ static struct midpar_Class *get_this_class(
     const struct midsema_Scope *scope, const struct midlex_Token *tok,
     struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
 {
+    enum midsema_ScopeType search[] = {MIDSEMA_SCOPETYPE_FUNC,
+                                       MIDSEMA_SCOPETYPE_FUNC_PARAMS};
     const struct midsema_Scope *func_scope =
-        midsema_closest_scope_of_type_const(scope, MIDSEMA_SCOPETYPE_FUNC);
-    if (!func_scope)
-        func_scope = midsema_closest_scope_of_type_const(
-            scope, MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+        midsema_closest_scope_of_type_const(scope, search, MID_SARRLEN(search));
 
     if (!func_scope) {
         midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
@@ -2016,17 +2032,20 @@ static void deduce_lambda_ret(struct midpar_ExprLambda *lambda,
     }
 }
 
-static void typecheck_lambda_expr(struct midpar_ExprLambda *lambda,
-                                  const struct midsema_Scope *scope,
+static void typecheck_lambda_expr(struct midpar_Expr *lambda,
+                                  struct midsema_Scope *scope,
                                   struct midpar_Allocators *allocs,
                                   struct mid_DiagVec *diags)
 {
-    // TODO: implement closure generation
-    (void)scope;
-    (void)allocs;
+    struct midpar_ExprLambda *info = &lambda->info.lambda;
 
-    if (!lambda->explicit_ret_type)
-        deduce_lambda_ret(lambda, diags);
+    if (!info->explicit_ret_type)
+        deduce_lambda_ret(info, diags);
+
+    midsema_class_generate_closure(info, scope, allocs);
+
+    lambda->valtype = MIDPAR_EXPRVALUE_PRVALUE;
+    lambda->ret = midpar_create_class_type(info->closure);
 }
 
 static bool not_infected_by_err(const struct midpar_Expr *expr)
@@ -2145,7 +2164,7 @@ static void typecheck_expr(struct midpar_Expr *expr,
     } else if (expr->type == MIDPAR_EXPRTYPE_THIS) {
         typecheck_this_expr(expr, scope, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_LAMBDA) {
-        typecheck_lambda_expr(&expr->info.lambda, scope, allocs, diags);
+        typecheck_lambda_expr(expr, scope, allocs, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_INIT_LIST) {
         if (has_err_children(expr))
             set_err(expr);
@@ -3637,8 +3656,9 @@ void midsema_typecheck_return(struct midpar_Return *self,
     if (MIDPAR_GET_ERR(self))
         return;
 
+    enum midsema_ScopeType search[] = {MIDSEMA_SCOPETYPE_FUNC};
     const struct midsema_Scope *func_scope =
-        midsema_closest_scope_of_type_const(scope, MIDSEMA_SCOPETYPE_FUNC);
+        midsema_closest_scope_of_type_const(scope, search, MID_SARRLEN(search));
     if (!func_scope) {
         midgen_dynpush(diags, return_outside_func_err(MIDPAR_GET_START(self)));
         MIDPAR_GET_ERR(self) = true;
@@ -3716,6 +3736,7 @@ static void typecheck_lambda_capture_name(struct midpar_LambdaCapture *cap,
 }
 
 static void typecheck_lambda_capture_this(struct midpar_LambdaCapture *cap,
+                                          struct midpar_ExprLambda *lambda,
                                           struct midsema_Scope *scope,
                                           struct mid_DiagVec *diags)
 {
@@ -3727,8 +3748,8 @@ static void typecheck_lambda_capture_this(struct midpar_LambdaCapture *cap,
         return;
     }
 
-    cap->this_type = midpar_create_class_type(class);
-    midgen_dynpush(&cap->this_type.dquals, dquals);
+    lambda->this_type = midpar_create_class_type(class);
+    midgen_dynpush(&lambda->this_type.dquals, dquals);
 }
 
 static struct mid_Diag
@@ -3753,7 +3774,7 @@ static void typecheck_lambda_capture(struct midpar_LambdaCapture *cap,
         return;
 
     if (cap->is_this)
-        typecheck_lambda_capture_this(cap, scope, diags);
+        typecheck_lambda_capture_this(cap, lambda, scope, diags);
     else
         typecheck_lambda_capture_name(cap, scope, diags);
 

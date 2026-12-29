@@ -19,7 +19,7 @@ enum midsema_ScopeType {
     MIDSEMA_SCOPETYPE_CLASS,
     MIDSEMA_SCOPETYPE_ENUM,
     MIDSEMA_SCOPETYPE_NAMESPACE,
-    MIDSEMA_SCOPETYPE_COMPOUND_STMT,
+    MIDSEMA_SCOPETYPE_BLOCK,
     MIDSEMA_SCOPETYPE_TEMPLATE,
     MIDSEMA_SCOPETYPE_TEMPLATE_INST,
 };
@@ -47,19 +47,23 @@ struct midsema_Scope *midsema_create_scope(struct midsema_Scope *parent,
                                            struct midpar_Allocators *allocs,
                                            enum midsema_ScopeType type);
 
-// RNCE - Root, Namespace, Class, or Enum
+// RNCE - Root, Namespace, Class or Enum
 bool midsema_is_rnce_scope(enum midsema_ScopeType type);
+// RNCE - Root, Namespace, Class or Enum
 // returns self if it itself is an RNCE scope
 const struct midsema_Scope *
 midsema_closest_rnce_scope_const(const struct midsema_Scope *self);
+// RNCE - Root, Namespace, Class or Enum
+// returns self if it itself is an RNCE scope
 struct midsema_Scope *midsema_closest_rnce_scope(struct midsema_Scope *self);
 
 const struct midsema_Scope *
 midsema_closest_scope_of_type_const(const struct midsema_Scope *self,
-                                    enum midsema_ScopeType type);
+                                    const enum midsema_ScopeType *types,
+                                    mid_isize n);
 struct midsema_Scope *
 midsema_closest_scope_of_type(struct midsema_Scope *self,
-                              enum midsema_ScopeType type);
+                              const enum midsema_ScopeType *types, mid_isize n);
 
 struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
                                          const char *name);

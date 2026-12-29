@@ -313,6 +313,21 @@ static void func_spec_to_str(const struct midpar_Type *type,
     }
 }
 
+static void class_spec_to_str(const struct midpar_Type *type,
+                              struct mid_Dynstr *str)
+{
+    const struct midpar_Class *class =
+        &midsema_deref_identptr(&type->named)->decl->class_;
+    if (class->name)
+        midstr_append(str, class->name);
+    else if (class->type == MIDPAR_CLASSTYPE_CLASS)
+        midstr_append(str, "(anonymous class)");
+    else if (class->type == MIDPAR_CLASSTYPE_STRUCT)
+        midstr_append(str, "(anonymous struct)");
+    else
+        midstr_append(str, "(anonymous union)");
+}
+
 static void type_base_to_str_impl(const struct midpar_Type *type,
                                   struct mid_Dynstr *str, bool recursed)
 {
@@ -329,12 +344,13 @@ static void type_base_to_str_impl(const struct midpar_Type *type,
 
     dquals_to_str(&type->dquals.arr[type->dquals.len - 1], str, false, true);
 
-    if (midsema_typespec_is_named(type->spec))
-        midstr_append(str, midsema_deref_identptr(&type->named)->name);
-    else if (type->spec == MIDPAR_TYPESPEC_FUNC)
+    if (midsema_typespec_is_named(type->spec)) {
+        class_spec_to_str(type, str);
+    } else if (type->spec == MIDPAR_TYPESPEC_FUNC) {
         func_spec_to_str(type, str);
-    else
+    } else {
         midstr_append(str, midsema_typespec_to_str(type->spec));
+    }
 }
 
 static bool array_uses_parens(const struct midpar_Type *type)
