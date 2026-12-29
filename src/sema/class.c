@@ -6,6 +6,7 @@
 #include "lexer/token.h"
 #include "literal.h"
 #include "macros.h"
+#include "mid_alloc.h"
 #include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/astvec.h"
@@ -2913,6 +2914,9 @@ create_closure_call_op_params(struct midpar_FuncDecl *call_op,
         midpar_copy_node(param_node, MIDPAR_GET_NODE(src_params->arr[i]),
                          MIDPAR_GET_NODE(call_op), call_op->param_scope, allocs,
                          &diag_mask);
+
+        assert(param_node->type == MIDPAR_ASTNODETYPE_VAR_DECL);
+        midgen_dynpush(&call_op->params, &param_node->var_decl);
     }
 
     midgen_dyndeinit(&diag_mask, middiag_deinit);
@@ -2965,12 +2969,16 @@ static void create_closure_call_op(struct midpar_ExprLambda *lambda,
         .variadic = lambda->variadic,
     };
 
-    midgen_dynpush(&scope->idents, ((struct midsema_Ident){
-                                       .parent = scope,
-                                       .decl = op_node,
-                                       .def = op_node,
-                                       .type = MIDSEMA_IDENTTYPE_FUNC,
-                                   }));
+    struct midsema_Ident ident = {
+        .parent = scope,
+        .decl = op_node,
+        .def = op_node,
+        .type = MIDSEMA_IDENTTYPE_FUNC,
+    };
+    ident.func_info.default_args =
+        mid_calloc(lambda->params.len, sizeof(*ident.func_info.default_args));
+
+    midgen_dynpush(&scope->idents, ident);
 
     create_closure_call_op_params(op, closure, &lambda->params, allocs);
     create_closure_call_op_body(op, &lambda->body, allocs);

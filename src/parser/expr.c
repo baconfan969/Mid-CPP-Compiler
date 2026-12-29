@@ -1263,7 +1263,8 @@ struct midpar_ExprPVec midpar_copy_expr_vec(struct midpar_ASTNode *dest_parent,
     for (mid_isize i = 0; i < src->len; ++i) {
         struct midpar_Expr *expr =
             create_expr_node(dest_parent, nullptr, allocs);
-        midpar_copy_expr(expr, src->arr[i], dest_scope, allocs, diags);
+        midpar_copy_node(MIDPAR_GET_NODE(expr), MIDPAR_GET_NODE(src->arr[i]),
+                         dest_parent, dest_scope, allocs, diags);
 
         midgen_dynpush(&dest, expr);
     }
@@ -1339,33 +1340,39 @@ void midpar_copy_expr(struct midpar_Expr *dest, const struct midpar_Expr *src,
     MIDPAR_GET_START(dest) = MIDPAR_GET_START(src);
     dest->ret = midpar_copy_type(&src->ret);
 
+    struct midpar_ASTNode *dest_node = MIDPAR_GET_NODE(dest);
+
     if (midsema_is_unaryop(src->type)) {
         dest->info.child = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->info.child, src->info.child, dest_scope, allocs,
-                         diags);
+        midpar_copy_node(MIDPAR_GET_NODE(dest->info.child),
+                         MIDPAR_GET_NODE(src->info.child), dest_node,
+                         dest_scope, allocs, diags);
     } else if (midsema_is_binop(src->type)) {
         dest->info.bin.lhs = alloc_expr_node(allocs);
         dest->info.bin.rhs = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->info.bin.lhs, src->info.bin.lhs, dest_scope,
-                         allocs, diags);
-        midpar_copy_expr(dest->info.bin.rhs, src->info.bin.rhs, dest_scope,
-                         allocs, diags);
+        midpar_copy_node(MIDPAR_GET_NODE(dest->info.bin.lhs),
+                         MIDPAR_GET_NODE(src->info.bin.lhs), dest_node,
+                         dest_scope, allocs, diags);
+        midpar_copy_node(MIDPAR_GET_NODE(dest->info.bin.rhs),
+                         MIDPAR_GET_NODE(src->info.bin.rhs), dest_node,
+                         dest_scope, allocs, diags);
     } else if (midsema_is_ternaryop(src->type)) {
         for (int i = 0; i < MID_SARRLEN(src->info.tri.args); ++i) {
             dest->info.tri.args[i] = alloc_expr_node(allocs);
-            midpar_copy_expr(dest->info.tri.args[i], src->info.tri.args[i],
+            midpar_copy_node(MIDPAR_GET_NODE(dest->info.tri.args[i]),
+                             MIDPAR_GET_NODE(src->info.tri.args[i]), dest_node,
                              dest_scope, allocs, diags);
         }
     } else if (midsema_expr_uses_args(src->type)) {
-        dest->info.args = midpar_copy_expr_vec(
-            MIDPAR_GET_NODE(dest), &src->info.args, dest_scope, allocs, diags);
+        dest->info.args = midpar_copy_expr_vec(dest_node, &src->info.args,
+                                               dest_scope, allocs, diags);
     } else if (src->type == MIDPAR_EXPRTYPE_FUNC_CALL) {
         dest->info.call.callee = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->info.call.callee, src->info.call.callee,
+        midpar_copy_node(MIDPAR_GET_NODE(dest->info.call.callee),
+                         MIDPAR_GET_NODE(src->info.call.callee), dest_node,
                          dest_scope, allocs, diags);
-        dest->info.call.args =
-            midpar_copy_expr_vec(MIDPAR_GET_NODE(dest), &src->info.call.args,
-                                 dest_scope, allocs, diags);
+        dest->info.call.args = midpar_copy_expr_vec(
+            dest_node, &src->info.call.args, dest_scope, allocs, diags);
     } else if (src->type == MIDPAR_EXPRTYPE_LAMBDA) {
         copy_lambda(&dest->info.lambda, &src->info.lambda, dest_scope, allocs,
                     diags);

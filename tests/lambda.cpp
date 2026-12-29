@@ -4,6 +4,6 @@ int main()
     char *str;
     const float &ref = x;
 
-    auto lambda = [&, x, str] { return ref; };
-    lambda();
+    auto lambda = [&, x, str](int arg) { return ref - arg; };
+    lambda(10);
 }
