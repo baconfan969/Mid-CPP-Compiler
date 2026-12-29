@@ -288,9 +288,10 @@ struct midpar_FuncDecl *midsema_find_call_overload(
     find_op_overloads_in_scope(MIDPAR_EXPRTYPE_FUNC_CALL, class_scope, &funcs);
 
     struct midpar_FuncDecl *ret = nullptr;
-    if (funcs.len > 0)
+    if (funcs.len > 0) {
         ret = midsema_best_viable_func(
             args, scope, &funcs, &callee->dquals.arr[0], true, out_ambiguous);
+    }
 
     midgen_dyndeinit(&funcs);
     return ret;
@@ -384,8 +385,9 @@ static bool should_ignore(const struct midpar_FuncDecl *func)
 
     // deleted implicitly-declared move assignments are ignored
     if (MIDPAR_GET_IS_IMPLICIT(func) && func->quals.is_delete &&
-        midsema_func_is_move_assign(func))
+        midsema_func_is_move_assign(func)) {
         return true;
+    }
 
     return false;
 }
@@ -456,63 +458,68 @@ struct midpar_FuncDeclPVec midsema_viable_funcs(
     return ret;
 }
 
+int midsema_cmp_viable_funcs(const struct midpar_FuncDecl *lhs,
+                             const struct midpar_FuncDecl *rhs,
+                             const struct midpar_ExprSpan *args,
+                             const struct midsema_Scope *call_scope,
+                             bool allow_user_defined_conv)
+{
+    bool rhs_has_better = false;
+    bool lhs_has_better = false;
+    for (mid_isize i = 0; i < args->len; ++i) {
+        // keep in mind that variadic params have the lowest conversion rank
+        bool in_lhs_variadic = i >= lhs->params.len;
+        bool in_rhs_variadic = i >= rhs->params.len;
+        if (in_lhs_variadic && in_rhs_variadic) {
+            break;
+        } else if (in_rhs_variadic) {
+            lhs_has_better = true;
+            continue;
+        } else if (in_lhs_variadic) {
+            rhs_has_better = true;
+            continue;
+        }
+
+        const struct midpar_Expr *arg = args->arr[i];
+        const struct midpar_VarDeclInst *lhs_param =
+            lhs->params.arr[i]->insts.arr[0];
+        const struct midpar_VarDeclInst *rhs_param =
+            rhs->params.arr[i]->insts.arr[0];
+
+        enum midsema_TypeConvRank lhs_rank = param_implicit_conv_rank(
+            &lhs_param->type, arg, call_scope, allow_user_defined_conv);
+        enum midsema_TypeConvRank rhs_rank = param_implicit_conv_rank(
+            &rhs_param->type, arg, call_scope, allow_user_defined_conv);
+
+        if (lhs_rank < rhs_rank)
+            lhs_has_better = true;
+        else if (lhs_rank > rhs_rank)
+            rhs_has_better = true;
+    }
+
+    if (lhs_has_better == rhs_has_better)
+        return 0;
+    else if (lhs_has_better)
+        return 1;
+    else
+        return -1;
+}
+
 struct CmpViableFuncsInfo {
     const struct midsema_Scope *call_scope;
     const struct midpar_ExprSpan *args;
     bool allow_user_defined_conv;
 };
 
-// returns 1 if a is better, -1 if b is better, and 0 if they're equal
-// a_raw                - supposed to be a const midpar_FuncDecl **.
-// b_raw                - supposed to be a const midpar_FuncDecl **.
-static int compare_viable_funcs(const void *a_raw, const void *b_raw,
+static int compare_viable_funcs(const void *lhs_raw, const void *rhs_raw,
                                 const void *info_raw)
 {
-    auto a = *(const struct midpar_FuncDecl **)a_raw;
-    auto b = *(const struct midpar_FuncDecl **)b_raw;
+    auto lhs = *(const struct midpar_FuncDecl **)lhs_raw;
+    auto rhs = *(const struct midpar_FuncDecl **)rhs_raw;
     const struct CmpViableFuncsInfo *info = info_raw;
 
-    bool b_has_better = false;
-    bool a_has_better = false;
-    for (mid_isize i = 0; i < info->args->len; ++i) {
-        // keep in mind that variadic params have the lowest conversion rank
-        bool in_a_variadic = i >= a->params.len;
-        bool in_b_variadic = i >= b->params.len;
-        if (in_a_variadic && in_b_variadic) {
-            break;
-        } else if (in_b_variadic) {
-            a_has_better = true;
-            continue;
-        } else if (in_a_variadic) {
-            b_has_better = true;
-            continue;
-        }
-
-        const struct midpar_Expr *arg = info->args->arr[i];
-        const struct midpar_VarDeclInst *a_param =
-            a->params.arr[i]->insts.arr[0];
-        const struct midpar_VarDeclInst *b_param =
-            b->params.arr[i]->insts.arr[0];
-
-        enum midsema_TypeConvRank a_rank =
-            param_implicit_conv_rank(&a_param->type, arg, info->call_scope,
-                                     info->allow_user_defined_conv);
-        enum midsema_TypeConvRank b_rank =
-            param_implicit_conv_rank(&b_param->type, arg, info->call_scope,
-                                     info->allow_user_defined_conv);
-
-        if (a_rank < b_rank)
-            b_has_better = true;
-        else if (a_rank > b_rank)
-            a_has_better = true;
-    }
-
-    if (a_has_better == b_has_better)
-        return 0;
-    else if (a_has_better)
-        return 1;
-    else
-        return -1;
+    return midsema_cmp_viable_funcs(lhs, rhs, info->args, info->call_scope,
+                                    info->allow_user_defined_conv);
 }
 
 struct midpar_FuncDecl *

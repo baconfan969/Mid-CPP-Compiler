@@ -69,7 +69,8 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
                       const struct midpar_ASTNode *src,
                       struct midpar_ASTNode *dest_parent,
                       struct midsema_Scope *dest_scope,
-                      struct midpar_Allocators *allocs);
+                      struct midpar_Allocators *allocs,
+                      struct mid_DiagVec *diags);
 
 #ifndef __cplusplus
 #define MIDPAR_GET_NODE_IMPL_MUT(node) ((struct midpar_ASTNode *)node)

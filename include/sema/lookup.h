@@ -1,7 +1,6 @@
 #pragma once
 
 #include "parser/astvec.h"
-#include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
 #include "sema/scope.h"
@@ -18,6 +17,12 @@ bool midsema_is_func_viable(const struct midpar_ExprSpan *args,
                             const struct midpar_FuncDecl *func,
                             const struct midpar_TypeDataQual *this_quals,
                             bool allow_user_defined_conv);
+// returns 1 if lhs is better, -1 if rhs is better, and 0 if they're equal
+int midsema_cmp_viable_funcs(const struct midpar_FuncDecl *lhs,
+                             const struct midpar_FuncDecl *rhs,
+                             const struct midpar_ExprSpan *args,
+                             const struct midsema_Scope *call_scope,
+                             bool allow_user_defined_conv);
 // only looks at the return type and value category of each arg expr.
 // this_quals - the data qualifiers used by the implicit this parameter.
 //              set to NULL to if "this" is explicitly passed

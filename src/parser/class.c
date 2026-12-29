@@ -59,12 +59,22 @@ transf_node_ptrs(const struct midpar_ASTNodePVec *ptrs,
 void midpar_copy_class(struct midpar_Class *dest,
                        const struct midpar_Class *src,
                        struct midsema_Scope *dest_scope,
-                       struct midpar_Allocators *allocs)
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags)
 {
+    // TODO: implement copying base classes too
+
     *dest = *src;
 
-    auto old_ident = midsema_add_ident_copy(
-        dest_scope, midsema_deref_identptr(&src->ident), false, allocs);
+    struct midsema_Ident ident = {
+        .name = dest->name,
+        .parent = dest_scope,
+        .decl = MIDPAR_GET_NODE(dest),
+        .def = MIDPAR_GET_NODE(dest),
+        .type = MIDSEMA_IDENTTYPE_NAMESPACE,
+    };
+
+    struct midsema_Ident *old_ident = midsema_add_ident(dest_scope, &ident);
     if (old_ident)
         dest->ident = midsema_create_identptr(old_ident);
     else
@@ -81,7 +91,7 @@ void midpar_copy_class(struct midpar_Class *dest,
             child_scope;
 
         dest->childs = midpar_copy_nodepvec(&src->childs, MIDPAR_GET_NODE(dest),
-                                            child_scope, allocs);
+                                            child_scope, allocs, diags);
         dest->pub_childs = transf_node_ptrs(&src->pub_childs, src->childs.arr,
                                             dest->childs.arr, src->childs.len);
         dest->priv_childs = transf_node_ptrs(&src->priv_childs, src->childs.arr,
@@ -94,7 +104,7 @@ void midpar_copy_class(struct midpar_Class *dest,
         midgen_bumpmalloc(&allocs->ast, (void **)&dest->var);
         midpar_copy_node(MIDPAR_GET_NODE(dest->var), MIDPAR_GET_NODE(src->var),
                          MIDPAR_GET_NODE(dest), midpar_class_parent(dest),
-                         allocs);
+                         allocs, diags);
     }
 }
 

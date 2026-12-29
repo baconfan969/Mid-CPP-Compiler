@@ -58,7 +58,8 @@ void midpar_class_deinit(struct midpar_Class *self);
 void midpar_copy_class(struct midpar_Class *dest,
                        const struct midpar_Class *src,
                        struct midsema_Scope *dest_scope,
-                       struct midpar_Allocators *allocs);
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags);
 struct midsema_Scope *midpar_class_parent(const struct midpar_Class *self);
 struct midsema_Scope *midpar_class_scope(const struct midpar_Class *self);
 // returns the end of the class

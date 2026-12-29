@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diag.h"
 #include "generics/dynarray.h"
 
 #ifdef __cplusplus
@@ -15,7 +16,8 @@ struct midsema_Scope;
 
 struct midpar_ASTNodePVec midpar_copy_nodepvec(
     const struct midpar_ASTNodePVec *src, struct midpar_ASTNode *dest_parent,
-    struct midsema_Scope *dest_scope, struct midpar_Allocators *allocs);
+    struct midsema_Scope *dest_scope, struct midpar_Allocators *allocs,
+    struct mid_DiagVec *diags);
 
 #ifdef __cplusplus
 }

@@ -59,7 +59,8 @@ void midpar_tmplt_deinit(struct midpar_Tmplt *self);
 void midpar_copy_tmplt(struct midpar_Tmplt *dest,
                        const struct midpar_Tmplt *src,
                        struct midsema_Scope *dest_scope,
-                       struct midpar_Allocators *allocs);
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags);
 
 enum midpar_TmpltParamType {
     MIDPAR_TMPLTPARAM_NONTYPE,
@@ -109,7 +110,9 @@ struct midpar_TmpltParam {
 void midpar_tmplt_param_deinit(struct midpar_TmpltParam *self);
 void midpar_copy_tmplt_param(struct midpar_TmpltParam *dest,
                              const struct midpar_TmpltParam *src,
-                             struct midpar_Allocators *allocs);
+                             struct midsema_Scope *dest_scope,
+                             struct midpar_Allocators *allocs,
+                             struct mid_DiagVec *diags);
 
 midlex_TokenIter midpar_parse_tmplt(struct midpar_Tmplt *self,
                                     struct midsema_Scope *scope,

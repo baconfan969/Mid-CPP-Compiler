@@ -65,7 +65,8 @@ void midpar_var_decl_inst_deinit(struct midpar_VarDeclInst *self);
 void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
                                const struct midpar_VarDeclInst *src,
                                struct midsema_Scope *dest_scope,
-                               struct midpar_Allocators *allocs);
+                               struct midpar_Allocators *allocs,
+                               struct mid_DiagVec *diags);
 
 struct midpar_VarDecl {
     struct midpar_VarDeclInstPVec insts;
@@ -77,7 +78,8 @@ void midpar_var_decl_deinit(struct midpar_VarDecl *self);
 void midpar_copy_var_decl(struct midpar_VarDecl *dest,
                           const struct midpar_VarDecl *src,
                           struct midsema_Scope *dest_scope,
-                          struct midpar_Allocators *allocs);
+                          struct midpar_Allocators *allocs,
+                          struct mid_DiagVec *diags);
 
 struct midpar_ParseVarDeclFlags {
     bool add_to_scope; // if true, the variable is added as an identifier in

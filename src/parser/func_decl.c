@@ -39,30 +39,98 @@ void midpar_func_decl_deinit(struct midpar_FuncDecl *self)
 
 void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,
                                 const struct midpar_CtorMemberInit *src,
-                                struct midpar_Allocators *allocs)
+                                struct midsema_Scope *dest_scope,
+                                struct midpar_Allocators *allocs,
+                                struct mid_DiagVec *diags)
 {
     *dest = *src;
 
-    dest->args =
-        midpar_copy_expr_vec(MIDPAR_GET_NODE(dest), &src->args, allocs);
+    dest->args = midpar_copy_expr_vec(MIDPAR_GET_NODE(dest), &src->args,
+                                      dest_scope, allocs, diags);
+}
+
+// default_args can't be const cuz of sum discarding qualifiers in nested ptrs
+// stuff idk.
+// returns true if there's a missing default argument
+// out_bad_idx        - idx of the bad argument if there is one
+static bool missing_default_args(struct midpar_VarDeclInst **default_args,
+                                 mid_isize n, mid_isize *out_bad_idx)
+{
+    bool found_default = false;
+    for (mid_isize i = 0; i < n; ++i) {
+        if (default_args[i])
+            found_default = true;
+        else if (found_default) {
+            if (out_bad_idx)
+                *out_bad_idx = i;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void register_default_args(struct midpar_FuncDecl *decl,
+                                  struct mid_DiagVec *diags)
+{
+    struct midpar_VarDeclInst **default_args =
+        midpar_func_ident(decl)->func_info.default_args;
+
+    for (mid_isize i = 0; i < decl->params.len; ++i) {
+        struct midpar_VarDeclInst *arg = default_args[i];
+
+        auto node = (struct midpar_ASTNode *)decl->params.arr[i];
+        auto param = node->var_decl.insts.arr[0];
+        if (param->init_kind == MIDSEMA_INIT_DEFAULT_INIT ||
+            param->init_kind == MIDSEMA_INIT_ERROR) // not a default arg
+            continue;
+
+        if (arg) {
+            midgen_dynpush(
+                diags, middiag_ident_redefined_err(param->name, node->start));
+            continue;
+        }
+
+        arg = param;
+    }
+
+    mid_isize bad;
+    if (missing_default_args(default_args, decl->params.len, &bad)) {
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR,
+                                  MIDPAR_GET_START(decl->params.arr[bad]),
+                                  "function '%s' is missing default arguments",
+                                  decl->name));
+        MIDPAR_GET_ERR(decl) = true;
+    }
 }
 
 void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
                            const struct midpar_FuncDecl *src,
                            struct midsema_Scope *dest_scope,
-                           struct midpar_Allocators *allocs)
+                           struct midpar_Allocators *allocs,
+                           struct mid_DiagVec *diags)
 {
     // FIXME: copy ctor memb inits and use midsema_add_func_to_scope to add the
     //        dest to dest_scope
 
     *dest = *src;
 
-    auto old_ident = midsema_add_ident_copy(dest_scope, midpar_func_ident(src),
-                                            false, allocs);
-    if (old_ident)
+    struct midsema_Ident ident = {
+        .name = dest->name,
+        .parent = dest_scope,
+        .decl = MIDPAR_GET_NODE(dest),
+        .def = dest->has_def ? MIDPAR_GET_NODE(dest) : nullptr,
+        .type = MIDSEMA_IDENTTYPE_FUNC,
+    };
+
+    struct midsema_Ident *old_ident = midsema_add_ident(dest_scope, &ident);
+    if (old_ident) {
+        assert(old_ident->parent == dest_scope);
         dest->ident_idx = old_ident - dest_scope->idents.arr;
-    else
+    } else {
         dest->ident_idx = dest_scope->idents.len - 1;
+    }
 
     dest->ret = midpar_copy_type(&src->ret);
 
@@ -70,23 +138,30 @@ void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
     *dest->param_scope = midsema_create_empty_scope(
         src->param_scope->type, dest_scope, MIDPAR_GET_NODE(dest));
 
-    auto params_nodes =
-        midpar_copy_nodepvec((struct midpar_ASTNodePVec *)&src->params,
-                             MIDPAR_GET_NODE(dest), dest->param_scope, allocs);
+    struct midpar_ASTNodePVec params_nodes = midpar_copy_nodepvec(
+        (struct midpar_ASTNodePVec *)&src->params, MIDPAR_GET_NODE(dest),
+        dest->param_scope, allocs, diags);
     dest->params = (struct midpar_VarDeclPVec){.arr = (void *)params_nodes.arr,
                                                .len = params_nodes.len,
                                                .cap = params_nodes.cap};
+    register_default_args(dest, diags);
 
-    if (src->nodes.len > 0) {
+    midsema_typecheck_func_decl(dest, diags);
+
+    if (dest->has_def) {
         struct midsema_Scope *def_scope;
         midgen_bumpmalloc(&allocs->scope, &def_scope);
         *def_scope = (struct midsema_Scope){.parent = dest_scope,
                                             .node = MIDPAR_GET_NODE(dest),
                                             .type = MIDSEMA_SCOPETYPE_FUNC};
         midpar_func_ident(dest)->func_info.def_scope = def_scope;
-        dest->nodes = midpar_copy_nodepvec(&src->nodes, MIDPAR_GET_NODE(dest),
-                                           def_scope, allocs);
     }
+
+    dest->nodes = midpar_copy_nodepvec(&src->nodes, MIDPAR_GET_NODE(dest),
+                                       dest_scope, allocs, diags);
+
+    if (dest->has_def)
+        midsema_typecheck_func_body(dest, allocs, diags);
 }
 
 struct midsema_Scope *midpar_func_parent(const struct midpar_FuncDecl *func)
@@ -774,62 +849,6 @@ static void disambig_operator_overload(struct midpar_FuncDecl *self)
         default:
             break;
         }
-    }
-}
-
-// default_args can't be const cuz of sum discarding qualifiers in nested ptrs
-// stuff idk.
-// returns true if there's a missing default argument
-// out_bad_idx        - idx of the bad argument if there is one
-static bool missing_default_args(struct midpar_VarDeclInst **default_args,
-                                 mid_isize n, mid_isize *out_bad_idx)
-{
-    bool found_default = false;
-    for (mid_isize i = 0; i < n; ++i) {
-        if (default_args[i])
-            found_default = true;
-        else if (found_default) {
-            if (out_bad_idx)
-                *out_bad_idx = i;
-            return true;
-        }
-    }
-
-    return false;
-}
-
-static void register_default_args(struct midpar_FuncDecl *decl,
-                                  struct mid_DiagVec *diags)
-{
-    struct midpar_VarDeclInst **default_args =
-        midpar_func_ident(decl)->func_info.default_args;
-
-    for (mid_isize i = 0; i < decl->params.len; ++i) {
-        struct midpar_VarDeclInst *arg = default_args[i];
-
-        auto node = (struct midpar_ASTNode *)decl->params.arr[i];
-        auto param = node->var_decl.insts.arr[0];
-        if (param->init_kind == MIDSEMA_INIT_DEFAULT_INIT ||
-            param->init_kind == MIDSEMA_INIT_ERROR) // not a default arg
-            continue;
-
-        if (arg) {
-            midgen_dynpush(
-                diags, middiag_ident_redefined_err(param->name, node->start));
-            continue;
-        }
-
-        arg = param;
-    }
-
-    mid_isize bad;
-    if (missing_default_args(default_args, decl->params.len, &bad)) {
-        midgen_dynpush(diags, middiag_create_simple(
-                                  MIDDIAG_TYPE_ERROR,
-                                  MIDPAR_GET_START(decl->params.arr[bad]),
-                                  "function '%s' is missing default arguments",
-                                  decl->name));
-        MIDPAR_GET_ERR(decl) = true;
     }
 }
 

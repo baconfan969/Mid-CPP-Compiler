@@ -43,11 +43,9 @@ struct midpar_ExprCall {
 };
 
 struct midpar_LambdaCapture {
-    union {
-        struct midsema_IdentPtr ident; // used if is_this is false
-    };
-    const char *name; // NULL if is_this is true
-    bool is_this;     // does the lambda capture refer to "this"
+    struct midsema_IdentPtr ident; // used if is_this is false
+    const char *name;              // NULL if is_this is true
+    bool is_this;                  // does the lambda capture refer to "this"
     bool by_ref;
 };
 
@@ -146,10 +144,14 @@ struct midpar_Expr {
 void midpar_expr_deinit(struct midpar_Expr *expr);
 // also copies the start field of the exprs' AST nodes.
 void midpar_copy_expr(struct midpar_Expr *dest, const struct midpar_Expr *src,
-                      struct midpar_Allocators *allocs);
+                      struct midsema_Scope *dest_scope,
+                      struct midpar_Allocators *allocs,
+                      struct mid_DiagVec *diags);
 struct midpar_ExprPVec midpar_copy_expr_vec(struct midpar_ASTNode *dest_parent,
                                             const struct midpar_ExprPVec *src,
-                                            struct midpar_Allocators *allocs);
+                                            struct midsema_Scope *dest_scope,
+                                            struct midpar_Allocators *allocs,
+                                            struct mid_DiagVec *diags);
 // doesn't parse commas unlike full expressions
 struct midpar_Expr *midpar_parse_assign_expr(struct midpar_ASTNode *parent,
                                              midlex_TokenIter start,
@@ -178,7 +180,9 @@ struct midpar_ExprStmt {
 
 void midpar_copy_expr_stmt(struct midpar_ExprStmt *dest,
                            const struct midpar_ExprStmt *src,
-                           struct midpar_Allocators *allocs);
+                           struct midsema_Scope *dest_scope,
+                           struct midpar_Allocators *allocs,
+                           struct mid_DiagVec *diags);
 void midpar_parse_expr_stmt(struct midpar_ExprStmt *self,
                             midlex_TokenIter start, midlex_TokenIter *out_end,
                             struct midsema_Scope *scope,

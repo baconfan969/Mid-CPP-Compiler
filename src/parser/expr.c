@@ -14,7 +14,9 @@
 #include "parser/find_twin.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
+#include "parser/var_decl.h"
 #include "sema/expr.h"
+#include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/typecheck.h"
 #include <assert.h>
@@ -1251,7 +1253,9 @@ static struct midpar_Expr *alloc_expr_node(struct midpar_Allocators *allocs)
 
 struct midpar_ExprPVec midpar_copy_expr_vec(struct midpar_ASTNode *dest_parent,
                                             const struct midpar_ExprPVec *src,
-                                            struct midpar_Allocators *allocs)
+                                            struct midsema_Scope *dest_scope,
+                                            struct midpar_Allocators *allocs,
+                                            struct mid_DiagVec *diags)
 {
     struct midpar_ExprPVec dest = {};
     midgen_dynreserve(&dest, src->len);
@@ -1259,7 +1263,7 @@ struct midpar_ExprPVec midpar_copy_expr_vec(struct midpar_ASTNode *dest_parent,
     for (mid_isize i = 0; i < src->len; ++i) {
         struct midpar_Expr *expr =
             create_expr_node(dest_parent, nullptr, allocs);
-        midpar_copy_expr(expr, src->arr[i], allocs);
+        midpar_copy_expr(expr, src->arr[i], dest_scope, allocs, diags);
 
         midgen_dynpush(&dest, expr);
     }
@@ -1267,57 +1271,130 @@ struct midpar_ExprPVec midpar_copy_expr_vec(struct midpar_ASTNode *dest_parent,
     return dest;
 }
 
+static void copy_lambda_captures(struct midpar_ExprLambda *dest,
+                                 const struct midpar_ExprLambda *src,
+                                 struct midsema_Scope *dest_scope,
+                                 struct midpar_Allocators *allocs,
+                                 struct mid_DiagVec *diags)
+{
+    struct midpar_ASTNodePVec src_param_nodes = {
+        .arr = (struct midpar_ASTNode **)src->captures.arr,
+        .len = src->captures.len,
+        .cap = src->captures.cap,
+    };
+
+    struct midpar_ASTNodePVec param_nodes = midpar_copy_nodepvec(
+        &src_param_nodes, MIDPAR_GET_NODE(dest), dest_scope, allocs, diags);
+
+    dest->captures = (struct midpar_LambdaCapturePVec){
+        .arr = (struct midpar_LambdaCapture **)param_nodes.arr,
+        .len = src->captures.len,
+        .cap = src->captures.cap,
+    };
+}
+
+static void copy_lambda(struct midpar_ExprLambda *dest,
+                        const struct midpar_ExprLambda *src,
+                        struct midsema_Scope *dest_scope,
+                        struct midpar_Allocators *allocs,
+                        struct mid_DiagVec *diags)
+{
+    *dest = *src;
+
+    dest->captures = (struct midpar_LambdaCapturePVec){};
+    dest->implicit_caps = (struct midsema_IdentPtrVec){};
+
+    dest->param_scope =
+        midsema_create_scope(dest_scope, MIDPAR_GET_NODE(dest), allocs,
+                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+    dest->body_scope =
+        midsema_create_scope(dest_scope, MIDPAR_GET_NODE(dest), allocs,
+                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+    midgen_dynpush(&dest_scope->childs, dest->param_scope);
+    midgen_dynpush(&dest_scope->childs, dest->body_scope);
+
+    dest->ret = midpar_copy_type(&src->ret);
+    dest->this_type = midpar_copy_type(&src->this_type);
+
+    copy_lambda_captures(dest, src, dest_scope, allocs, diags);
+
+    struct midpar_ASTNodePVec param_nodes = midpar_copy_nodepvec(
+        (struct midpar_ASTNodePVec *)&src->params, MIDPAR_GET_PARENT(dest),
+        dest->param_scope, allocs, diags);
+    dest->params = (struct midpar_VarDeclPVec){
+        .arr = (struct midpar_VarDecl **)param_nodes.arr,
+        .len = param_nodes.len,
+        .cap = param_nodes.cap};
+
+    dest->body = midpar_copy_nodepvec(&src->body, MIDPAR_GET_NODE(dest),
+                                      dest->body_scope, allocs, diags);
+}
+
 void midpar_copy_expr(struct midpar_Expr *dest, const struct midpar_Expr *src,
-                      struct midpar_Allocators *allocs)
+                      struct midsema_Scope *dest_scope,
+                      struct midpar_Allocators *allocs,
+                      struct mid_DiagVec *diags)
 {
     *dest = *src;
     MIDPAR_GET_START(dest) = MIDPAR_GET_START(src);
     dest->ret = midpar_copy_type(&src->ret);
 
-    // TODO: add copying lambdas
-
     if (midsema_is_unaryop(src->type)) {
         dest->info.child = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->info.child, src->info.child, allocs);
+        midpar_copy_expr(dest->info.child, src->info.child, dest_scope, allocs,
+                         diags);
     } else if (midsema_is_binop(src->type)) {
         dest->info.bin.lhs = alloc_expr_node(allocs);
         dest->info.bin.rhs = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->info.bin.lhs, src->info.bin.lhs, allocs);
-        midpar_copy_expr(dest->info.bin.rhs, src->info.bin.rhs, allocs);
+        midpar_copy_expr(dest->info.bin.lhs, src->info.bin.lhs, dest_scope,
+                         allocs, diags);
+        midpar_copy_expr(dest->info.bin.rhs, src->info.bin.rhs, dest_scope,
+                         allocs, diags);
     } else if (midsema_is_ternaryop(src->type)) {
         for (int i = 0; i < MID_SARRLEN(src->info.tri.args); ++i) {
             dest->info.tri.args[i] = alloc_expr_node(allocs);
             midpar_copy_expr(dest->info.tri.args[i], src->info.tri.args[i],
-                             allocs);
+                             dest_scope, allocs, diags);
         }
     } else if (midsema_expr_uses_args(src->type)) {
-        dest->info.args = midpar_copy_expr_vec(MIDPAR_GET_NODE(dest),
-                                               &src->info.args, allocs);
+        dest->info.args = midpar_copy_expr_vec(
+            MIDPAR_GET_NODE(dest), &src->info.args, dest_scope, allocs, diags);
     } else if (src->type == MIDPAR_EXPRTYPE_FUNC_CALL) {
         dest->info.call.callee = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->info.call.callee, src->info.call.callee, allocs);
-        dest->info.call.args = midpar_copy_expr_vec(
-            MIDPAR_GET_NODE(dest), &src->info.call.args, allocs);
+        midpar_copy_expr(dest->info.call.callee, src->info.call.callee,
+                         dest_scope, allocs, diags);
+        dest->info.call.args =
+            midpar_copy_expr_vec(MIDPAR_GET_NODE(dest), &src->info.call.args,
+                                 dest_scope, allocs, diags);
+    } else if (src->type == MIDPAR_EXPRTYPE_LAMBDA) {
+        copy_lambda(&dest->info.lambda, &src->info.lambda, dest_scope, allocs,
+                    diags);
     } else if (midsema_expr_uses_val(src->type)) {
         dest->info.val = midlit_copy_value(&src->info.val);
     }
+
+    midsema_typecheck_expr(dest, dest_scope, allocs, diags);
 }
 
 void midpar_copy_lambda_capture(struct midpar_LambdaCapture *dest,
                                 const struct midpar_LambdaCapture *src)
 {
     *dest = *src;
+    dest->ident = (struct midsema_IdentPtr){};
 }
 
 void midpar_copy_expr_stmt(struct midpar_ExprStmt *dest,
                            const struct midpar_ExprStmt *src,
-                           struct midpar_Allocators *allocs)
+                           struct midsema_Scope *dest_scope,
+                           struct midpar_Allocators *allocs,
+                           struct mid_DiagVec *diags)
 {
     *dest = *src;
 
     if (src->expr_tree) {
         dest->expr_tree = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->expr_tree, src->expr_tree, allocs);
+        midpar_copy_expr(dest->expr_tree, src->expr_tree, dest_scope, allocs,
+                         diags);
     }
 }
 

@@ -71,7 +71,8 @@ void midpar_tmplt_deinit(struct midpar_Tmplt *self)
 void midpar_copy_tmplt(struct midpar_Tmplt *dest,
                        const struct midpar_Tmplt *src,
                        struct midsema_Scope *dest_scope,
-                       struct midpar_Allocators *allocs)
+                       struct midpar_Allocators *allocs,
+                       struct mid_DiagVec *diags)
 {
     *dest = *src;
 
@@ -79,9 +80,9 @@ void midpar_copy_tmplt(struct midpar_Tmplt *dest,
     *dest->scope = midsema_create_empty_scope(
         MIDSEMA_SCOPETYPE_TEMPLATE, dest_scope, MIDPAR_GET_NODE(dest));
 
-    auto params_nodes =
+    struct midpar_ASTNodePVec params_nodes =
         midpar_copy_nodepvec((const struct midpar_ASTNodePVec *)&src->params,
-                             MIDPAR_GET_NODE(dest), dest->scope, allocs);
+                             MIDPAR_GET_NODE(dest), dest->scope, allocs, diags);
     dest->params =
         (struct midpar_TmpltParamPVec){.arr = (void *)params_nodes.arr,
                                        .len = params_nodes.len,
@@ -89,7 +90,7 @@ void midpar_copy_tmplt(struct midpar_Tmplt *dest,
 
     midgen_bumpmalloc(&allocs->ast, &dest->child);
     midpar_copy_node(dest->child, src->child, MIDPAR_GET_NODE(dest),
-                     dest->scope, allocs);
+                     dest->scope, allocs, diags);
 }
 
 void midpar_tmplt_non_type_param_deinit(struct midpar_TmpltNonTypeParam *self)
@@ -175,7 +176,9 @@ static void set_ident_idx(struct midpar_TmpltParam *param, mid_isize ident_idx)
 
 static void copy_tmplt_nontype_param(struct midpar_TmpltNonTypeParam *dest,
                                      const struct midpar_TmpltNonTypeParam *src,
-                                     struct midpar_Allocators *allocs)
+                                     struct midsema_Scope *dest_scope,
+                                     struct midpar_Allocators *allocs,
+                                     struct mid_DiagVec *diags)
 {
     auto ident_idx = dest->ident_idx;
     *dest = *src;
@@ -186,7 +189,8 @@ static void copy_tmplt_nontype_param(struct midpar_TmpltNonTypeParam *dest,
     if (src->def_arg) {
         dest->def_arg = midpar_create_expr_node(
             MIDPAR_GET_NODE(dest), MIDPAR_GET_START(src->def_arg), allocs);
-        midpar_copy_expr(dest->def_arg, src->def_arg, allocs);
+        midpar_copy_expr(dest->def_arg, src->def_arg, dest_scope, allocs,
+                         diags);
     }
 }
 
@@ -201,18 +205,21 @@ static void copy_tmplt_type_param(struct midpar_TmpltTypeParam *dest,
 
 static void copy_tmplt_tmplt_param(struct midpar_TmpltTmpltParam *dest,
                                    const struct midpar_TmpltTmpltParam *src,
-                                   struct midpar_Allocators *allocs)
+                                   struct midpar_Allocators *allocs,
+                                   struct mid_DiagVec *diags)
 {
     midgen_bumpmalloc(&allocs->ast, (void **)&dest->tmplt);
     midpar_copy_node(MIDPAR_GET_NODE(dest->tmplt), MIDPAR_GET_NODE(src->tmplt),
                      (struct midpar_ASTNode *)dest,
                      get_tmplt_scope((const struct midpar_TmpltParam *)src),
-                     allocs);
+                     allocs, diags);
 }
 
 void midpar_copy_tmplt_param(struct midpar_TmpltParam *dest,
                              const struct midpar_TmpltParam *src,
-                             struct midpar_Allocators *allocs)
+                             struct midsema_Scope *dest_scope,
+                             struct midpar_Allocators *allocs,
+                             struct mid_DiagVec *diags)
 {
     *dest = *src;
 
@@ -226,7 +233,8 @@ void midpar_copy_tmplt_param(struct midpar_TmpltParam *dest,
 
     switch (dest->kind) {
     case MIDPAR_TMPLTPARAM_NONTYPE:
-        copy_tmplt_nontype_param(&dest->non_type, &src->non_type, allocs);
+        copy_tmplt_nontype_param(&dest->non_type, &src->non_type, dest_scope,
+                                 allocs, diags);
         break;
 
     case MIDPAR_TMPLTPARAM_TYPE:
@@ -234,7 +242,7 @@ void midpar_copy_tmplt_param(struct midpar_TmpltParam *dest,
         break;
 
     case MIDPAR_TMPLTPARAM_TMPLT:
-        copy_tmplt_tmplt_param(&dest->tmplt, &src->tmplt, allocs);
+        copy_tmplt_tmplt_param(&dest->tmplt, &src->tmplt, allocs, diags);
         break;
     }
 }

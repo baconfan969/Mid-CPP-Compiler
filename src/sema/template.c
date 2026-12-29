@@ -1,4 +1,5 @@
 #include "sema/template.h"
+#include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
 #include "ints.h"
@@ -182,10 +183,9 @@ static void transform_node(struct midpar_ASTNode *node,
 
 // TODO: finish this at some point cuz rn it just deep copies the AST of the
 //       tmplt's child
-struct midpar_Type
-midsema_instantiate_class_tmplt(struct midpar_ASTNode *tmplt_node,
-                                const struct midpar_TmpltArgVec *args,
-                                struct midpar_Allocators *allocs)
+struct midpar_Type midsema_instantiate_class_tmplt(
+    struct midpar_ASTNode *tmplt_node, const struct midpar_TmpltArgVec *args,
+    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
 {
     auto tmplt = &tmplt_node->tmplt;
     assert(tmplt->child->type == MIDPAR_ASTNODETYPE_CLASS);
@@ -200,7 +200,8 @@ midsema_instantiate_class_tmplt(struct midpar_ASTNode *tmplt_node,
                                .node = inst.inst,
                                .type = MIDSEMA_SCOPETYPE_TEMPLATE_INST};
 
-    midpar_copy_node(inst.inst, tmplt->child, tmplt_node, inst.scope, allocs);
+    midpar_copy_node(inst.inst, tmplt->child, tmplt_node, inst.scope, allocs,
+                     diags);
 
     // the ident needs to be a class instead of a class template
     auto class = &inst.inst->class_;

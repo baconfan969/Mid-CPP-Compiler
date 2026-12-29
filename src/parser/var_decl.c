@@ -38,7 +38,8 @@ void midpar_var_decl_inst_deinit(struct midpar_VarDeclInst *self)
 void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
                                const struct midpar_VarDeclInst *src,
                                struct midsema_Scope *dest_scope,
-                               struct midpar_Allocators *allocs)
+                               struct midpar_Allocators *allocs,
+                               struct mid_DiagVec *diags)
 {
     *dest = *src;
 
@@ -46,17 +47,20 @@ void midpar_copy_var_decl_inst(struct midpar_VarDeclInst *dest,
 
     if (src->uses_init_list) {
         dest->init_list = src->init_list;
-        dest->init_list.args = midpar_copy_expr_vec(
-            MIDPAR_GET_NODE(dest), &src->init_list.args, allocs);
+        dest->init_list.args =
+            midpar_copy_expr_vec(MIDPAR_GET_NODE(dest), &src->init_list.args,
+                                 dest_scope, allocs, diags);
     } else {
         if (src->init.expr) {
             dest->init.expr =
                 midpar_create_expr_node(MIDPAR_GET_NODE(dest), nullptr, allocs);
-            midpar_copy_expr(dest->init.expr, src->init.expr, allocs);
+            midpar_copy_expr(dest->init.expr, src->init.expr, dest_scope,
+                             allocs, diags);
         }
     }
 
     assert(!midsema_add_var_to_scope(dest, dest_scope));
+    midsema_typecheck_var_decl_inst(dest, dest_scope, allocs, diags);
 }
 
 void midpar_var_decl_deinit(struct midpar_VarDecl *self)
@@ -67,13 +71,14 @@ void midpar_var_decl_deinit(struct midpar_VarDecl *self)
 void midpar_copy_var_decl(struct midpar_VarDecl *dest,
                           const struct midpar_VarDecl *src,
                           struct midsema_Scope *dest_scope,
-                          struct midpar_Allocators *allocs)
+                          struct midpar_Allocators *allocs,
+                          struct mid_DiagVec *diags)
 {
     *dest = (struct midpar_VarDecl){};
 
     struct midpar_ASTNodePVec inst_nodes =
         midpar_copy_nodepvec((const struct midpar_ASTNodePVec *)&src->insts,
-                             MIDPAR_GET_NODE(dest), dest_scope, allocs);
+                             MIDPAR_GET_NODE(dest), dest_scope, allocs, diags);
     dest->insts = (struct midpar_VarDeclInstPVec){.arr = (void *)inst_nodes.arr,
                                                   .len = inst_nodes.len,
                                                   .cap = inst_nodes.cap};

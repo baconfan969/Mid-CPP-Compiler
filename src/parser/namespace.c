@@ -19,12 +19,20 @@ void midpar_namespace_deinit(struct midpar_Namespace *self)
 void midpar_copy_namespace(struct midpar_Namespace *dest,
                            const struct midpar_Namespace *src,
                            struct midsema_Scope *dest_scope,
-                           struct midpar_Allocators *allocs)
+                           struct midpar_Allocators *allocs,
+                           struct mid_DiagVec *diags)
 {
     *dest = *src;
 
-    struct midsema_Ident *old_ident = midsema_add_ident_copy(
-        dest_scope, midsema_deref_identptr(&src->ident), false, allocs);
+    struct midsema_Ident ident = {
+        .name = dest->name,
+        .parent = dest_scope,
+        .decl = MIDPAR_GET_NODE(dest),
+        .def = MIDPAR_GET_NODE(dest),
+        .type = MIDSEMA_IDENTTYPE_NAMESPACE,
+    };
+
+    struct midsema_Ident *old_ident = midsema_add_ident(dest_scope, &ident);
     if (old_ident)
         dest->ident = midsema_create_identptr(old_ident);
     else
@@ -35,7 +43,7 @@ void midpar_copy_namespace(struct midpar_Namespace *dest,
                                               MIDPAR_GET_NODE(dest));
 
     dest->childs = midpar_copy_nodepvec(&src->childs, MIDPAR_GET_NODE(dest),
-                                        dest->scope, allocs);
+                                        dest->scope, allocs, diags);
 }
 
 static void add_nmspace_to_scope(struct midsema_Scope *scope,

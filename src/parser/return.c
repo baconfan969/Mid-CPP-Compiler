@@ -1,4 +1,5 @@
 #include "parser/return.h"
+#include "diag.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
 #include "parser/ast.h"
@@ -7,13 +8,17 @@
 
 void midpar_copy_return(struct midpar_Return *dest,
                         const struct midpar_Return *src,
-                        struct midpar_Allocators *allocs)
+                        struct midsema_Scope *dest_scope,
+                        struct midpar_Allocators *allocs,
+                        struct mid_DiagVec *diags)
 {
     if (src->expr) {
         dest->expr = midpar_create_expr_node(
             MIDPAR_GET_NODE(dest), MIDPAR_GET_START(src->expr), allocs);
-        midpar_copy_expr(dest->expr, src->expr, allocs);
+        midpar_copy_expr(dest->expr, src->expr, dest_scope, allocs, diags);
     }
+
+    midsema_typecheck_return(dest, dest_scope, allocs, diags);
 }
 
 midlex_TokenIter midpar_parse_return(struct midpar_Return *self,

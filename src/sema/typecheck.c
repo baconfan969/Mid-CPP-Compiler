@@ -13,6 +13,7 @@
 #include "parser/class.h"
 #include "parser/expr.h"
 #include "parser/expr_type.h"
+#include "parser/expr_vec.h"
 #include "parser/func_decl.h"
 #include "parser/return.h"
 #include "parser/template.h"
@@ -742,6 +743,34 @@ static struct mid_Diag ambiguous_func_call_err(const char *name,
                                  "ambiguous call to function '%s'", name);
 }
 
+static struct mid_Diag type_not_callable_err(const struct midpar_Type *type,
+                                             const struct midpar_ExprSpan *args,
+                                             const struct midlex_Token *tok)
+{
+    char *type_str = midsema_type_to_str(type, nullptr);
+
+    struct mid_Dynstr arg_types = {};
+    if (args->len == 0)
+        midstr_append(&arg_types, "void");
+
+    for (mid_isize i = 0; i < args->len; ++i) {
+        if (i > 0)
+            midstr_append(&arg_types, ", ");
+
+        char *param_str = midsema_type_to_str(&args->arr[i]->ret, nullptr);
+        midstr_append(&arg_types, param_str);
+        free(param_str);
+    }
+
+    struct mid_Diag diag = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "type '%s' is not callable with arguments of type (%s)", type_str,
+        arg_types.str);
+
+    midstr_deinit(&arg_types);
+    return diag;
+}
+
 static void set_func_call_node(struct midpar_Expr *expr,
                                struct midsema_Scope *scope,
                                struct mid_DiagVec *diags)
@@ -794,9 +823,10 @@ static void set_func_call_node(struct midpar_Expr *expr,
     } else if (callee->ret.spec == MIDPAR_TYPESPEC_FPTR) {
         MID_CRASH("calling function ptrs not implemented");
     } else {
-        midgen_dynpush(diags,
-                       middiag_ident_undeclared_err(callee->info.ident,
-                                                    MIDPAR_GET_START(callee)));
+        midgen_dynpush(
+            diags, type_not_callable_err(&callee->ret,
+                                         &MIDPAR_EXPRSPAN(expr->info.call.args),
+                                         MIDPAR_GET_START(expr)));
         set_err(callee);
         set_err(expr);
     }
@@ -2042,7 +2072,7 @@ static void typecheck_lambda_expr(struct midpar_Expr *lambda,
     if (!info->explicit_ret_type)
         deduce_lambda_ret(info, diags);
 
-    midsema_class_generate_closure(info, scope, allocs);
+    midsema_class_create_closure(info, scope, allocs);
 
     lambda->valtype = MIDPAR_EXPRVALUE_PRVALUE;
     lambda->ret = midpar_create_class_type(info->closure);
@@ -2143,6 +2173,11 @@ check_for_overloads(const struct midpar_Expr *expr,
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(expr),
                                   "ambiguous operator overload call"));
+        *out_failed = true;
+    } else if (overload && overload->quals.is_delete) {
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(expr),
+                                  "call to deleted operator overload"));
         *out_failed = true;
     }
 

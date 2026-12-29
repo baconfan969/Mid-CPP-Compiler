@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diag.h"
 #include "parser/astvec.h"
 
 #ifdef __cplusplus
@@ -15,7 +16,8 @@ struct midpar_Enum {
 void midpar_enum_deinit(struct midpar_Enum *self);
 void midpar_copy_enum(struct midpar_Enum *dest, const struct midpar_Enum *src,
                       struct midsema_Scope *dest_scope,
-                      struct midpar_Allocators *allocs);
+                      struct midpar_Allocators *allocs,
+                      struct mid_DiagVec *diags);
 
 #ifdef __cplusplus
 }

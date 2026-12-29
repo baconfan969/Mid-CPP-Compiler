@@ -312,7 +312,7 @@ static struct midpar_Type type_name_type(midlex_TokenIter ident_end,
 
     auto tmplt = ident->decl->parent;
     struct midpar_Type ret =
-        midsema_instantiate_class_tmplt(tmplt, &args, allocs);
+        midsema_instantiate_class_tmplt(tmplt, &args, allocs, diags);
 
     midgen_dyndeinit(&args, midpar_tmplt_arg_deinit);
     return ret;

@@ -252,9 +252,9 @@ void midsema_class_define_implicit_copy_ctor(struct midpar_FuncDecl *ctor,
 // creates the body of a defaulted move ctor
 void midsema_class_define_implicit_move_ctor(struct midpar_FuncDecl *ctor,
                                              struct midpar_Allocators *allocs);
-void midsema_class_generate_closure(struct midpar_ExprLambda *lambda,
-                                    struct midsema_Scope *scope,
-                                    struct midpar_Allocators *allocs);
+void midsema_class_create_closure(struct midpar_ExprLambda *lambda,
+                                  struct midsema_Scope *scope,
+                                  struct midpar_Allocators *allocs);
 
 bool midsema_class_inherits_from_base(const struct midpar_Class *self,
                                       const struct midpar_Class *base);

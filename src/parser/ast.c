@@ -86,22 +86,25 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
                       const struct midpar_ASTNode *src,
                       struct midpar_ASTNode *dest_parent,
                       struct midsema_Scope *dest_scope,
-                      struct midpar_Allocators *allocs)
+                      struct midpar_Allocators *allocs,
+                      struct mid_DiagVec *diags)
 {
-    *dest = (struct midpar_ASTNode){
-        .parent = dest_parent, .start = src->start, .type = src->type};
+    *dest = *src;
+    dest->parent = dest_parent;
 
     switch (src->type) {
     case MIDPAR_ASTNODETYPE_ROOT:
-        dest->root = midpar_copy_nodepvec(&src->root, dest, dest_scope, allocs);
+        dest->root =
+            midpar_copy_nodepvec(&src->root, dest, dest_scope, allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_EXPR:
-        midpar_copy_expr(&dest->expr, &src->expr, allocs);
+        midpar_copy_expr(&dest->expr, &src->expr, dest_scope, allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_EXPR_STMT:
-        midpar_copy_expr_stmt(&dest->expr_stmt, &src->expr_stmt, allocs);
+        midpar_copy_expr_stmt(&dest->expr_stmt, &src->expr_stmt, dest_scope,
+                              allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE:
@@ -110,46 +113,49 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
 
     case MIDPAR_ASTNODETYPE_VAR_DECL:
         midpar_copy_var_decl(&dest->var_decl, &src->var_decl, dest_scope,
-                             allocs);
+                             allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
         midpar_copy_var_decl_inst(&dest->var_inst, &src->var_inst, dest_scope,
-                                  allocs);
+                                  allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_FUNC_DECL:
         midpar_copy_func_decl(&dest->func_decl, &src->func_decl, dest_scope,
-                              allocs);
+                              allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT:
-        midpar_copy_ctor_memb_init(&dest->memb_init, &src->memb_init, allocs);
+        midpar_copy_ctor_memb_init(&dest->memb_init, &src->memb_init,
+                                   dest_scope, allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_CLASS:
-        midpar_copy_class(&dest->class_, &src->class_, dest_scope, allocs);
+        midpar_copy_class(&dest->class_, &src->class_, dest_scope, allocs,
+                          diags);
         break;
 
     case MIDPAR_ASTNODETYPE_ENUM:
-        midpar_copy_enum(&dest->enum_, &src->enum_, dest_scope, allocs);
+        midpar_copy_enum(&dest->enum_, &src->enum_, dest_scope, allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_NAMESPACE:
-        midpar_copy_namespace(&dest->nmspace, &src->nmspace, dest_scope,
-                              allocs);
+        midpar_copy_namespace(&dest->nmspace, &src->nmspace, dest_scope, allocs,
+                              diags);
         break;
 
     case MIDPAR_ASTNODETYPE_RETURN:
-        midpar_copy_return(&dest->ret, &src->ret, allocs);
+        midpar_copy_return(&dest->ret, &src->ret, dest_scope, allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_TMPLT:
-        midpar_copy_tmplt(&dest->tmplt, &src->tmplt, dest_scope, allocs);
+        midpar_copy_tmplt(&dest->tmplt, &src->tmplt, dest_scope, allocs, diags);
         break;
 
     case MIDPAR_ASTNODETYPE_TMPLT_PARAM:
-        midpar_copy_tmplt_param(&dest->tmplt_param, &src->tmplt_param, allocs);
+        midpar_copy_tmplt_param(&dest->tmplt_param, &src->tmplt_param,
+                                dest_scope, allocs, diags);
         break;
     }
 }

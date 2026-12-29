@@ -49,7 +49,9 @@ midgen_dynarray_struct_named(midpar_CtorMemberInitPVec,
 void midpar_ctor_member_init_deinit(struct midpar_CtorMemberInit *self);
 void midpar_copy_ctor_memb_init(struct midpar_CtorMemberInit *dest,
                                 const struct midpar_CtorMemberInit *src,
-                                struct midpar_Allocators *allocs);
+                                struct midsema_Scope *dest_scope,
+                                struct midpar_Allocators *allocs,
+                                struct mid_DiagVec *diags);
 
 struct midpar_FuncDecl {
     struct midpar_Type ret; // for ctors this is the type of the
@@ -66,6 +68,8 @@ struct midpar_FuncDecl {
     enum midpar_ExprType op_overload; // the operator that got overloaded
     bool is_op_overload;
     bool has_def; // does this node hold the definition of the func?
+    bool default_body_generated; // used by functions with with "= default;".
+                                 // has the default body been generated yet?
     bool variadic;
     bool is_tor; // if true the func is either a ctor or a dtor
     bool is_dtor;
@@ -77,7 +81,8 @@ void midpar_func_decl_deinit(struct midpar_FuncDecl *self);
 void midpar_copy_func_decl(struct midpar_FuncDecl *dest,
                            const struct midpar_FuncDecl *src,
                            struct midsema_Scope *dest_scope,
-                           struct midpar_Allocators *allocs);
+                           struct midpar_Allocators *allocs,
+                           struct mid_DiagVec *diags);
 struct midsema_Scope *midpar_func_parent(const struct midpar_FuncDecl *func);
 struct midsema_Ident *midpar_func_ident(const struct midpar_FuncDecl *func);
 struct midpar_VarDeclPVec

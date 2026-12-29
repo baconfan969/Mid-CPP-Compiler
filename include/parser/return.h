@@ -17,7 +17,9 @@ midgen_dynarray_struct_named(midpar_ReturnPVec, struct midpar_Return *);
 
 void midpar_copy_return(struct midpar_Return *dest,
                         const struct midpar_Return *src,
-                        struct midpar_Allocators *allocs);
+                        struct midsema_Scope *dest_scope,
+                        struct midpar_Allocators *allocs,
+                        struct mid_DiagVec *diags);
 midlex_TokenIter midpar_parse_return(struct midpar_Return *self,
                                      midlex_TokenIter start,
                                      struct midsema_Scope *scope,
