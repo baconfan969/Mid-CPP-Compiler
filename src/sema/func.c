@@ -92,6 +92,8 @@ static bool can_take_no_args(const struct midpar_FuncDecl *self)
 
     struct midpar_VarDeclInst **defaults =
         midpar_func_ident(self)->func_info.default_args;
+    if (!defaults)
+        return false;
 
     return defaults[0] != nullptr;
 }
@@ -103,6 +105,8 @@ static bool can_take_one_arg(const struct midpar_FuncDecl *self)
 
     struct midpar_VarDeclInst **defaults =
         midpar_func_ident(self)->func_info.default_args;
+    if (!defaults)
+        return false;
 
     if (defaults[0])
         return true;
