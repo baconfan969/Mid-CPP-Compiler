@@ -1504,7 +1504,7 @@ bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
 
 static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
 {
-    if (midsema_class_is_anonymous_union(self))
+    if (self->is_closure || midsema_class_is_anonymous_union(self))
         return false;
 
     // if there are any user declared ctors then we cant implicitly declare a
@@ -2892,6 +2892,7 @@ void midsema_class_generate_closure(struct midpar_ExprLambda *lambda,
     lambda->closure->type = MIDPAR_CLASSTYPE_CLASS;
     lambda->closure->def_start = MIDPAR_GET_START(lambda);
     lambda->closure->has_def = true;
+    lambda->closure->is_closure = true;
 
     struct midsema_Scope *def_scope;
     midgen_bumpmalloc(&allocs->scope, &def_scope);

@@ -51,6 +51,7 @@ struct midpar_Class {
     struct midsema_IdentPtr ident;
     enum midpar_ClassType type;
     bool has_def;
+    bool is_closure;
 };
 
 void midpar_class_deinit(struct midpar_Class *self);
