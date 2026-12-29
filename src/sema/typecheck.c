@@ -1979,15 +1979,13 @@ lambda_ret_not_deducible_from_src(const struct midpar_Type *src,
     return diag;
 }
 
-static void deduce_lambda_ret(struct midpar_Expr *lambda,
+static void deduce_lambda_ret(struct midpar_ExprLambda *lambda,
                               struct mid_DiagVec *diags)
 {
-    struct midpar_ExprLambda *info = &lambda->info.lambda;
-
     bool all_empty = true;
     const struct midpar_Return *full = nullptr;
-    for (mid_isize i = 0; i < info->ret_stmts.len; ++i) {
-        const struct midpar_Return *ret_stmt = info->ret_stmts.arr[i];
+    for (mid_isize i = 0; i < lambda->ret_stmts.len; ++i) {
+        const struct midpar_Return *ret_stmt = lambda->ret_stmts.arr[i];
         if (MIDPAR_GET_ERR(ret_stmt) || !ret_stmt->expr ||
             MIDPAR_GET_ERR(ret_stmt->expr)) {
             continue;
@@ -1998,27 +1996,27 @@ static void deduce_lambda_ret(struct midpar_Expr *lambda,
     }
 
     if (all_empty) {
-        info->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 0);
-    } else if (info->ret_stmts.len == 1) {
+        lambda->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 0);
+    } else if (lambda->ret_stmts.len == 1) {
         bool failed =
-            !midsema_lvalue_transform(&info->ret, &full->expr->ret, nullptr);
+            !midsema_lvalue_transform(&lambda->ret, &full->expr->ret, nullptr);
         if (failed) {
             midgen_dynpush(diags,
                            lambda_ret_not_deducible_from_src(
                                &full->expr->ret, MIDPAR_GET_START(full->expr)));
-            set_err(lambda);
+            MIDPAR_GET_ERR(lambda) = true;
         }
     } else {
-        set_err(lambda);
+        MIDPAR_GET_ERR(lambda) = true;
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(lambda),
                                   "can't deduce the return type of a lambda "
                                   "with multiple return statements"));
-        note_lambda_ret_stmts(info, diags);
+        note_lambda_ret_stmts(lambda, diags);
     }
 }
 
-static void typecheck_lambda_expr(struct midpar_Expr *lambda,
+static void typecheck_lambda_expr(struct midpar_ExprLambda *lambda,
                                   const struct midsema_Scope *scope,
                                   struct midpar_Allocators *allocs,
                                   struct mid_DiagVec *diags)
@@ -2027,7 +2025,7 @@ static void typecheck_lambda_expr(struct midpar_Expr *lambda,
     (void)scope;
     (void)allocs;
 
-    if (!lambda->info.lambda.explicit_ret_type)
+    if (!lambda->explicit_ret_type)
         deduce_lambda_ret(lambda, diags);
 }
 
@@ -2147,7 +2145,7 @@ static void typecheck_expr(struct midpar_Expr *expr,
     } else if (expr->type == MIDPAR_EXPRTYPE_THIS) {
         typecheck_this_expr(expr, scope, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_LAMBDA) {
-        typecheck_lambda_expr(expr, scope, allocs, diags);
+        typecheck_lambda_expr(&expr->info.lambda, scope, allocs, diags);
     } else if (expr->type == MIDPAR_EXPRTYPE_INIT_LIST) {
         if (has_err_children(expr))
             set_err(expr);

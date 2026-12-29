@@ -541,17 +541,15 @@ midsema_setup_func_def_scope(struct midpar_FuncDecl *self,
     return *def;
 }
 
-void midsema_setup_lambda_def_scope(struct midpar_Expr *lambda,
+void midsema_setup_lambda_def_scope(struct midpar_ExprLambda *lambda,
                                     struct midsema_Scope *parent,
                                     struct midpar_Allocators *allocs)
 {
-    struct midpar_ExprLambda *info = &lambda->info.lambda;
-
-    info->body_scope = midsema_create_scope(parent, MIDPAR_GET_NODE(lambda),
-                                            allocs, MIDSEMA_SCOPETYPE_FUNC);
+    lambda->body_scope = midsema_create_scope(parent, MIDPAR_GET_NODE(lambda),
+                                              allocs, MIDSEMA_SCOPETYPE_FUNC);
     // necessary to make the function parameters visible in the func body
-    if (info->param_scope)
-        copy_params_to_scope(info->param_scope, info->body_scope);
+    if (lambda->param_scope)
+        copy_params_to_scope(lambda->param_scope, lambda->body_scope);
 }
 
 static void find_overloads(const struct midsema_Scope *scope, const char *name,
