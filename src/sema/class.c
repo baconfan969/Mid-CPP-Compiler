@@ -26,6 +26,7 @@
 #include "sema/type.h"
 #include "sema/typecheck.h"
 #include "sema/var.h"
+#include <stddef.h>
 #include <string.h>
 
 mid_isize midsema_class_n_nonstatic_dfields(const struct midpar_Class *self)
@@ -2727,6 +2728,7 @@ static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
     for (int i = 0; i < diags_mask.len; ++i)
         middiag_print(&diags_mask.arr[i]);
     assert(diags_mask.len == 0);
+
     midgen_dyndeinit(&diags_mask, middiag_deinit);
     midgen_dyndeinit(&dfields);
 }
@@ -2856,6 +2858,11 @@ static void create_closure_this_field(struct midpar_Class *closure,
     var->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
     var->typechecked = true;
     var->type = midpar_copy_type(type);
+
+    // if the closure already has another "this" field something went hella
+    // wrong
+    assert(!closure->closure_this_field);
+    closure->closure_this_field = var;
 }
 
 static void create_closure_fields(struct midpar_ExprLambda *lambda,

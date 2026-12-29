@@ -7,13 +7,13 @@
 extern "C" {
 #endif
 
-constexpr char midcmd_ansi_reset[] = "\x1b[0m";
-constexpr char midcmd_ansi_red[] = "\x1b[31m";
-constexpr char midcmd_ansi_green[] = "\x1b[32m";
-constexpr char midcmd_ansi_yellow[] = "\x1b[33m";
-constexpr char midcmd_ansi_blue[] = "\x1b[34m";
-constexpr char midcmd_ansi_magenta[] = "\x1b[35m";
-constexpr char midcmd_ansi_cyan[] = "\x1b[36m";
+static constexpr char midcmd_ansi_reset[] = "\x1b[0m";
+static constexpr char midcmd_ansi_red[] = "\x1b[31m";
+static constexpr char midcmd_ansi_green[] = "\x1b[32m";
+static constexpr char midcmd_ansi_yellow[] = "\x1b[33m";
+static constexpr char midcmd_ansi_blue[] = "\x1b[34m";
+static constexpr char midcmd_ansi_magenta[] = "\x1b[35m";
+static constexpr char midcmd_ansi_cyan[] = "\x1b[36m";
 
 struct midcmd_FPUArgs {
     enum midflt_Rounding rmode;

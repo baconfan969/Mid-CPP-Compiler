@@ -1,7 +1,7 @@
 class Class {
     int x;
 
-    int func()
+    int func() const
     {
         auto lambda = [=] { return this->x; };
 

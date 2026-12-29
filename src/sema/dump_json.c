@@ -337,7 +337,7 @@ static void dump_expr_lambda_field(FILE *out, int indent, bool last,
                    midpar_lambda_capture_default_to_str(lambda->cap_default));
     dump_bool_field(out, n_indent, false, "implicitly_cap_this",
                     lambda->implicitly_cap_this);
-    dump_type_field(out, n_indent, false, "type_type", &lambda->this_type);
+    dump_type_field(out, n_indent, false, "this_type", &lambda->this_type);
     dump_array_field_start(out, n_indent, "captures");
     for (mid_isize i = 0; i < lambda->captures.len; ++i) {
         bool last = i == lambda->captures.len - 1;
@@ -627,6 +627,12 @@ static void dump_class(const struct midpar_Class *class, int indent, FILE *out)
     dump_bool_field(out, indent, false, "has_def", class->has_def);
     if (class->def_start)
         dump_tok_field(out, indent, false, "def_start", class->def_start);
+
+    dump_bool_field(out, indent, false, "is_closure", class->is_closure);
+    if (class->closure_this_field) {
+        dump_node_ref_field(out, indent, false, "closure_this_field",
+                            MIDPAR_GET_NODE(class->closure_this_field));
+    }
 
     dump_array_field_start(out, indent, "bases");
     int n_indent = indent + 1;

@@ -47,6 +47,11 @@ struct midpar_Class {
                                         // class A {...} x, *y, *const z;
                                         // TODO: add support for func decls too
     const char *name;
+
+    // the field holding the captured this type if the class is a closure,
+    // otherwise NULL.
+    struct midpar_VarDeclInst *closure_this_field;
+
     midlex_TokenIter def_start; // the left curly '{'
     struct midsema_IdentPtr ident;
     enum midpar_ClassType type;

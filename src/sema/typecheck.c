@@ -313,6 +313,25 @@ static struct midpar_Class *get_this_class(
     const struct midsema_Scope *scope, const struct midlex_Token *tok,
     struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags);
 
+static struct midpar_Class *
+get_this_class_from_closure(const struct midpar_Class *closure,
+                            struct midpar_TypeDataQual *out_dquals)
+{
+    // dont log an error cuz closures are implicitly generated anyway from a
+    // lambda anyway, so the error should already have been logged in the
+    // lambda
+    if (!closure->closure_this_field)
+        return nullptr;
+
+    const struct midpar_Type *this_type = &closure->closure_this_field->type;
+
+    assert(midsema_n_indir(this_type) == 1);
+    if (out_dquals)
+        *out_dquals = this_type->dquals.arr[1];
+
+    return &midsema_deref_identptr(&this_type->named)->def->class_;
+}
+
 static struct midpar_Class *get_this_class_from_func(
     const struct midsema_Scope *func_scope, const struct midlex_Token *tok,
     struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
@@ -326,6 +345,9 @@ static struct midpar_Class *get_this_class_from_func(
 
     assert(midpar_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
     struct midpar_Class *class_ = &midpar_func_parent(func)->node->class_;
+
+    if (class_->is_closure)
+        return get_this_class_from_closure(class_, out_dquals);
 
     if (out_dquals) {
         out_dquals->is_const = func->quals.is_const;
