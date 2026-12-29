@@ -514,11 +514,11 @@ static bool apply_copy_init(const struct midpar_Type *dest,
             }
         }
     } else if (non_narrowing) {
-        midsema_apply_non_narrowing_implicit_conv_sequence(
+        return midsema_apply_non_narrowing_implicit_conv_sequence(
             dest, src, true, false, scope, allocs, diags);
     } else {
-        midsema_apply_implicit_conv_sequence(dest, src, true, false, scope,
-                                             allocs, diags);
+        return midsema_apply_implicit_conv_sequence(dest, src, true, false,
+                                                    scope, allocs, diags);
     }
 
     return true;
@@ -1965,6 +1965,20 @@ static void note_lambda_ret_stmts(const struct midpar_ExprLambda *lambda,
     }
 }
 
+static struct mid_Diag
+lambda_ret_not_deducible_from_src(const struct midpar_Type *src,
+                                  const struct midlex_Token *tok)
+{
+    char *src_str = midsema_type_to_str(src, nullptr);
+
+    struct mid_Diag diag = middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can't deduce the return type of a lambda from the type '%s'", src_str);
+
+    free(src_str);
+    return diag;
+}
+
 static void deduce_lambda_ret(struct midpar_Expr *lambda,
                               struct mid_DiagVec *diags)
 {
@@ -1986,7 +2000,14 @@ static void deduce_lambda_ret(struct midpar_Expr *lambda,
     if (all_empty) {
         info->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 0);
     } else if (info->ret_stmts.len == 1) {
-        info->ret = midpar_copy_type(&full->expr->ret);
+        bool failed =
+            !midsema_lvalue_transform(&info->ret, &full->expr->ret, nullptr);
+        if (failed) {
+            midgen_dynpush(diags,
+                           lambda_ret_not_deducible_from_src(
+                               &full->expr->ret, MIDPAR_GET_START(full->expr)));
+            set_err(lambda);
+        }
     } else {
         set_err(lambda);
         midgen_dynpush(diags, middiag_create_simple(

@@ -121,7 +121,7 @@ midgen_dynarray_struct_named(midpar_TypeVec, struct midpar_Type);
 struct midpar_TypeFPtr {
     struct midpar_TypeVec params;
     struct midpar_Type ret;
-    bool has_ellipsis;
+    bool variadic;
 };
 
 struct midpar_TypeArray {

@@ -14,6 +14,7 @@
 #include "parser/expr.h"
 #include "parser/func_decl.h"
 #include "parser/type.h"
+#include "parser/var_decl.h"
 #include "sema/class.h"
 #include "sema/class_lit.h"
 #include "sema/expr.h"
@@ -386,7 +387,7 @@ static void fptr_params_to_str(const struct midpar_TypeFPtr *fptr,
         type_to_str_impl(&fptr->params.arr[i], str, nullptr);
     }
 
-    if (fptr->has_ellipsis)
+    if (fptr->variadic)
         midstr_append(str, ", ...");
 
     midstr_append_char(str, ')');
@@ -1707,7 +1708,7 @@ static bool func_types_are_same(const struct midpar_TypeFunc *a,
 static bool fptr_types_are_same(const struct midpar_TypeFPtr *a,
                                 const struct midpar_TypeFPtr *b)
 {
-    if (a->has_ellipsis != b->has_ellipsis)
+    if (a->variadic != b->variadic)
         return false;
     if (!midsema_types_are_same(&a->ret, &b->ret))
         return false;
@@ -2306,15 +2307,88 @@ success:
     return true;
 }
 
+static struct midpar_Type get_func_fptr(const struct midpar_FuncDecl *func)
+{
+    struct midpar_Type type =
+        midpar_create_simple_type(MIDPAR_TYPESPEC_FPTR, 0);
+
+    type.fptr = mid_calloc(1, sizeof(*type.fptr));
+    type.fptr->variadic = func->variadic;
+    type.fptr->ret = midpar_copy_type(&func->ret);
+
+    for (mid_isize i = 0; i < func->params.len; ++i) {
+        const struct midpar_VarDeclInst *param =
+            func->params.arr[i]->insts.arr[0];
+        midgen_dynpush(&type.fptr->params, midpar_copy_type(&param->type));
+    }
+
+    return type;
+}
+
+static bool func_and_fptr_matches(const struct midpar_FuncDecl *func,
+                                  struct midpar_TypeFPtr *fptr)
+{
+    if (func->variadic != fptr->variadic)
+        return false;
+    if (func->params.len != fptr->params.len)
+        return false;
+
+    if (!midsema_types_are_same(&func->ret, &fptr->ret))
+        return false;
+
+    for (mid_isize i = 0; i < func->params.len; ++i) {
+        const struct midpar_VarDeclInst *param =
+            func->params.arr[i]->insts.arr[0];
+        if (!midsema_types_are_same(&param->type, &fptr->params.arr[i]))
+            return false;
+    }
+
+    return true;
+}
+
+// out_dest                 - required
+static bool conv_func_to_fptr(const struct midpar_TypeFunc *type,
+                              const struct midpar_Type *target,
+                              struct midpar_Type *out_dest)
+{
+    struct midsema_IdentPtrVec overloads =
+        midsema_find_overloads(type->scope, type->name);
+
+    bool target_is_fptr = target && midsema_type_is_fptr(target);
+
+    bool success = false;
+    if (!target_is_fptr && overloads.len == 1) {
+        const struct midsema_Ident *ident =
+            midsema_deref_identptr(&overloads.arr[0]);
+        *out_dest = get_func_fptr(&ident->decl->func_decl);
+        success = true;
+    } else if (target_is_fptr) {
+        for (mid_isize i = 0; i < overloads.len; ++i) {
+            const struct midsema_Ident *ident =
+                midsema_deref_identptr(&overloads.arr[i]);
+
+            if (func_and_fptr_matches(&ident->decl->func_decl, target->fptr)) {
+                success = true;
+                *out_dest = get_func_fptr(&ident->decl->func_decl);
+                break;
+            }
+        }
+    }
+
+    midgen_dyndeinit(&overloads);
+    return success;
+}
+
 // returns:
 // MIDSEMA_TYPE_CONV_EXACT_MATCH    - if the type was unchanged (excluding cv
 //                                    qualifiers).
 // MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH - if the type was modified (like array
 //                                        decay).
 // MIDSEMA_TYPE_CONV_FAILURE        - if the conversion failed.
-// target                   - only used for func to fptr conversion, if NULL
-//                            the func to fptr conversion will fail.
-// out_conv_type            - the converted to type, can NOT be NULL.
+// target                   - only used for func to fptr conversion, if NULL,
+//                            the func to fptr conversion will fail if the
+//                            func is overloaded.
+// out_conv_type            - required, the converted to type.
 static enum midsema_TypeConvRank
 lvalue_transform(const struct midpar_Type *type,
                  const struct midpar_Type *target,
@@ -2323,10 +2397,9 @@ lvalue_transform(const struct midpar_Type *type,
     *out_conv_type = (struct midpar_Type){};
 
     if (midsema_type_is_func(type)) {
-        if (!target || !midsema_type_is_fptr(target))
-            return MIDSEMA_TYPE_CONV_FAILURE;
-        *out_conv_type = midsema_cvref_unqualify_type(target);
-        return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
+        if (conv_func_to_fptr(&type->func, target, out_conv_type))
+            return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;
+        return MIDSEMA_TYPE_CONV_FAILURE;
     } else if (midsema_type_is_array(type)) {
         *out_conv_type = midsema_conv_arr_to_ptr(type);
         return MIDSEMA_TYPE_CONV_ALMOST_EXACT_MATCH;

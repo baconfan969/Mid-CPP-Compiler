@@ -1,3 +1,7 @@
+int non_overloaded(int);
+void overloaded(int);
+char *overloaded(float);
+
 int main()
 {
     // returns void
@@ -18,7 +22,6 @@ int main()
     // [] { return 1; };
 
     // returns int
-    // doesn't work yet
     // [](const int arg) { return arg; };
 
     // "error: can't deduce the return type of a lambda with multiple return
@@ -40,6 +43,7 @@ int main()
     */
 
     // returns void
+    /*
     [] {
         int x = 10;
         float y = 10.f;
@@ -50,4 +54,12 @@ int main()
             }
         };
     };
+    */
+
+    // returns int (*)(int)
+    // [] { return non_overloaded; };
+
+    // "error: can't deduce the return type of a lambda from the type
+    // '<'overloaded' in the root scope>'"
+    [] { return overloaded; };
 }

@@ -553,3 +553,29 @@ void midsema_setup_lambda_def_scope(struct midpar_Expr *lambda,
     if (info->param_scope)
         copy_params_to_scope(info->param_scope, info->body_scope);
 }
+
+static void find_overloads(const struct midsema_Scope *scope, const char *name,
+                           struct midsema_IdentPtrVec *idents)
+{
+    for (mid_isize i = 0; i < scope->idents.len; ++i) {
+        struct midsema_Ident *ident = &scope->idents.arr[i];
+        if (!ident->name || strcmp(ident->name, name))
+            continue;
+
+        if (ident->type == MIDSEMA_IDENTTYPE_FUNC)
+            midgen_dynpush(idents, midsema_create_identptr(ident));
+    }
+
+    if (scope->parent)
+        find_overloads(scope->parent, name, idents);
+}
+
+struct midsema_IdentPtrVec
+midsema_find_overloads(const struct midsema_Scope *scope, const char *name)
+{
+    struct midsema_IdentPtrVec idents = {};
+
+    find_overloads(scope, name, &idents);
+
+    return idents;
+}

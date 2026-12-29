@@ -149,8 +149,9 @@ struct midpar_Type midsema_conv_arr_to_ptr(const struct midpar_Type *arr);
 // conversion to convert src to an rvalue.
 // returns whether or not the transformation could be done.
 // out_dest                 - required.
-// target                   - only used for func to fptr conversion. if NULL
-//                            the func to fptr conversion will fail.
+// target                   - only used for func to fptr conversion. if NULL,
+//                            the func to fptr conversion will fail if the
+//                            function is overloaded.
 bool midsema_lvalue_transform(struct midpar_Type *out_dest,
                               const struct midpar_Type *src,
                               const struct midpar_Type *target);

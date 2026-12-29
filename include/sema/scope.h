@@ -66,6 +66,9 @@ struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
 struct midsema_Ident *
 midsema_find_local_ident(const struct midsema_Scope *scope, const char *name);
 
+struct midsema_IdentPtrVec
+midsema_find_overloads(const struct midsema_Scope *scope, const char *name);
+
 bool midsema_is_type_name(const struct midsema_Scope *scope, const char *name);
 bool midsema_is_namespace_name(const struct midsema_Scope *scope,
                                const char *name);

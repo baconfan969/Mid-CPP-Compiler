@@ -484,7 +484,7 @@ static void set_array_len(struct midpar_TypeArray *arr,
 
 struct midpar_TypeFPtr midpar_copy_fptr_type(const struct midpar_TypeFPtr *fptr)
 {
-    struct midpar_TypeFPtr ret = {.has_ellipsis = fptr->has_ellipsis};
+    struct midpar_TypeFPtr ret = {.variadic = fptr->variadic};
     ret.ret = midpar_copy_type(&fptr->ret);
 
     for (mid_isize i = 0; i < fptr->params.len; ++i)
@@ -679,7 +679,7 @@ parse_fptr_params(midlex_TokenIter param_lparen, midlex_TokenIter *out_end,
 
     for (midlex_TokenIter i = param_lparen + 1; i < param_rparen;) {
         if (i->type == MIDLEX_TOKENTYPE_ELLIPSIS) {
-            res->fptr->has_ellipsis = true;
+            res->fptr->variadic = true;
             if ((++i)->type == MIDLEX_TOKENTYPE_R_PAREN)
                 continue;
 
