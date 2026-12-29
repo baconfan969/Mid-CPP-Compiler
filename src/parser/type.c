@@ -440,6 +440,9 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
     else if (is_longlong)
         ret.spec = make_spec_longlong(ret.spec, is_longlong, diags);
 
+    if (ret.squals.is_constexpr)
+        ret.dquals.arr[0].is_const = true;
+
     if (out_end)
         *out_end = i;
     return ret;

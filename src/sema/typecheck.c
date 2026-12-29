@@ -245,6 +245,9 @@ static void typecheck_expr_via_ident(struct midpar_Expr *expr,
                         : MIDPAR_EXPRVALUE_LVALUE;
 
     assert(midsema_get_ident_type(ident, &expr->ret));
+    expr->ret.lv_ref = false;
+    expr->ret.rv_ref = false;
+    expr->ret.squals = (struct midpar_TypeStorQual){};
 }
 
 static void typecheck_ident_expr(struct midpar_Expr *expr,

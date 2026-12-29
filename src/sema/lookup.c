@@ -15,6 +15,7 @@
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/type.h"
+#include "sema/type_conv.h"
 #include "sort.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -492,9 +493,9 @@ int midsema_cmp_viable_funcs(const struct midpar_FuncDecl *lhs,
             &rhs_param->type, arg, call_scope, allow_user_defined_conv);
 
         if (lhs_rank < rhs_rank)
-            lhs_has_better = true;
-        else if (lhs_rank > rhs_rank)
             rhs_has_better = true;
+        else if (lhs_rank > rhs_rank)
+            lhs_has_better = true;
     }
 
     if (lhs_has_better == rhs_has_better)
