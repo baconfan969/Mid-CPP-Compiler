@@ -6,6 +6,7 @@
 #include "parser/ast.h"
 #include "parser/class.h"
 #include "sema/func.h"
+#include "version.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stddef.h>
@@ -189,10 +190,24 @@ struct mid_Diag middiag_using_this_func_note(const struct midpar_FuncDecl *func)
 const char *middiag_warn_flag_to_str(enum middiag_WarnFlag flag)
 {
     switch (flag) {
+    case MIDDIAG_WARN_PEDANTIC_GENERIC:
+    case MIDDIAG_WARN_PEDANTIC_CXX_11:
+        return "pedantic";
+
     case MIDDIAG_WARN_DUPLICATE_DECL_SPECIFIER:
         return "duplicate-decl-specifier";
 
     case MIDDIAG_WARN_END:
-        MID_CRASH("can't convert MIDDIAG_WARN_END to a string");
+    case MIDDIAG_WARN_PEDANTIC_START:
+    case MIDDIAG_WARN_PEDANTIC_END:
+        MID_CRASH("can't convert warn flag to a string");
+    }
+}
+
+enum middiag_WarnFlag middiag_get_pedantic_flag()
+{
+    switch (midcmd_get_args()->cxx_version) {
+    case MID_CXX_11:
+        return MIDDIAG_WARN_PEDANTIC_CXX_11;
     }
 }

@@ -4,6 +4,7 @@
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "mid_alloc.h"
+#include "version.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -19,6 +20,9 @@ static void print_help_menu(void)
     printf("Usage: mcppc [options] file...\n\n");
     printf("Options:\n");
     printf("\t-h, --help\t\tPrint the help menu\n");
+    printf("\t-W, -Wno\t\tEnable or disable warnings respectively\n");
+    printf("\t-std=<version>, --std=<version>\t\tWhich ISO C++ version to "
+           "target. Currently the only supported target is ISO C++11\n");
     printf("\t--ast <file>\t\tLog the AST of the compilation unit to a file in "
            "an easy to read format\n");
     printf("\t-ast-dump\t\tDump the contents of the AST in JSON\n");
@@ -97,6 +101,32 @@ static void fset_rounding_mode(struct midcmd_Args *args, const char *val)
         print_warn("unknown rounding mode '%s'\n", val);
 }
 
+static void set_language_version(struct midcmd_Args *args, const char *arg)
+{
+    const char *unsupported_str = "%s isn't supported, defaulting to c++11\n";
+
+    if (!strcmp(arg, "c++98"))
+        print_warn(unsupported_str, arg);
+    else if (!strcmp(arg, "c++03"))
+        print_warn(unsupported_str, arg);
+    else if (!strcmp(arg, "c++11"))
+        args->cxx_version = MID_CXX_11;
+    else if (!strcmp(arg, "c++14"))
+        print_warn(unsupported_str, arg);
+    else if (!strcmp(arg, "c++17"))
+        print_warn(unsupported_str, arg);
+    else if (!strcmp(arg, "c++20"))
+        print_warn(unsupported_str, arg);
+    else if (!strcmp(arg, "c++23"))
+        print_warn(unsupported_str, arg);
+    else if (!strcmp(arg, "c++26"))
+        print_warn(unsupported_str, arg);
+    else
+        print_warn("unknown language version '%s', defaulting to c++11\n", arg);
+
+    args->cxx_version = MID_CXX_11;
+}
+
 // returns true if the argument was successfully read, false otherwise
 static bool read_arg_with_eq(struct midcmd_Args *args, const char *arg)
 {
@@ -114,6 +144,8 @@ static bool read_arg_with_eq(struct midcmd_Args *args, const char *arg)
         args->max_constexpr_recursion = strtol(val, nullptr, 0);
     else if (!strcmp(name, "-fconstexpr-steps"))
         args->max_constexpr_steps = strtol(val, nullptr, 0);
+    else if (!strcmp(name, "-std") || !strcmp(name, "--std"))
+        set_language_version(args, val);
     else
         found = false;
 
@@ -147,35 +179,17 @@ find_disabled_flag(const struct middiag_WarnFlagVec *flags,
     return nullptr;
 }
 
-static void disable_warning(struct midcmd_Args *args, const char *arg)
+static void disable_warning_flag(struct midcmd_Args *args,
+                                 enum middiag_WarnFlag flag)
 {
-    const char *flag_str = &arg[sizeof("-Wno-") - 1];
-
-    enum middiag_WarnFlag flag = get_warning_flag(flag_str);
-    if (flag == MIDDIAG_WARN_END) {
-        print_warn("unknown warning flag '%s'\n", flag_str);
-        return;
-    }
-
     // make sure not to add any duplicates
     if (!find_disabled_flag(&args->disabled_warns, flag))
         midgen_dynpush(&args->disabled_warns, flag);
 }
 
-static void enable_warning(struct midcmd_Args *args, const char *arg)
+static void enable_warning_flag(struct midcmd_Args *args,
+                                enum middiag_WarnFlag flag)
 {
-    const char *flag_str = &arg[sizeof("-W") - 1];
-    if (!strcmp(flag_str, "all")) {
-        midgen_dynclear(&args->disabled_warns);
-        return;
-    }
-
-    enum middiag_WarnFlag flag = get_warning_flag(flag_str);
-    if (flag == MIDDIAG_WARN_END) {
-        print_warn("unknown warning flag '%s'\n", flag_str);
-        return;
-    }
-
     enum middiag_WarnFlag *disabled =
         find_disabled_flag(&args->disabled_warns, flag);
     if (!disabled)
@@ -183,6 +197,42 @@ static void enable_warning(struct midcmd_Args *args, const char *arg)
 
     mid_isize idx = disabled - args->disabled_warns.arr;
     midgen_dynremove(&args->disabled_warns, idx);
+}
+
+static void disable_warning(struct midcmd_Args *args, const char *arg)
+{
+    const char *flag_str = &arg[sizeof("-Wno-") - 1];
+
+    if (!strcmp(flag_str, "pedantic")) {
+        disable_warning_flag(args, MIDDIAG_WARN_PEDANTIC_GENERIC);
+    } else {
+        enum middiag_WarnFlag flag = get_warning_flag(flag_str);
+        if (flag == MIDDIAG_WARN_END) {
+            print_warn("unknown warning flag '%s'\n", flag_str);
+            return;
+        }
+
+        disable_warning_flag(args, flag);
+    }
+}
+
+static void enable_warning(struct midcmd_Args *args, const char *arg)
+{
+    const char *flag_str = &arg[sizeof("-W") - 1];
+
+    if (!strcmp(flag_str, "all")) {
+        midgen_dynclear(&args->disabled_warns);
+    } else if (!strcmp(flag_str, "pedantic")) {
+        enable_warning_flag(args, MIDDIAG_WARN_PEDANTIC_GENERIC);
+    } else {
+        enum middiag_WarnFlag flag = get_warning_flag(flag_str);
+        if (flag == MIDDIAG_WARN_END) {
+            print_warn("unknown warning flag '%s'\n", flag_str);
+            return;
+        }
+
+        enable_warning_flag(args, flag);
+    }
 }
 
 static void disable_all_warnings(struct midcmd_Args *args)
@@ -196,9 +246,14 @@ static void disable_all_warnings(struct midcmd_Args *args)
 
 static void set_default_args(struct midcmd_Args *args)
 {
+    midgen_dynpush(&args->disabled_warns, MIDDIAG_WARN_PEDANTIC_GENERIC);
+
     args->fpu.rmode = MIDFLT_ROUND_NEAREST_TIES_EVEN;
+
     args->max_constexpr_recursion = 512;
     args->max_constexpr_steps = 1048576;
+
+    args->cxx_version = MID_CXX_11;
 }
 
 void midcmd_init_args(int argc, const char *const *argv)
@@ -215,6 +270,8 @@ void midcmd_init_args(int argc, const char *const *argv)
             enable_warning(&cmd_args, argv[i]);
         else if (!strcmp(argv[i], "-w"))
             disable_all_warnings(&cmd_args);
+        else if (!strcmp(argv[i], "-pedantic"))
+            enable_warning_flag(&cmd_args, MIDDIAG_WARN_PEDANTIC_GENERIC);
         else if (!strcmp(argv[i], "--ast"))
             cmd_args.ast_out = argv[++i];
         else if (!strcmp(argv[i], "--log-tokens"))

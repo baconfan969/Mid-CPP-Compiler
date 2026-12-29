@@ -13,6 +13,7 @@
 #include "parser/expr_type.h"
 #include "parser/find_twin.h"
 #include "parser/func_decl.h"
+#include "parser/return.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
 #include "sema/expr.h"
@@ -643,12 +644,14 @@ parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
     parse_lambda_capture_list(info, start, &r_sqbracket, allocs, diags);
     midsema_typecheck_lambda_captures(info, scope, diags);
 
+    // the parameter scope is created regardless of whether there's a parameter
+    // list to make it easier to reference a direct child scope of the lambda
+    info->param_scope = midsema_create_scope(scope, lambda_node, allocs,
+                                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
+
     midlex_TokenIter l_paren = r_sqbracket + 1;
     midlex_TokenIter l_curly;
     if (l_paren->type == MIDLEX_TOKENTYPE_L_PAREN) {
-        info->param_scope = midsema_create_scope(scope, lambda_node, allocs,
-                                                 MIDSEMA_SCOPETYPE_FUNC_PARAMS);
-
         midlex_TokenIter r_paren;
         info->params = midpar_parse_func_params(l_paren, &r_paren, lambda_node,
                                                 info->param_scope, true,
@@ -1304,6 +1307,7 @@ static void copy_lambda(struct midpar_ExprLambda *dest,
 
     dest->captures = (struct midpar_LambdaCapturePVec){};
     dest->implicit_caps = (struct midsema_IdentPtrVec){};
+    dest->ret_stmts = (struct midpar_ReturnPVec){};
 
     dest->param_scope =
         midsema_create_scope(dest_scope, MIDPAR_GET_NODE(dest), allocs,

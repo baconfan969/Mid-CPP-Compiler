@@ -3,6 +3,7 @@
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
+#include "ints.h"
 #include "literal.h"
 #include "macros.h"
 #include "parser/allocator.h"
@@ -492,4 +493,24 @@ bool midsema_is_null_pointer_constant(const struct midpar_Expr *expr)
     }
 
     return false;
+}
+
+bool midsema_lambda_captures_this(const struct midpar_ExprLambda *self)
+{
+    if (self->implicitly_cap_this)
+        return true;
+
+    for (mid_isize i = 0; i < self->captures.len; ++i) {
+        if (self->captures.arr[i]->is_this)
+            return true;
+    }
+
+    return false;
+}
+
+struct midsema_Scope *
+midsema_lambda_parent(const struct midpar_ExprLambda *self)
+{
+    assert(self->param_scope);
+    return self->param_scope->parent;
 }

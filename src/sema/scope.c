@@ -13,11 +13,14 @@
 #include "parser/func_decl.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
+#include "sema/expr.h"
+#include "sema/func.h"
 #include "sema/ident.h"
 #include "sema/storage_duration.h"
 #include "sema/template.h"
 #include "sema/type.h"
 #include "sema/typecheck.h"
+#include "sema/var.h"
 #include <string.h>
 
 void midsema_scope_deinit(struct midsema_Scope *self)
@@ -177,6 +180,139 @@ midsema_find_local_ident(const struct midsema_Scope *scope, const char *name)
     return ident;
 }
 
+static struct mid_Diag
+this_outside_nonstatic_method_err(const struct midlex_Token *tok)
+{
+    return middiag_create_simple(
+        MIDDIAG_TYPE_ERROR, tok,
+        "can't use 'this' outside of a non-static member function");
+}
+
+static struct mid_Diag
+implicitly_capture_this_err(const struct midlex_Token *tok)
+{
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "can't implicitly capture 'this'");
+}
+
+static struct midpar_Class *
+get_this_class_from_closure(const struct midpar_Class *closure,
+                            struct midpar_TypeDataQual *out_dquals)
+{
+    // dont log an error cuz closures are implicitly generated anyway from a
+    // lambda anyway, so the error should already have been logged in the
+    // lambda
+    if (!closure->closure_this_field)
+        return nullptr;
+
+    const struct midpar_Type *this_type = &closure->closure_this_field->type;
+
+    assert(midsema_n_indir(this_type) == 1);
+    if (out_dquals)
+        *out_dquals = this_type->dquals.arr[1];
+
+    return &midsema_deref_identptr(&this_type->named)->def->class_;
+}
+
+static struct midpar_Class *get_this_class_from_func(
+    const struct midsema_Scope *func_scope, const struct midlex_Token *tok,
+    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
+{
+    const struct midpar_FuncDecl *func = &func_scope->node->func_decl;
+    if (MIDPAR_GET_ERR(func) || !midsema_func_is_method(func) ||
+        func->ret.squals.is_static) {
+        if (diags)
+            midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
+        return nullptr;
+    }
+
+    assert(midpar_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
+    struct midpar_Class *class_ = &midpar_func_parent(func)->node->class_;
+
+    if (class_->is_closure)
+        return get_this_class_from_closure(class_, out_dquals);
+
+    if (out_dquals) {
+        out_dquals->is_const = func->quals.is_const;
+        out_dquals->is_volatile = func->quals.is_volatile;
+    }
+    return class_;
+}
+
+static struct midpar_Class *
+lambda_captured_this_class(struct midpar_ExprLambda *lambda,
+                           struct midpar_TypeDataQual *out_dquals)
+{
+    if (out_dquals)
+        *out_dquals = lambda->this_type.dquals.arr[1];
+    return &midsema_deref_identptr(&lambda->this_type.named)->def->class_;
+}
+
+static struct midpar_Class *
+get_this_class_from_lambda(const struct midsema_Scope *lambda_scope,
+                           const struct midlex_Token *tok,
+                           struct midpar_TypeDataQual *out_dquals,
+                           struct mid_DiagVec *diags, bool add_implicit_capture)
+{
+    struct midpar_Expr *lambda_expr = &lambda_scope->node->expr;
+    assert(lambda_expr->type == MIDPAR_EXPRTYPE_LAMBDA);
+    struct midpar_ExprLambda *lambda = &lambda_expr->info.lambda;
+
+    if (midsema_lambda_captures_this(lambda)) {
+        return lambda_captured_this_class(lambda, out_dquals);
+    } else if (lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+        if (diags)
+            midgen_dynpush(diags, implicitly_capture_this_err(tok));
+        return nullptr;
+    } else {
+        struct midpar_TypeDataQual dquals;
+        struct midpar_Class *class = midsema_get_this_class(
+            lambda_scope->parent, tok, &dquals, diags, add_implicit_capture);
+        if (out_dquals)
+            *out_dquals = dquals;
+
+        if (class && add_implicit_capture) {
+            lambda->implicitly_cap_this = true;
+            lambda->this_type = midpar_create_class_type(class);
+            midgen_dynpush(&lambda->this_type.dquals, dquals);
+        }
+        return class;
+    }
+}
+
+struct midpar_Class *
+midsema_get_this_class(const struct midsema_Scope *scope,
+                       const struct midlex_Token *tok,
+                       struct midpar_TypeDataQual *out_dquals,
+                       struct mid_DiagVec *diags, bool add_implicit_capture)
+{
+    enum midsema_ScopeType search[] = {MIDSEMA_SCOPETYPE_FUNC,
+                                       MIDSEMA_SCOPETYPE_FUNC_PARAMS,
+                                       MIDSEMA_SCOPETYPE_CLASS};
+    const struct midsema_Scope *func_scope =
+        midsema_closest_scope_of_type_const(scope, search, MID_SARRLEN(search));
+    if (!func_scope) {
+        return nullptr;
+    } else if (func_scope->type != MIDSEMA_SCOPETYPE_FUNC &&
+               func_scope->type != MIDSEMA_SCOPETYPE_FUNC_PARAMS) {
+        return nullptr;
+    }
+
+    if (!func_scope) {
+        if (diags)
+            midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
+        return nullptr;
+    }
+
+    if (func_scope->node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
+        return get_this_class_from_func(func_scope, tok, out_dquals, diags);
+    } else {
+        assert(func_scope->node->type == MIDPAR_ASTNODETYPE_EXPR);
+        return get_this_class_from_lambda(func_scope, tok, out_dquals, diags,
+                                          add_implicit_capture);
+    }
+}
+
 // is scope a lambda's body or parameter scope
 static bool scope_is_lambda(const struct midsema_Scope *scope)
 {
@@ -202,23 +338,53 @@ static void mark_as_implicitly_captured(struct midsema_Ident *ident,
     midgen_dynpush(&lambda->implicit_caps, midsema_create_identptr(ident));
 }
 
+static bool can_fetch_field_in_lambda(const struct midpar_VarDeclInst *field,
+                                      struct midpar_ExprLambda *lambda)
+{
+    const struct midpar_Class *class = midsema_get_field_parent(field);
+    if (!class)
+        return false;
+
+    struct midpar_TypeDataQual this_dquals;
+    const struct midpar_Class *this =
+        midsema_get_this_class(lambda->param_scope, MIDPAR_GET_START(lambda),
+                               &this_dquals, nullptr, false);
+    if (!this)
+        return false;
+
+    if (!midsema_are_identptrs_eq(&class->ident, &this->ident))
+        return false;
+
+    if (!midsema_lambda_captures_this(lambda) &&
+        lambda->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+        lambda->implicitly_cap_this = true;
+        lambda->this_type = midpar_create_class_type(this);
+        midgen_dynpush(&lambda->this_type.dquals, this_dquals);
+    }
+
+    return true;
+}
+
 static bool can_fetch_outside_ident_in_lambda(struct midsema_Ident *ident,
-                                              struct midpar_Expr *lambda)
+                                              struct midpar_ExprLambda *lambda)
 {
     if (MIDPAR_GET_ERR(lambda))
         return true;
-
-    struct midpar_ExprLambda *info = &lambda->info.lambda;
 
     if (ident->type != MIDSEMA_IDENTTYPE_VAR)
         return true;
 
     const struct midpar_VarDeclInst *var = &ident->decl->var_inst;
+    if (MIDPAR_GET_ERR(var))
+        return false;
     if (var->flags.storage != MIDSEMA_STORAGE_DURATION_AUTO)
         return true;
 
-    for (mid_isize i = 0; i < info->captures.len; ++i) {
-        const struct midpar_LambdaCapture *cap = info->captures.arr[i];
+    if (midsema_var_is_class_field(var))
+        return can_fetch_field_in_lambda(var, lambda);
+
+    for (mid_isize i = 0; i < lambda->captures.len; ++i) {
+        const struct midpar_LambdaCapture *cap = lambda->captures.arr[i];
         if (MIDPAR_GET_ERR(cap) || cap->is_this)
             continue;
 
@@ -228,8 +394,8 @@ static bool can_fetch_outside_ident_in_lambda(struct midsema_Ident *ident,
             return true;
     }
 
-    if (info->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
-        mark_as_implicitly_captured(ident, info);
+    if (lambda->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+        mark_as_implicitly_captured(ident, lambda);
         return true;
     }
 
@@ -250,7 +416,7 @@ struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
 
         if (scope_is_lambda(scope)) {
             struct midpar_Expr *lambda = &scope->node->expr;
-            if (!can_fetch_outside_ident_in_lambda(ident, lambda))
+            if (!can_fetch_outside_ident_in_lambda(ident, &lambda->info.lambda))
                 return nullptr;
         }
 

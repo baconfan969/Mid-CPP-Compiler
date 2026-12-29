@@ -122,6 +122,20 @@ void midsema_setup_lambda_def_scope(struct midpar_ExprLambda *lambda,
                                     struct midsema_Scope *parent,
                                     struct midpar_Allocators *allocs);
 
+// returns the class "this" refers to. if "this" can't be accessed in the scope,
+// an appropriate error is logged and the function returns NULL
+// tok                      - the token to refer to for diagnostics.
+// out_dquals               - optional, the data qualifiers of "*this" in
+//                            the scope.
+// diags                    - optional.
+// add_implicit_capture     - should "this" be added to the implicit capture
+//                            lists of lambdas along the way as needed?
+struct midpar_Class *
+midsema_get_this_class(const struct midsema_Scope *scope,
+                       const struct midlex_Token *tok,
+                       struct midpar_TypeDataQual *out_dquals,
+                       struct mid_DiagVec *diags, bool add_implicit_capture);
+
 #ifdef __cplusplus
 }
 #endif

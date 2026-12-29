@@ -46,6 +46,9 @@ static void typecheck_expr(struct midpar_Expr *expr,
 static void set_err(struct midpar_Expr *expr)
 {
     MIDPAR_GET_ERR(expr) = true;
+
+    midpar_type_deinit(&expr->ret);
+    expr->ret = midpar_create_unknown_type();
 }
 
 bool midsema_node_creates_new_type(const struct midpar_ASTNode *node)
@@ -275,152 +278,6 @@ static void typecheck_ident_expr(struct midpar_Expr *expr,
         midsema_add_this_memb_sel(expr, scope, allocs);
 }
 
-static struct mid_Diag
-this_outside_nonstatic_method_err(const struct midlex_Token *tok)
-{
-    return middiag_create_simple(
-        MIDDIAG_TYPE_ERROR, tok,
-        "can't use 'this' outside of a non-static member function");
-}
-
-static struct mid_Diag
-implicitly_capture_this_err(const struct midlex_Token *tok)
-{
-    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
-                                 "can't implicitly capture 'this'");
-}
-
-static struct midpar_LambdaCapture *
-get_this_capture(const struct midpar_LambdaCapturePVec *captures)
-{
-    for (mid_isize i = 0; i < captures->len; ++i) {
-        if (MIDPAR_GET_ERR(captures->arr[i]))
-            continue;
-
-        if (captures->arr[i]->is_this)
-            return captures->arr[i];
-    }
-
-    return nullptr;
-}
-
-// returns the class "this" refers to. if "this" can't be accessed in the scope,
-// an appropriate error is logged and the function returns NULL
-// tok                      - the token to refer to for diagnostics.
-// out_dquals               - optional, the data qualifiers of the class in
-//                            the scope.
-static struct midpar_Class *get_this_class(
-    const struct midsema_Scope *scope, const struct midlex_Token *tok,
-    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags);
-
-static struct midpar_Class *
-get_this_class_from_closure(const struct midpar_Class *closure,
-                            struct midpar_TypeDataQual *out_dquals)
-{
-    // dont log an error cuz closures are implicitly generated anyway from a
-    // lambda anyway, so the error should already have been logged in the
-    // lambda
-    if (!closure->closure_this_field)
-        return nullptr;
-
-    const struct midpar_Type *this_type = &closure->closure_this_field->type;
-
-    assert(midsema_n_indir(this_type) == 1);
-    if (out_dquals)
-        *out_dquals = this_type->dquals.arr[1];
-
-    return &midsema_deref_identptr(&this_type->named)->def->class_;
-}
-
-static struct midpar_Class *get_this_class_from_func(
-    const struct midsema_Scope *func_scope, const struct midlex_Token *tok,
-    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
-{
-    const struct midpar_FuncDecl *func = &func_scope->node->func_decl;
-    if (MIDPAR_GET_ERR(func) || !midsema_func_is_method(func) ||
-        func->ret.squals.is_static) {
-        midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
-        return nullptr;
-    }
-
-    assert(midpar_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
-    struct midpar_Class *class_ = &midpar_func_parent(func)->node->class_;
-
-    if (class_->is_closure)
-        return get_this_class_from_closure(class_, out_dquals);
-
-    if (out_dquals) {
-        out_dquals->is_const = func->quals.is_const;
-        out_dquals->is_volatile = func->quals.is_volatile;
-    }
-    return class_;
-}
-
-static struct midpar_Class *
-lambda_captured_this_class(struct midpar_ExprLambda *lambda,
-                           struct midpar_TypeDataQual *out_dquals)
-{
-    if (out_dquals)
-        *out_dquals = lambda->this_type.dquals.arr[1];
-    return &midsema_deref_identptr(&lambda->this_type.named)->def->class_;
-}
-
-static struct midpar_Class *get_this_class_from_lambda(
-    const struct midsema_Scope *lambda_scope, const struct midlex_Token *tok,
-    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
-{
-    struct midpar_Expr *lambda_expr = &lambda_scope->node->expr;
-    assert(lambda_expr->type == MIDPAR_EXPRTYPE_LAMBDA);
-    struct midpar_ExprLambda *lambda = &lambda_expr->info.lambda;
-
-    if (lambda->implicitly_cap_this)
-        return lambda_captured_this_class(lambda, out_dquals);
-
-    const struct midpar_LambdaCapture *cap =
-        get_this_capture(&lambda->captures);
-    if (cap) {
-        return lambda_captured_this_class(lambda, out_dquals);
-    } else if (lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
-        midgen_dynpush(diags, implicitly_capture_this_err(tok));
-        return nullptr;
-    } else {
-        struct midpar_TypeDataQual dquals;
-        struct midpar_Class *class =
-            get_this_class(lambda_scope->parent, tok, &dquals, diags);
-        if (out_dquals)
-            *out_dquals = dquals;
-
-        if (class) {
-            lambda->implicitly_cap_this = true;
-            lambda->this_type = midpar_create_class_type(class);
-            midgen_dynpush(&lambda->this_type.dquals, dquals);
-        }
-        return class;
-    }
-}
-
-static struct midpar_Class *get_this_class(
-    const struct midsema_Scope *scope, const struct midlex_Token *tok,
-    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
-{
-    enum midsema_ScopeType search[] = {MIDSEMA_SCOPETYPE_FUNC,
-                                       MIDSEMA_SCOPETYPE_FUNC_PARAMS};
-    const struct midsema_Scope *func_scope =
-        midsema_closest_scope_of_type_const(scope, search, MID_SARRLEN(search));
-
-    if (!func_scope) {
-        midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
-        return nullptr;
-    }
-
-    if (func_scope->node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
-        return get_this_class_from_func(func_scope, tok, out_dquals, diags);
-    } else {
-        assert(func_scope->node->type == MIDPAR_ASTNODETYPE_EXPR);
-        return get_this_class_from_lambda(func_scope, tok, out_dquals, diags);
-    }
-}
-
 static void typecheck_this_expr(struct midpar_Expr *expr,
                                 const struct midsema_Scope *scope,
                                 struct mid_DiagVec *diags)
@@ -431,8 +288,8 @@ static void typecheck_this_expr(struct midpar_Expr *expr,
     expr->valtype = MIDPAR_EXPRVALUE_PRVALUE;
 
     struct midpar_TypeDataQual dquals;
-    const struct midpar_Class *class_ =
-        get_this_class(scope, MIDPAR_GET_START(expr), &dquals, diags);
+    const struct midpar_Class *class_ = midsema_get_this_class(
+        scope, MIDPAR_GET_START(expr), &dquals, diags, true);
     if (!class_) {
         set_err(expr);
         return;
@@ -2050,6 +1907,14 @@ lambda_ret_not_deducible_from_src(const struct midpar_Type *src,
     return diag;
 }
 
+static struct mid_Diag
+mulitple_stmts_in_lambda_w_deduced_ret_type_warn(const struct midlex_Token *tok)
+{
+    return middiag_create_warn(MIDDIAG_WARN_PEDANTIC_CXX_11, tok,
+                               "ISO C++11 doesn't support deducing the return "
+                               "type of a lambda with multiple statements");
+}
+
 static void deduce_lambda_ret(struct midpar_ExprLambda *lambda,
                               struct mid_DiagVec *diags)
 {
@@ -2066,10 +1931,14 @@ static void deduce_lambda_ret(struct midpar_ExprLambda *lambda,
         full = ret_stmt;
     }
 
+    bool failed = false;
     if (all_empty) {
         lambda->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 0);
+    } else if (lambda->ret_stmts.len == 1 &&
+               midsema_type_is_void(&full->expr->ret)) {
+        lambda->ret = midpar_create_simple_type(MIDPAR_TYPESPEC_VOID, 0);
     } else if (lambda->ret_stmts.len == 1) {
-        bool failed =
+        failed =
             !midsema_lvalue_transform(&lambda->ret, &full->expr->ret, nullptr);
         if (failed) {
             midgen_dynpush(diags,
@@ -2078,12 +1947,18 @@ static void deduce_lambda_ret(struct midpar_ExprLambda *lambda,
             MIDPAR_GET_ERR(lambda) = true;
         }
     } else {
+        failed = true;
         MIDPAR_GET_ERR(lambda) = true;
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(lambda),
                                   "can't deduce the return type of a lambda "
                                   "with multiple return statements"));
         note_lambda_ret_stmts(lambda, diags);
+    }
+
+    if (!failed && lambda->ret_stmts.len == 1 && lambda->body.len > 1) {
+        midgen_dynpush(diags, mulitple_stmts_in_lambda_w_deduced_ret_type_warn(
+                                  MIDPAR_GET_START(lambda)));
     }
 }
 
@@ -3801,8 +3676,8 @@ static void typecheck_lambda_capture_this(struct midpar_LambdaCapture *cap,
                                           struct mid_DiagVec *diags)
 {
     struct midpar_TypeDataQual dquals;
-    const struct midpar_Class *class =
-        get_this_class(scope, MIDPAR_GET_START(cap), &dquals, diags);
+    const struct midpar_Class *class = midsema_get_this_class(
+        scope, MIDPAR_GET_START(cap), &dquals, diags, true);
     if (!class) {
         MIDPAR_GET_ERR(cap) = true;
         return;

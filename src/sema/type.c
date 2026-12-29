@@ -448,6 +448,11 @@ static void type_declarator_to_str_impl(const struct midpar_Type *type,
 static void type_to_str_impl(const struct midpar_Type *type,
                              struct mid_Dynstr *str, const char *decl_name)
 {
+    if (type->spec == MIDPAR_TYPESPEC_INVALID) {
+        midstr_append(str, midsema_typespec_to_str(MIDPAR_TYPESPEC_INVALID));
+        return;
+    }
+
     type_base_to_str_impl(type, str, false);
 
     midstr_append_char(str, ' ');

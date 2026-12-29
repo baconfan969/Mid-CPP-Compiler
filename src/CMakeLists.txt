@@ -54,6 +54,7 @@ add_library(mcppc-lib
     sort.c
     types.c
     utf8.c
+    version.c
 )
 
 add_executable(mcppc main.c)

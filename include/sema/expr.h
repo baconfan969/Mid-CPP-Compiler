@@ -50,6 +50,10 @@ bool midsema_expr_uses_extra_node(enum midpar_ExprType type);
 
 bool midsema_is_root_of_expr_tree(const struct midpar_Expr *self);
 
+bool midsema_lambda_captures_this(const struct midpar_ExprLambda *self);
+struct midsema_Scope *
+midsema_lambda_parent(const struct midpar_ExprLambda *self);
+
 // replaces src with an implicit cast from src to (cvref unqualified if rank
 // is not MIDSEMA_TYPE_CONV_REF_ALMOST_EXACT_MATCH) dest.
 // conv                 - if the cast uses a user-declared function, conv is the

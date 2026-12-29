@@ -2,6 +2,7 @@
 
 #include "apfloat.h"
 #include "diag.h"
+#include "version.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,16 +21,22 @@ struct midcmd_FPUArgs {
 };
 
 struct midcmd_Args {
-    struct midcmd_FPUArgs fpu;
     struct middiag_WarnFlagVec disabled_warns;
+
+    struct midcmd_FPUArgs fpu;
+
     const char *src;
     const char *ast_out;
     const char *asm_out;
+
     bool log_tokens;
     bool log_symbols;
     bool dump_ast;
+
     int max_constexpr_recursion;
     int32_t max_constexpr_steps;
+
+    enum mid_CXXVersion cxx_version;
 };
 
 void midcmd_init_args(int argc, const char *const *argv);

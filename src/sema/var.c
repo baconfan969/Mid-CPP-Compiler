@@ -56,6 +56,14 @@ bool midsema_var_is_class_field(const struct midpar_VarDeclInst *self)
     return ident->parent->type == MIDSEMA_SCOPETYPE_CLASS;
 }
 
+struct midpar_Class *
+midsema_get_field_parent(const struct midpar_VarDeclInst *self)
+{
+    const struct midsema_Ident *ident = midsema_deref_identptr(&self->ident);
+    assert(ident->parent->type == MIDSEMA_SCOPETYPE_CLASS);
+    return &ident->parent->node->class_;
+}
+
 bool midsema_var_is_func_param(const struct midpar_VarDeclInst *self)
 {
     if (midsema_is_identptr_null(&self->ident))

@@ -4,19 +4,15 @@
 #include "apint.h"
 #include "cmd.h"
 #include "diag.h"
-#include "generics/dynarray.h"
 #include "ints.h"
 #include "lexer/token.h"
 #include "lexer/tokenize.h"
 #include "literal.h"
 #include "mid_alloc.h"
-#include "parser/allocator.h"
 #include "parser/ast.h"
 #include "parser/ast_log.h"
-#include "parser/type.h"
 #include "position.h"
 #include "sema/dump_json.h"
-#include "sema/scope.h"
 #include "symbol.h"
 #include "types.h"
 #include <assert.h>
@@ -58,8 +54,11 @@ static bool is_warn_disabled(enum middiag_WarnFlag flag)
         &midcmd_get_args()->disabled_warns;
 
     for (mid_isize i = 0; i < disabled->len; ++i) {
-        if (disabled->arr[i] == flag)
+        if (disabled->arr[i] == flag) {
             return true;
+        } else if (disabled->arr[i] == MIDDIAG_WARN_PEDANTIC_GENERIC) {
+            return flag == middiag_get_pedantic_flag();
+        }
     }
 
     return false;

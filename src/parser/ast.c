@@ -89,6 +89,11 @@ void midpar_copy_node(struct midpar_ASTNode *dest,
                       struct midpar_Allocators *allocs,
                       struct mid_DiagVec *diags)
 {
+    if (src->err) {
+        *dest = (struct midpar_ASTNode){.err = true};
+        return;
+    }
+
     *dest = *src;
     dest->parent = dest_parent;
 

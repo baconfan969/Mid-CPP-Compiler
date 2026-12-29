@@ -11,7 +11,15 @@ struct midpar_FuncDecl;
 
 // gcc / clang style warning flags
 enum middiag_WarnFlag {
+    MIDDIAG_WARN_PEDANTIC_START,
+    MIDDIAG_WARN_PEDANTIC_GENERIC, // the current mid_CXXVersion is used to
+                                   // determine what version this corresponds
+                                   // to
+    MIDDIAG_WARN_PEDANTIC_CXX_11,
+    MIDDIAG_WARN_PEDANTIC_END,
+
     MIDDIAG_WARN_DUPLICATE_DECL_SPECIFIER,
+
     MIDDIAG_WARN_END, // unused, just marks the end of the enum so it can be
                       // iterated over.
 };
@@ -19,6 +27,7 @@ midgen_dynarray_struct_named(middiag_WarnFlagVec, enum middiag_WarnFlag);
 
 // doesn't add the "-W" prefix
 const char *middiag_warn_flag_to_str(enum middiag_WarnFlag flag);
+enum middiag_WarnFlag middiag_get_pedantic_flag();
 
 enum middiag_Type {
     MIDDIAG_TYPE_ERROR,

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "parser/class.h"
 #include "parser/var_decl.h"
 
 #ifdef __cplusplus
@@ -16,6 +17,9 @@ bool midsema_var_is_const(const struct midpar_VarDeclInst *self);
 bool midsema_var_is_volatile(const struct midpar_VarDeclInst *self);
 
 bool midsema_var_is_class_field(const struct midpar_VarDeclInst *self);
+struct midpar_Class *
+midsema_get_field_parent(const struct midpar_VarDeclInst *self);
+
 bool midsema_var_is_func_param(const struct midpar_VarDeclInst *self);
 
 // returns whether or not the initialization succeeded.
