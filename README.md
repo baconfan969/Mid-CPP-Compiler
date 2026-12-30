@@ -64,8 +64,9 @@ Here's a brief overfiew of all of them:
 * midgen_*        - Generic data types
 * midlex_*        - The lexer
 * midlit_*        - Stuff related to literals
+* midast_*        - The AST
 * midpar_*        - The parser
-* midsema_*       - Semantic analysis stuff
+* midsema_*       - The semantic analyser
 * midsymb_*       - The symbol table
 * midtype_*       - Info about C++ data types
 * midutf8_*       - UTF8 stuff
