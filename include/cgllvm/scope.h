@@ -14,7 +14,7 @@ midgen_dynarray_struct_named(midllvm_ScopePVec, struct midllvm_Scope *);
 struct midllvm_Scope {
     struct midllvm_ScopePVec childs;
     struct midllvm_Scope *parent;
-    const struct midpar_ASTNode *node;
+    const struct midast_Node *node;
     struct midllvm_IdentVec idents;
     mid_isize ident_idx; // refers to an ident in parent->idents.
                          // func scopes refer to the identifier holding the

@@ -1,4 +1,13 @@
 #include "sema/class.h"
+#include "ast/allocator.h"
+#include "ast/ast.h"
+#include "ast/ast_vec.h"
+#include "ast/class.h"
+#include "ast/expr.h"
+#include "ast/expr_kind.h"
+#include "ast/func_decl.h"
+#include "ast/type.h"
+#include "ast/var_decl.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -7,15 +16,6 @@
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
-#include "parser/allocator.h"
-#include "parser/ast.h"
-#include "parser/astvec.h"
-#include "parser/class.h"
-#include "parser/expr.h"
-#include "parser/expr_type.h"
-#include "parser/func_decl.h"
-#include "parser/type.h"
-#include "parser/var_decl.h"
 #include "sema/class_lit.h"
 #include "sema/expr_eval.h"
 #include "sema/func.h"
@@ -30,10 +30,9 @@
 #include <stddef.h>
 #include <string.h>
 
-mid_isize midsema_class_n_nonstatic_dfields(const struct midpar_Class *self)
+mid_isize midsema_class_n_nonstatic_dfields(const struct midast_Class *self)
 {
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     mid_isize n = dfields.len;
 
@@ -41,24 +40,24 @@ mid_isize midsema_class_n_nonstatic_dfields(const struct midpar_Class *self)
     return n;
 }
 
-bool midsema_class_can_access_field(enum midpar_ClassAccess access,
-                                    enum midpar_ClassAccess priviledge)
+bool midsema_class_can_access_field(enum midast_ClassAccess access,
+                                    enum midast_ClassAccess priviledge)
 {
     switch (access) {
-    case MIDPAR_CLASSACCESS_PRIVATE:
-        return priviledge == MIDPAR_CLASSACCESS_PRIVATE;
+    case MIDAST_CLASSACCESS_PRIVATE:
+        return priviledge == MIDAST_CLASSACCESS_PRIVATE;
 
-    case MIDPAR_CLASSACCESS_PROTECTED:
-        return priviledge == MIDPAR_CLASSACCESS_PRIVATE ||
-               priviledge == MIDPAR_CLASSACCESS_PROTECTED;
+    case MIDAST_CLASSACCESS_PROTECTED:
+        return priviledge == MIDAST_CLASSACCESS_PRIVATE ||
+               priviledge == MIDAST_CLASSACCESS_PROTECTED;
 
-    case MIDPAR_CLASSACCESS_PUBLIC:
+    case MIDAST_CLASSACCESS_PUBLIC:
         return true;
     }
 }
 
-bool midsema_class_inherits_from_base(const struct midpar_Class *self,
-                                      const struct midpar_Class *base)
+bool midsema_class_inherits_from_base(const struct midast_Class *self,
+                                      const struct midast_Class *base)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (self->bases.arr[i] == base)
@@ -70,8 +69,8 @@ bool midsema_class_inherits_from_base(const struct midpar_Class *self,
     return false;
 }
 
-enum midpar_ClassAccess
-midsema_class_get_priviledge(const struct midpar_Class *self,
+enum midast_ClassAccess
+midsema_class_get_priviledge(const struct midast_Class *self,
                              const struct midsema_Scope *scope)
 {
     scope = midsema_closest_rnce_scope_const(scope);
@@ -85,22 +84,21 @@ midsema_class_get_priviledge(const struct midpar_Class *self,
 
         assert(scope->type == MIDSEMA_SCOPETYPE_CLASS);
 
-        if (midpar_class_scope(self) == scope)
-            return MIDPAR_CLASSACCESS_PRIVATE;
+        if (midast_class_scope(self) == scope)
+            return MIDAST_CLASSACCESS_PRIVATE;
 
-        const struct midpar_Class *scope_class = &scope->node->class_;
+        const struct midast_Class *scope_class = &scope->node->class_;
         if (midsema_class_inherits_from_base(scope_class, self))
-            return MIDPAR_CLASSACCESS_PROTECTED;
+            return MIDAST_CLASSACCESS_PROTECTED;
     }
 
-    return MIDPAR_CLASSACCESS_PUBLIC;
+    return MIDAST_CLASSACCESS_PUBLIC;
 }
 
-const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
+const char *midsema_class_nonstatic_dfield_name(const struct midast_Class *self,
                                                 mid_isize idx)
 {
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     const char *name = dfields.arr[idx]->name;
 
@@ -108,14 +106,13 @@ const char *midsema_class_nonstatic_dfield_name(const struct midpar_Class *self,
     return name;
 }
 
-mid_isize midsema_class_nonstatic_dfield_idx(const struct midpar_Class *self,
+mid_isize midsema_class_nonstatic_dfield_idx(const struct midast_Class *self,
                                              const char *name)
 {
     if (!name)
         return -1;
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     mid_isize i;
     for (i = 0; i < dfields.len; ++i) {
@@ -129,14 +126,14 @@ mid_isize midsema_class_nonstatic_dfield_idx(const struct midpar_Class *self,
     return i;
 }
 
-static const struct midpar_ASTNode *
-get_base_child_const(const struct midpar_Class *parent,
-                     const struct midpar_ASTNode *child)
+static const struct midast_Node *
+get_base_child_const(const struct midast_Class *parent,
+                     const struct midast_Node *child)
 {
-    if (child->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
-        assert(child->parent->type == MIDPAR_ASTNODETYPE_CLASS);
+    if (child->kind == MIDAST_NODE_VAR_DECL) {
+        assert(child->parent->kind == MIDAST_NODE_CLASS);
 
-        if (child->parent != MIDPAR_GET_NODE(parent)) {
+        if (child->parent != MIDAST_GET_NODE(parent)) {
             // child is part of a nested class with a built in var decl like
             // this:
             // class Parent {
@@ -145,15 +142,15 @@ get_base_child_const(const struct midpar_Class *parent,
             //     } child;
             // };
             child = child->parent;
-            assert(child->parent == MIDPAR_GET_NODE(parent));
+            assert(child->parent == MIDAST_GET_NODE(parent));
         }
     }
 
     return child;
 }
 
-bool midsema_class_is_field_pub(const struct midpar_Class *self,
-                                const struct midpar_ASTNode *child)
+bool midsema_class_is_field_pub(const struct midast_Class *self,
+                                const struct midast_Node *child)
 {
     child = get_base_child_const(self, child);
 
@@ -165,8 +162,8 @@ bool midsema_class_is_field_pub(const struct midpar_Class *self,
     return false;
 }
 
-bool midsema_class_is_field_priv(const struct midpar_Class *self,
-                                 const struct midpar_ASTNode *child)
+bool midsema_class_is_field_priv(const struct midast_Class *self,
+                                 const struct midast_Node *child)
 {
     child = get_base_child_const(self, child);
 
@@ -178,8 +175,8 @@ bool midsema_class_is_field_priv(const struct midpar_Class *self,
     return false;
 }
 
-bool midsema_class_is_field_prot(const struct midpar_Class *self,
-                                 const struct midpar_ASTNode *child)
+bool midsema_class_is_field_prot(const struct midast_Class *self,
+                                 const struct midast_Node *child)
 {
     child = get_base_child_const(self, child);
 
@@ -191,25 +188,25 @@ bool midsema_class_is_field_prot(const struct midpar_Class *self,
     return false;
 }
 
-enum midpar_ClassAccess
-midsema_class_field_access(const struct midpar_Class *self,
-                           const struct midpar_ASTNode *child)
+enum midast_ClassAccess
+midsema_class_field_access(const struct midast_Class *self,
+                           const struct midast_Node *child)
 {
     if (midsema_class_is_field_pub(self, child))
-        return MIDPAR_CLASSACCESS_PUBLIC;
+        return MIDAST_CLASSACCESS_PUBLIC;
     else if (midsema_class_is_field_priv(self, child))
-        return MIDPAR_CLASSACCESS_PRIVATE;
+        return MIDAST_CLASSACCESS_PRIVATE;
     else if (midsema_class_is_field_prot(self, child))
-        return MIDPAR_CLASSACCESS_PROTECTED;
+        return MIDAST_CLASSACCESS_PROTECTED;
     else
         MID_CRASH("child isn't in class");
 }
 
-static struct midpar_VarDeclInst *
-class_decl_of_name(const struct midpar_Class *class, const char *name)
+static struct midast_VarDecl *
+class_decl_of_name(const struct midast_Class *class, const char *name)
 {
     for (mid_isize i = 0; i < class->decl_list.len; ++i) {
-        struct midpar_VarDeclInst *var = class->decl_list.arr[i];
+        struct midast_VarDecl *var = class->decl_list.arr[i];
 
         if (!strcmp(var->name, name))
             return var;
@@ -218,8 +215,8 @@ class_decl_of_name(const struct midpar_Class *class, const char *name)
     return nullptr;
 }
 
-struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
-                                                const char *name)
+struct midast_Node *midsema_class_find_field(const struct midast_Class *self,
+                                             const char *name)
 {
     // FIXME: check fields of anonymous union children
 
@@ -229,16 +226,16 @@ struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         auto child = self->childs.arr[i];
 
-        if (child->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST) {
-            struct midpar_VarDeclInst *inst = &child->var_inst;
+        if (child->kind == MIDAST_NODE_VAR_DECL) {
+            struct midast_VarDecl *inst = &child->var_decl;
             if (inst->name && !strcmp(inst->name, name))
-                return MIDPAR_GET_NODE(inst);
-        } else if (child->type == MIDPAR_ASTNODETYPE_CLASS) {
-            struct midpar_VarDeclInst *inst =
+                return MIDAST_GET_NODE(inst);
+        } else if (child->kind == MIDAST_NODE_CLASS) {
+            struct midast_VarDecl *inst =
                 class_decl_of_name(&child->class_, name);
             if (inst)
-                return MIDPAR_GET_NODE(inst);
-        } else if (child->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
+                return MIDAST_GET_NODE(inst);
+        } else if (child->kind == MIDAST_NODE_FUNC_DECL) {
             if (!child->func_decl.name)
                 continue;
             if (!strcmp(child->func_decl.name, name))
@@ -250,13 +247,13 @@ struct midpar_ASTNode *midsema_class_find_field(const struct midpar_Class *self,
 }
 
 static void scope_nonstatic_dfields(const struct midsema_IdentVec *idents,
-                                    struct midpar_VarDeclInstPVec *dfields)
+                                    struct midast_VarDeclPVec *dfields)
 {
     for (mid_isize i = 0; i < idents->len; ++i) {
         if (idents->arr[i].type != MIDSEMA_IDENTTYPE_VAR)
             continue;
 
-        struct midpar_VarDeclInst *var = &idents->arr[i].decl->var_inst;
+        struct midast_VarDecl *var = &idents->arr[i].decl->var_decl;
         if (var->flags.storage == MIDSEMA_STORAGE_DURATION_STATIC)
             continue;
 
@@ -266,16 +263,15 @@ static void scope_nonstatic_dfields(const struct midsema_IdentVec *idents,
 
 // skip_variant                 - if true, any variant members are ignored.
 // only_variant                 - if true, only variant members are included.
-static void
-noninherited_nonstatic_dfields(const struct midpar_Class *self,
-                               struct midpar_VarDeclInstPVec *dfields,
-                               bool skip_variant, bool only_variant)
+static void noninherited_nonstatic_dfields(const struct midast_Class *self,
+                                           struct midast_VarDeclPVec *dfields,
+                                           bool skip_variant, bool only_variant)
 {
     // both cant be true at the same time
     assert(!skip_variant || !only_variant);
 
     bool check_local;
-    if (self->type == MIDPAR_CLASSTYPE_UNION)
+    if (self->kind == MIDAST_CLASS_UNION)
         check_local = !skip_variant;
     else
         check_local = !only_variant;
@@ -294,7 +290,7 @@ noninherited_nonstatic_dfields(const struct midpar_Class *self,
         if (ident->type != MIDSEMA_IDENTTYPE_CLASS)
             continue;
 
-        const struct midpar_Class *class = &ident->def->class_;
+        const struct midast_Class *class = &ident->def->class_;
         if (!class)
             continue;
         if (!midsema_class_is_anonymous_union(self))
@@ -304,18 +300,18 @@ noninherited_nonstatic_dfields(const struct midpar_Class *self,
     }
 }
 
-struct midpar_VarDeclInstPVec
-midsema_class_noninherited_nonstatic_dfields(const struct midpar_Class *self)
+struct midast_VarDeclPVec
+midsema_class_noninherited_nonstatic_dfields(const struct midast_Class *self)
 {
-    struct midpar_VarDeclInstPVec dfields = {};
+    struct midast_VarDeclPVec dfields = {};
     noninherited_nonstatic_dfields(self, &dfields, false, false);
     return dfields;
 }
 
 // skip_variant                 - if true, any variant members are ignored.
 // only_variant                 - if true, only variant members are included.
-static void nonstatic_dfields(const struct midpar_Class *self,
-                              struct midpar_VarDeclInstPVec *dfields,
+static void nonstatic_dfields(const struct midast_Class *self,
+                              struct midast_VarDeclPVec *dfields,
                               bool skip_variant, bool only_variant)
 {
     noninherited_nonstatic_dfields(self, dfields, skip_variant, only_variant);
@@ -325,30 +321,30 @@ static void nonstatic_dfields(const struct midpar_Class *self,
                           only_variant);
 }
 
-struct midpar_VarDeclInstPVec
-midsema_class_nonstatic_dfields(const struct midpar_Class *self)
+struct midast_VarDeclPVec
+midsema_class_nonstatic_dfields(const struct midast_Class *self)
 {
-    struct midpar_VarDeclInstPVec dfields = {};
+    struct midast_VarDeclPVec dfields = {};
 
     nonstatic_dfields(self, &dfields, false, false);
 
     return dfields;
 }
 
-struct midpar_VarDeclInstPVec
-midsema_class_variant_fields(const struct midpar_Class *self)
+struct midast_VarDeclPVec
+midsema_class_variant_fields(const struct midast_Class *self)
 {
-    struct midpar_VarDeclInstPVec dfields = {};
+    struct midast_VarDeclPVec dfields = {};
 
     nonstatic_dfields(self, &dfields, false, true);
 
     return dfields;
 }
 
-struct midpar_VarDeclInstPVec
-midsema_class_nonvariant_nonstatic_dfields(const struct midpar_Class *self)
+struct midast_VarDeclPVec
+midsema_class_nonvariant_nonstatic_dfields(const struct midast_Class *self)
 {
-    struct midpar_VarDeclInstPVec dfields = {};
+    struct midast_VarDeclPVec dfields = {};
 
     nonstatic_dfields(self, &dfields, true, false);
 
@@ -356,20 +352,20 @@ midsema_class_nonvariant_nonstatic_dfields(const struct midpar_Class *self)
 }
 
 // returns NULL if there are multiple
-struct midpar_FuncDecl *
-midsema_class_noninherited_default_ctor(const struct midpar_Class *self)
+struct midast_FuncDecl *
+midsema_class_noninherited_default_ctor(const struct midast_Class *self)
 {
-    struct midpar_FuncDecl *ctor = nullptr;
+    struct midast_FuncDecl *ctor = nullptr;
 
     for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midpar_ASTNode *child = self->childs.arr[i];
-        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+        struct midast_Node *child = self->childs.arr[i];
+        if (child->kind != MIDAST_NODE_FUNC_DECL)
             continue;
 
-        struct midpar_FuncDecl *func = &child->func_decl;
+        struct midast_FuncDecl *func = &child->func_decl;
         if (midsema_func_is_default_ctor(func)) {
             // the default ctor is ambiguous
-            if (ctor && midpar_func_ident(func) != midpar_func_ident(ctor))
+            if (ctor && midast_func_ident(func) != midast_func_ident(ctor))
                 return nullptr;
             // prefer the declaration that holds the definition
             else if (!ctor || !ctor->has_def)
@@ -380,21 +376,21 @@ midsema_class_noninherited_default_ctor(const struct midpar_Class *self)
     return ctor;
 }
 
-struct midpar_FuncDecl *
-midsema_class_default_ctor(const struct midpar_Class *self)
+struct midast_FuncDecl *
+midsema_class_default_ctor(const struct midast_Class *self)
 {
     // FIXME: doesnt check for inherited default ctors
     return midsema_class_noninherited_default_ctor(self);
 }
 
-static bool already_found_func(const struct midpar_FuncDeclPVec *found,
-                               const struct midpar_FuncDecl *func)
+static bool already_found_func(const struct midast_FuncDeclPVec *found,
+                               const struct midast_FuncDecl *func)
 {
-    const struct midsema_Ident *func_ident = midpar_func_ident(func);
+    const struct midsema_Ident *func_ident = midast_func_ident(func);
 
     for (mid_isize i = 0; i < found->len; ++i) {
         const struct midsema_Ident *found_ident =
-            midpar_func_ident(found->arr[i]);
+            midast_func_ident(found->arr[i]);
         if (func_ident == found_ident)
             return true;
     }
@@ -406,18 +402,18 @@ static bool already_found_func(const struct midpar_FuncDeclPVec *found,
 //                            implicit ones are returned.
 // condition                - optional, a function that a ctor needs to pass to
 //                            be added.
-static struct midpar_FuncDeclPVec
-get_class_ctors(const struct midpar_Class *self, bool only_implicit,
-                bool condition(const struct midpar_FuncDecl *func))
+static struct midast_FuncDeclPVec
+get_class_ctors(const struct midast_Class *self, bool only_implicit,
+                bool condition(const struct midast_FuncDecl *func))
 {
-    struct midpar_FuncDeclPVec ctors = {};
+    struct midast_FuncDeclPVec ctors = {};
 
     for (mid_isize i = 0; i < self->childs.len; ++i) {
         auto child = self->childs.arr[i];
 
         if (child->err)
             continue;
-        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+        if (child->kind != MIDAST_NODE_FUNC_DECL)
             continue;
         if (!child->func_decl.is_tor || child->func_decl.is_dtor)
             continue;
@@ -434,37 +430,37 @@ get_class_ctors(const struct midpar_Class *self, bool only_implicit,
     return ctors;
 }
 
-struct midpar_FuncDeclPVec midsema_class_ctors(const struct midpar_Class *self)
+struct midast_FuncDeclPVec midsema_class_ctors(const struct midast_Class *self)
 {
     return get_class_ctors(self, false, nullptr);
 }
 
-struct midpar_FuncDeclPVec
-midsema_class_implicit_ctors(const struct midpar_Class *self)
+struct midast_FuncDeclPVec
+midsema_class_implicit_ctors(const struct midast_Class *self)
 {
     return get_class_ctors(self, true, nullptr);
 }
 
-struct midpar_FuncDeclPVec
-midsema_class_copy_ctors(const struct midpar_Class *self)
+struct midast_FuncDeclPVec
+midsema_class_copy_ctors(const struct midast_Class *self)
 {
     return get_class_ctors(self, false, midsema_func_is_copy_ctor);
 }
 
-struct midpar_FuncDeclPVec
-midsema_class_move_ctors(const struct midpar_Class *self)
+struct midast_FuncDeclPVec
+midsema_class_move_ctors(const struct midast_Class *self)
 {
     return get_class_ctors(self, false, midsema_func_is_move_ctor);
 }
 
-struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self)
+struct midast_FuncDecl *midsema_class_dtor(const struct midast_Class *self)
 {
     for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midpar_ASTNode *child = self->childs.arr[i];
-        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+        struct midast_Node *child = self->childs.arr[i];
+        if (child->kind != MIDAST_NODE_FUNC_DECL)
             continue;
 
-        struct midpar_FuncDecl *func = &child->func_decl;
+        struct midast_FuncDecl *func = &child->func_decl;
         if (func->is_dtor)
             return func;
     }
@@ -472,9 +468,9 @@ struct midpar_FuncDecl *midsema_class_dtor(const struct midpar_Class *self)
     return nullptr;
 }
 
-bool midsema_class_has_explicit_ctors(const struct midpar_Class *self)
+bool midsema_class_has_explicit_ctors(const struct midast_Class *self)
 {
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(self);
 
     bool ret = false;
     for (mid_isize i = 0; i < ctors.len; ++i) {
@@ -488,9 +484,9 @@ bool midsema_class_has_explicit_ctors(const struct midpar_Class *self)
     return ret;
 }
 
-bool midsema_class_has_user_provided_ctors(const struct midpar_Class *self)
+bool midsema_class_has_user_provided_ctors(const struct midast_Class *self)
 {
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(self);
 
     bool ret = false;
     for (mid_isize i = 0; i < ctors.len; ++i) {
@@ -504,18 +500,18 @@ bool midsema_class_has_user_provided_ctors(const struct midpar_Class *self)
     return ret;
 }
 
-bool midsema_class_has_user_provided_dtor(const struct midpar_Class *self)
+bool midsema_class_has_user_provided_dtor(const struct midast_Class *self)
 {
-    const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
+    const struct midast_FuncDecl *dtor = midsema_class_dtor(self);
     if (!dtor)
         return false;
     else
         return midsema_func_is_user_provided(dtor);
 }
 
-bool midsema_class_has_trivial_dtor(const struct midpar_Class *self)
+bool midsema_class_has_trivial_dtor(const struct midast_Class *self)
 {
-    const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
+    const struct midast_FuncDecl *dtor = midsema_class_dtor(self);
     if (!dtor)
         return true;
 
@@ -529,11 +525,10 @@ bool midsema_class_has_trivial_dtor(const struct midpar_Class *self)
             return false;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_VarDeclInst *field = dfields.arr[i];
+        const struct midast_VarDecl *field = dfields.arr[i];
         if (!midsema_type_has_trivial_dtor(&field->type)) {
             midgen_dyndeinit(&dfields);
             return false;
@@ -545,15 +540,14 @@ bool midsema_class_has_trivial_dtor(const struct midpar_Class *self)
 }
 
 static bool
-all_fields_are_constexpr_in_class_inited(const struct midpar_Class *self)
+all_fields_are_constexpr_in_class_inited(const struct midast_Class *self)
 {
     bool ret = true;
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        struct midpar_VarDeclInst *field = dfields.arr[i];
-        if (!midsema_var_inst_is_constexpr_inited(field)) {
+        struct midast_VarDecl *field = dfields.arr[i];
+        if (!midsema_var_is_constexpr_inited(field)) {
             ret = false;
             goto end;
         }
@@ -571,20 +565,20 @@ end:
     return ret;
 }
 
-bool midsema_class_is_default_constructible(const struct midpar_Class *self,
-                                            enum midpar_ClassAccess priviledge)
+bool midsema_class_is_default_constructible(const struct midast_Class *self,
+                                            enum midast_ClassAccess priviledge)
 {
-    struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+    struct midast_FuncDecl *ctor = midsema_class_default_ctor(self);
     if (!ctor || ctor->quals.is_delete)
         return false;
 
-    enum midpar_ClassAccess access =
-        midsema_class_field_access(self, MIDPAR_GET_NODE(ctor));
+    enum midast_ClassAccess access =
+        midsema_class_field_access(self, MIDAST_GET_NODE(ctor));
     return midsema_class_can_access_field(access, priviledge);
 }
 
 bool midsema_class_is_constexpr_default_constructible(
-    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
+    const struct midast_Class *self, enum midast_ClassAccess priviledge)
 {
     if (midsema_class_has_constexpr_default_ctor(self))
         return midsema_class_is_default_constructible(self, priviledge);
@@ -605,7 +599,7 @@ bool midsema_class_is_constexpr_default_constructible(
 }
 
 bool midsema_class_is_constexpr_value_constructible(
-    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
+    const struct midast_Class *self, enum midast_ClassAccess priviledge)
 {
     if (!midsema_class_has_user_provided_default_ctor(self))
         return true;
@@ -614,13 +608,12 @@ bool midsema_class_is_constexpr_value_constructible(
 }
 
 static bool first_variant_memb_is_const_def_ctorible(
-    const struct midpar_VarDeclInstPVec *dfields,
-    const struct midsema_Scope *scope)
+    const struct midast_VarDeclPVec *dfields, const struct midsema_Scope *scope)
 {
     if (dfields->len == 0)
         return false;
 
-    const struct midpar_VarDeclInst *field = dfields->arr[0];
+    const struct midast_VarDecl *field = dfields->arr[0];
     if (field->init_kind != MIDSEMA_INIT_DEFAULT_INIT)
         return true;
 
@@ -628,7 +621,7 @@ static bool first_variant_memb_is_const_def_ctorible(
 }
 
 bool midsema_class_is_const_default_constructible(
-    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
+    const struct midast_Class *self, enum midast_ClassAccess priviledge)
 {
     if (!midsema_class_has_default_ctor(self))
         return false;
@@ -638,11 +631,11 @@ bool midsema_class_is_const_default_constructible(
     const struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_noninherited_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_VarDeclInst *field = dfields.arr[i];
+        const struct midast_VarDecl *field = dfields.arr[i];
 
         bool has_init = field->init_kind != MIDSEMA_INIT_DEFAULT_INIT &&
                         field->init_kind != MIDSEMA_INIT_ERROR;
@@ -656,17 +649,17 @@ bool midsema_class_is_const_default_constructible(
         goto failure;
     }
 
-    if (self->type == MIDPAR_CLASSTYPE_UNION &&
+    if (self->kind == MIDAST_CLASS_UNION &&
         !first_variant_memb_is_const_def_ctorible(&dfields, scope)) {
         goto failure;
-    } else if (self->type != MIDPAR_CLASSTYPE_UNION) {
+    } else if (self->kind != MIDAST_CLASS_UNION) {
         for (mid_isize i = 0; i < dfields.len; ++i) {
-            const struct midpar_VarDeclInst *field = dfields.arr[i];
+            const struct midast_VarDecl *field = dfields.arr[i];
 
             if (!midsema_type_is_union(&field->type))
                 continue;
 
-            struct midpar_VarDeclInstPVec union_dfields =
+            struct midast_VarDeclPVec union_dfields =
                 midsema_class_noninherited_nonstatic_dfields(self);
 
             bool failed = !first_variant_memb_is_const_def_ctorible(
@@ -693,7 +686,7 @@ failure:
 }
 
 bool midsema_class_is_const_value_constructible(
-    const struct midpar_Class *self, enum midpar_ClassAccess priviledge)
+    const struct midast_Class *self, enum midast_ClassAccess priviledge)
 {
     if (!midsema_class_has_user_provided_default_ctor(self))
         return true;
@@ -702,17 +695,16 @@ bool midsema_class_is_const_value_constructible(
 }
 
 static bool
-union_has_nonvolatile_literal_variant(const struct midpar_Class *self)
+union_has_nonvolatile_literal_variant(const struct midast_Class *self)
 {
-    assert(self->type == MIDPAR_CLASSTYPE_UNION);
+    assert(self->kind == MIDAST_CLASS_UNION);
 
     bool ret = false;
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_VarDeclInst *field = dfields.arr[i];
+        const struct midast_VarDecl *field = dfields.arr[i];
 
         if (field->type.dquals.arr[0].is_volatile)
             continue;
@@ -728,7 +720,7 @@ end:
     return ret;
 }
 
-static bool is_literal_nonunion_aggr_case(const struct midpar_Class *self)
+static bool is_literal_nonunion_aggr_case(const struct midast_Class *self)
 {
     // the class is a literal if each of its anonymous union members:
     //    has no variant member
@@ -736,11 +728,11 @@ static bool is_literal_nonunion_aggr_case(const struct midpar_Class *self)
     //    has at least one variant member of non-volatile literal type
 
     for (mid_isize i = 0; i < self->childs.len; ++i) {
-        const struct midpar_ASTNode *child = self->childs.arr[i];
-        if (child->type != MIDPAR_ASTNODETYPE_CLASS)
+        const struct midast_Node *child = self->childs.arr[i];
+        if (child->kind != MIDAST_NODE_CLASS)
             continue;
-        const struct midpar_Class *union_ = &child->class_;
-        if (union_->type != MIDPAR_CLASSTYPE_UNION)
+        const struct midast_Class *union_ = &child->class_;
+        if (union_->kind != MIDAST_CLASS_UNION)
             continue;
 
         if (union_->name)
@@ -755,7 +747,7 @@ static bool is_literal_nonunion_aggr_case(const struct midpar_Class *self)
     return true;
 }
 
-static bool is_literal_default_case(const struct midpar_Class *self)
+static bool is_literal_default_case(const struct midast_Class *self)
 {
     // self must have at least one constexpr ctor that is not a copy or move
     // ctor
@@ -764,11 +756,11 @@ static bool is_literal_default_case(const struct midpar_Class *self)
     if (all_fields_are_constexpr_in_class_inited(self))
         return true;
 
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(self);
 
     bool res = false;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        const struct midpar_FuncDecl *ctor = ctors.arr[i];
+        const struct midast_FuncDecl *ctor = ctors.arr[i];
         if (!ctor->quals.is_constexpr)
             continue;
 
@@ -784,14 +776,14 @@ static bool is_literal_default_case(const struct midpar_Class *self)
 }
 
 static bool all_nonstatic_nonvariant_fields_are_nonvolatile_literal(
-    const struct midpar_Class *self)
+    const struct midast_Class *self)
 {
     bool ret = true;
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonvariant_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_VarDeclInst *field = dfields.arr[i];
+        const struct midast_VarDecl *field = dfields.arr[i];
 
         if (field->type.dquals.arr[0].is_volatile ||
             !midsema_type_is_literal(&field->type)) {
@@ -805,14 +797,14 @@ end:
     return ret;
 }
 
-bool midsema_class_is_literal(const struct midpar_Class *self)
+bool midsema_class_is_literal(const struct midast_Class *self)
 {
     if (self->virt_bases.len > 0)
         return false;
     if (!midsema_class_has_trivial_dtor(self))
         return false;
 
-    bool is_union = self->type == MIDPAR_CLASSTYPE_UNION;
+    bool is_union = self->kind == MIDAST_CLASS_UNION;
 
     if (!all_nonstatic_nonvariant_fields_are_nonvolatile_literal(self))
         return false;
@@ -835,21 +827,21 @@ bool midsema_class_is_literal(const struct midpar_Class *self)
 }
 
 static bool
-has_direct_nonstatic_data_membs_of_access(const struct midpar_Class *self,
-                                          enum midpar_ClassAccess search_access)
+has_direct_nonstatic_data_membs_of_access(const struct midast_Class *self,
+                                          enum midast_ClassAccess search_access)
 {
     bool ret = false;
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_noninherited_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        struct midpar_VarDeclInst *field = dfields.arr[i];
+        struct midast_VarDecl *field = dfields.arr[i];
 
         if (field->flags.storage == MIDSEMA_STORAGE_DURATION_STATIC)
             continue;
 
-        enum midpar_ClassAccess access =
-            midsema_class_field_access(self, MIDPAR_GET_NODE(field));
+        enum midast_ClassAccess access =
+            midsema_class_field_access(self, MIDAST_GET_NODE(field));
         if (access == search_access) {
             ret = true;
             goto end;
@@ -862,33 +854,32 @@ end:
 }
 
 static bool
-has_direct_nonstatic_priv_data_membs(const struct midpar_Class *self)
+has_direct_nonstatic_priv_data_membs(const struct midast_Class *self)
 {
     return has_direct_nonstatic_data_membs_of_access(
-        self, MIDPAR_CLASSACCESS_PRIVATE);
+        self, MIDAST_CLASSACCESS_PRIVATE);
 }
 
 static bool
-has_direct_nonstatic_prot_data_membs(const struct midpar_Class *self)
+has_direct_nonstatic_prot_data_membs(const struct midast_Class *self)
 {
     return has_direct_nonstatic_data_membs_of_access(
-        self, MIDPAR_CLASSACCESS_PROTECTED);
+        self, MIDAST_CLASSACCESS_PROTECTED);
 }
 
 // ignores static members
-static bool has_default_memb_initializers(const struct midpar_Class *self)
+static bool has_default_memb_initializers(const struct midast_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (has_default_memb_initializers(self->bases.arr[i]))
             return true;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool ret = false;
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_VarDeclInst *field = dfields.arr[i];
+        const struct midast_VarDecl *field = dfields.arr[i];
 
         if (field->init_kind != MIDSEMA_INIT_DEFAULT_INIT &&
             field->init_kind != MIDSEMA_INIT_ERROR) {
@@ -901,7 +892,7 @@ static bool has_default_memb_initializers(const struct midpar_Class *self)
     return ret;
 }
 
-bool midsema_class_is_aggregate(const struct midpar_Class *self)
+bool midsema_class_is_aggregate(const struct midast_Class *self)
 {
     if (midsema_class_has_user_provided_ctors(self))
         return false;
@@ -927,7 +918,7 @@ bool midsema_class_is_aggregate(const struct midpar_Class *self)
     return true;
 }
 
-bool midsema_class_has_inherited_ctors(const struct midpar_Class *self)
+bool midsema_class_has_inherited_ctors(const struct midast_Class *self)
 {
     // TODO: implement this when i add inheriting constructors in the first
     //       place
@@ -935,13 +926,13 @@ bool midsema_class_has_inherited_ctors(const struct midpar_Class *self)
     return false;
 }
 
-bool midsema_class_has_virt_methods(const struct midpar_Class *self)
+bool midsema_class_has_virt_methods(const struct midast_Class *self)
 {
     for (mid_isize i = 0; i < self->childs.len; ++i) {
-        const struct midpar_ASTNode *child = self->childs.arr[i];
-        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+        const struct midast_Node *child = self->childs.arr[i];
+        if (child->kind != MIDAST_NODE_FUNC_DECL)
             continue;
-        const struct midpar_FuncDecl *func = &child->func_decl;
+        const struct midast_FuncDecl *func = &child->func_decl;
 
         if (func->quals.is_virtual)
             return true;
@@ -955,12 +946,11 @@ bool midsema_class_has_virt_methods(const struct midpar_Class *self)
     return false;
 }
 
-bool midsema_union_has_variant_member(const struct midpar_Class *self)
+bool midsema_union_has_variant_member(const struct midast_Class *self)
 {
-    assert(self->type == MIDPAR_CLASSTYPE_UNION);
+    assert(self->kind == MIDAST_CLASS_UNION);
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool has_field = dfields.len > 0;
 
@@ -969,9 +959,9 @@ bool midsema_union_has_variant_member(const struct midpar_Class *self)
     return has_field;
 }
 
-bool midsema_class_has_default_ctor(const struct midpar_Class *self)
+bool midsema_class_has_default_ctor(const struct midast_Class *self)
 {
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(self);
     // FIXME: check if class is implicitly default constructible
     if (ctors.len == 0)
         return true;
@@ -986,18 +976,18 @@ bool midsema_class_has_default_ctor(const struct midpar_Class *self)
     return false;
 }
 
-static bool class_type_has_trivial_default_ctor(const struct midpar_Type *type)
+static bool class_type_has_trivial_default_ctor(const struct midast_Type *type)
 {
     assert(midsema_type_is_class(type));
 
     const struct midsema_Ident *ident = midsema_deref_identptr(&type->named);
     assert(ident->def);
-    assert(ident->def->type == MIDPAR_ASTNODETYPE_CLASS);
+    assert(ident->def->kind == MIDAST_NODE_CLASS);
 
     return midsema_class_has_trivial_default_ctor(&ident->def->class_);
 }
 
-bool midsema_class_is_trivially_constructible(const struct midpar_Class *self)
+bool midsema_class_is_trivially_constructible(const struct midast_Class *self)
 {
     // TODO: make sure there are no virtual base classes once i add those
 
@@ -1011,15 +1001,15 @@ bool midsema_class_is_trivially_constructible(const struct midpar_Class *self)
             return false;
     }
 
-    if (self->type == MIDPAR_CLASSTYPE_UNION)
+    if (self->kind == MIDAST_CLASS_UNION)
         return true;
 
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonvariant_nonstatic_dfields(self);
 
     bool ret = true;
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        struct midpar_VarDeclInst *field = dfields.arr[i];
+        struct midast_VarDecl *field = dfields.arr[i];
 
         if (midsema_type_is_class(&field->type) &&
             !class_type_has_trivial_default_ctor(&field->type)) {
@@ -1038,36 +1028,36 @@ end:
     return ret;
 }
 
-bool midsema_class_can_value_init(const struct midpar_Class *self,
-                                  enum midpar_ClassAccess priviledge)
+bool midsema_class_can_value_init(const struct midast_Class *self,
+                                  enum midast_ClassAccess priviledge)
 {
     return midsema_class_is_default_constructible(self, priviledge);
 }
 
 bool midsema_class_has_user_provided_default_ctor(
-    const struct midpar_Class *self)
+    const struct midast_Class *self)
 {
     if (!midsema_class_has_default_ctor(self))
         return false;
 
-    const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+    const struct midast_FuncDecl *ctor = midsema_class_default_ctor(self);
     return ctor && midsema_func_is_user_provided(ctor);
 }
 
-bool midsema_class_is_ctor_trivial(const struct midpar_FuncDecl *ctor)
+bool midsema_class_is_ctor_trivial(const struct midast_FuncDecl *ctor)
 {
     assert(midsema_func_is_ctor(ctor));
 
     if (!ctor->quals.is_default)
         return false;
 
-    const struct midpar_ASTNode *class_node = MIDPAR_GET_PARENT(ctor);
-    assert(class_node->type == MIDPAR_ASTNODETYPE_CLASS);
+    const struct midast_Node *class_node = MIDAST_GET_PARENT(ctor);
+    assert(class_node->kind == MIDAST_NODE_CLASS);
 
     return midsema_class_is_trivially_constructible(&class_node->class_);
 }
 
-bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self)
+bool midsema_class_has_trivial_default_ctor(const struct midast_Class *self)
 {
     if (!midsema_class_has_default_ctor(self))
         return false;
@@ -1075,29 +1065,29 @@ bool midsema_class_has_trivial_default_ctor(const struct midpar_Class *self)
     return midsema_class_is_trivially_constructible(self);
 }
 
-static bool default_init_class_inst(const struct midpar_VarDeclInst *inst,
+static bool default_init_class_inst(const struct midast_VarDecl *inst,
                                     struct midlit_Value *out_val)
 {
-    struct midpar_Class *inst_class =
+    struct midast_Class *inst_class =
         &midsema_deref_identptr(&inst->type.named)->def->class_;
 
-    assert(inst_class->type != MIDPAR_CLASSTYPE_UNION);
+    assert(inst_class->kind != MIDAST_CLASS_UNION);
     out_val->raw_kind = MIDLIT_VALUE_STRUCT;
     return midsema_constexpr_default_init_struct(inst_class,
                                                  &out_val->raw_v.struct_);
 }
 
-static bool get_default_memb_init_value(const struct midpar_Class *self,
+static bool get_default_memb_init_value(const struct midast_Class *self,
                                         const char *name,
                                         struct midlit_Value *out_val)
 {
-    const struct midpar_ASTNode *field = midsema_class_find_field(self, name);
+    const struct midast_Node *field = midsema_class_find_field(self, name);
     assert(field);
 
-    if (field->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
+    if (field->kind != MIDAST_NODE_VAR_DECL)
         return false;
 
-    const struct midpar_VarDeclInst *inst = &field->var_inst;
+    const struct midast_VarDecl *inst = &field->var_decl;
 
     // TODO: add support for calling constructors for a field's default value
     if (inst->uses_init_list) {
@@ -1107,7 +1097,7 @@ static bool get_default_memb_init_value(const struct midpar_Class *self,
         if (!inst->init.expr->constant)
             return false;
         bool failed;
-        *out_val = midsema_eval_expr(inst->init.expr, midpar_class_scope(self),
+        *out_val = midsema_eval_expr(inst->init.expr, midast_class_scope(self),
                                      &failed, midsema_type_is_ref(&inst->type));
         assert(!failed);
     } else {
@@ -1123,21 +1113,21 @@ static bool get_default_memb_init_value(const struct midpar_Class *self,
 
 // returns whether or not the function succeeded.
 // out_val              - required
-static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
+static bool get_default_ctor_init_list_value(const struct midast_Class *self,
                                              const char *name,
                                              struct midlit_Value *out_val)
 {
-    const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+    const struct midast_FuncDecl *ctor = midsema_class_default_ctor(self);
     if (!ctor || !ctor->quals.is_constexpr)
         return false;
 
     const struct midsema_Scope *scope =
-        midpar_func_ident(ctor)->func_info.def_scope;
+        midast_func_ident(ctor)->func_info.def_scope;
     if (!scope)
         return false;
 
     for (mid_isize i = 0; i < ctor->memb_inits.len; ++i) {
-        const struct midpar_CtorMemberInit *init = ctor->memb_inits.arr[i];
+        const struct midast_CtorMemberInit *init = ctor->memb_inits.arr[i];
 
         if (!strcmp(init->name, name)) {
             bool failed;
@@ -1149,7 +1139,7 @@ static bool get_default_ctor_init_list_value(const struct midpar_Class *self,
     return false;
 }
 
-bool midsema_class_field_default_value(const struct midpar_Class *self,
+bool midsema_class_field_default_value(const struct midast_Class *self,
                                        const char *name,
                                        struct midlit_Value *out_val)
 {
@@ -1159,24 +1149,24 @@ bool midsema_class_field_default_value(const struct midpar_Class *self,
     return get_default_memb_init_value(self, name, out_val);
 }
 
-bool midsema_class_has_constexpr_default_ctor(const struct midpar_Class *self)
+bool midsema_class_has_constexpr_default_ctor(const struct midast_Class *self)
 {
-    const struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+    const struct midast_FuncDecl *ctor = midsema_class_default_ctor(self);
     return ctor && !ctor->quals.is_delete && ctor->quals.is_constexpr;
 }
 
-bool midsema_class_field_is_nonstatic_data_memb(const struct midpar_Class *self,
+bool midsema_class_field_is_nonstatic_data_memb(const struct midast_Class *self,
                                                 const char *name)
 {
-    const struct midpar_ASTNode *node = midsema_class_find_field(self, name);
-    if (!node || node->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
+    const struct midast_Node *node = midsema_class_find_field(self, name);
+    if (!node || node->kind != MIDAST_NODE_VAR_DECL)
         return false;
 
-    return !node->var_inst.type.squals.is_static;
+    return !node->var_decl.type.squals.is_static;
 }
 
-static bool type_is_of_class(const struct midpar_Type *type,
-                             const struct midpar_Class *class_)
+static bool type_is_of_class(const struct midast_Type *type,
+                             const struct midast_Class *class_)
 {
     if (!midsema_type_is_class(type))
         return false;
@@ -1184,11 +1174,11 @@ static bool type_is_of_class(const struct midpar_Type *type,
     return midsema_are_identptrs_eq(&type->named, &class_->ident);
 }
 
-static bool can_access_field(const struct midpar_Class *self,
-                             const struct midpar_ASTNode *field,
-                             enum midpar_ClassAccess priviledge)
+static bool can_access_field(const struct midast_Class *self,
+                             const struct midast_Node *field,
+                             enum midast_ClassAccess priviledge)
 {
-    enum midpar_ClassAccess access = midsema_class_field_access(self, field);
+    enum midast_ClassAccess access = midsema_class_field_access(self, field);
     return midsema_class_can_access_field(access, priviledge);
 }
 
@@ -1196,9 +1186,9 @@ static bool can_access_field(const struct midpar_Class *self,
 // logs an error on failure if diags is provided.
 // tok                      - token to use for diagnostics.
 // diags                    - optional.
-static bool check_field_access(const struct midpar_Class *self,
-                               const struct midpar_ASTNode *field,
-                               enum midpar_ClassAccess priviledge,
+static bool check_field_access(const struct midast_Class *self,
+                               const struct midast_Node *field,
+                               enum midast_ClassAccess priviledge,
                                const struct midlex_Token *tok,
                                struct mid_DiagVec *diags)
 {
@@ -1218,11 +1208,11 @@ static bool check_field_access(const struct midpar_Class *self,
 
 // src_tok              - only used if diags is provided.
 // diags                - optional.
-static bool can_convert_from(const struct midpar_Class *self,
-                             const struct midpar_Type *src_type,
-                             enum midpar_ExprValueType src_val_cat,
+static bool can_convert_from(const struct midast_Class *self,
+                             const struct midast_Type *src_type,
+                             enum midast_ExprValueCat src_val_cat,
                              const struct midlex_Token *src_tok,
-                             struct midpar_FuncDecl **out_conversion_func,
+                             struct midast_FuncDecl **out_conversion_func,
                              const struct midsema_Scope *scope,
                              struct mid_DiagVec *diags, bool only_implicit)
 {
@@ -1232,15 +1222,15 @@ static bool can_convert_from(const struct midpar_Class *self,
     if (type_is_of_class(src_type, self))
         return true;
 
-    struct midpar_FuncDeclPVec ctors =
+    struct midast_FuncDeclPVec ctors =
         get_class_ctors(self, only_implicit, nullptr);
 
-    struct midpar_Expr *arg =
-        &(struct midpar_Expr){.ret = *src_type, .valtype = src_val_cat};
+    struct midast_Expr *arg =
+        &(struct midast_Expr){.ret = *src_type, .val_cat = src_val_cat};
 
     bool ambiguous;
-    struct midpar_FuncDecl *best = midsema_best_viable_func(
-        &(struct midpar_ExprSpan){.arr = &arg, .len = 1}, scope, &ctors,
+    struct midast_FuncDecl *best = midsema_best_viable_func(
+        &(struct midast_ExprSpan){.arr = &arg, .len = 1}, scope, &ctors,
         nullptr, false, &ambiguous);
 
     midgen_dyndeinit(&ctors);
@@ -1257,15 +1247,15 @@ static bool can_convert_from(const struct midpar_Class *self,
     if (out_conversion_func)
         *out_conversion_func = best;
     return !best->quals.is_delete &&
-           check_field_access(self, MIDPAR_GET_NODE(best),
+           check_field_access(self, MIDAST_GET_NODE(best),
                               midsema_class_get_priviledge(self, scope),
                               src_tok, diags);
 }
 
 bool midsema_class_can_implicit_convert_from_ex(
-    const struct midpar_Class *self, const struct midpar_Type *src_type,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
-    struct midpar_FuncDecl **out_conversion_func,
+    const struct midast_Class *self, const struct midast_Type *src_type,
+    enum midast_ExprValueCat src_val_cat, const struct midlex_Token *src_tok,
+    struct midast_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     return can_convert_from(self, src_type, src_val_cat, src_tok,
@@ -1273,19 +1263,19 @@ bool midsema_class_can_implicit_convert_from_ex(
 }
 
 bool midsema_class_can_implicit_convert_from(
-    const struct midpar_Class *self, const struct midpar_Expr *src,
-    struct midpar_FuncDecl **out_conversion_func,
+    const struct midast_Class *self, const struct midast_Expr *src,
+    struct midast_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     return midsema_class_can_implicit_convert_from_ex(
-        self, &src->ret, src->valtype, MIDPAR_GET_START(src),
+        self, &src->ret, src->val_cat, MIDAST_GET_START(src),
         out_conversion_func, scope, diags);
 }
 
 bool midsema_class_can_explicit_convert_from_ex(
-    const struct midpar_Class *self, const struct midpar_Type *src_type,
-    enum midpar_ExprValueType src_val_cat, const struct midlex_Token *src_tok,
-    struct midpar_FuncDecl **out_conversion_func,
+    const struct midast_Class *self, const struct midast_Type *src_type,
+    enum midast_ExprValueCat src_val_cat, const struct midlex_Token *src_tok,
+    struct midast_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     return can_convert_from(self, src_type, src_val_cat, src_tok,
@@ -1293,40 +1283,40 @@ bool midsema_class_can_explicit_convert_from_ex(
 }
 
 bool midsema_class_can_explicit_convert_from(
-    const struct midpar_Class *self, const struct midpar_Expr *src,
-    struct midpar_FuncDecl **out_conversion_func,
+    const struct midast_Class *self, const struct midast_Expr *src,
+    struct midast_FuncDecl **out_conversion_func,
     const struct midsema_Scope *scope, struct mid_DiagVec *diags)
 {
     return midsema_class_can_explicit_convert_from_ex(
-        self, &src->ret, src->valtype, MIDPAR_GET_START(src),
+        self, &src->ret, src->val_cat, MIDAST_GET_START(src),
         out_conversion_func, scope, diags);
 }
 
-static bool is_move_or_copy_ctor(const struct midpar_FuncDecl *func)
+static bool is_move_or_copy_ctor(const struct midast_FuncDecl *func)
 {
     return midsema_func_is_copy_ctor(func) || midsema_func_is_move_ctor(func);
 }
 
-bool midsema_class_can_copy_init_ex(const struct midpar_Class *self,
-                                    const struct midpar_Type *src_type,
-                                    enum midpar_ExprValueType src_val_cat,
+bool midsema_class_can_copy_init_ex(const struct midast_Class *self,
+                                    const struct midast_Type *src_type,
+                                    enum midast_ExprValueCat src_val_cat,
                                     const struct midlex_Token *src_tok,
-                                    struct midpar_FuncDecl **out_ctor,
+                                    struct midast_FuncDecl **out_ctor,
                                     const struct midsema_Scope *scope,
                                     struct mid_DiagVec *diags)
 {
     if (out_ctor)
         *out_ctor = nullptr;
 
-    struct midpar_FuncDeclPVec ctors =
+    struct midast_FuncDeclPVec ctors =
         get_class_ctors(self, false, is_move_or_copy_ctor);
 
-    struct midpar_Expr *arg =
-        &(struct midpar_Expr){.ret = *src_type, .valtype = src_val_cat};
+    struct midast_Expr *arg =
+        &(struct midast_Expr){.ret = *src_type, .val_cat = src_val_cat};
 
     bool ambiguous;
-    struct midpar_FuncDecl *best = midsema_best_viable_func(
-        &(struct midpar_ExprSpan){.arr = &arg, .len = 1}, scope, &ctors,
+    struct midast_FuncDecl *best = midsema_best_viable_func(
+        &(struct midast_ExprSpan){.arr = &arg, .len = 1}, scope, &ctors,
         nullptr, false, &ambiguous);
 
     midgen_dyndeinit(&ctors);
@@ -1343,40 +1333,40 @@ bool midsema_class_can_copy_init_ex(const struct midpar_Class *self,
     if (out_ctor)
         *out_ctor = best;
     return !best->quals.is_delete &&
-           check_field_access(self, MIDPAR_GET_NODE(best),
+           check_field_access(self, MIDAST_GET_NODE(best),
                               midsema_class_get_priviledge(self, scope),
                               src_tok, diags);
 }
 
-bool midsema_class_can_copy_init(const struct midpar_Class *self,
-                                 const struct midpar_Expr *src,
-                                 struct midpar_FuncDecl **out_ctor,
+bool midsema_class_can_copy_init(const struct midast_Class *self,
+                                 const struct midast_Expr *src,
+                                 struct midast_FuncDecl **out_ctor,
                                  const struct midsema_Scope *scope,
                                  struct mid_DiagVec *diags)
 {
-    return midsema_class_can_copy_init_ex(self, &src->ret, src->valtype,
-                                          MIDPAR_GET_START(src), out_ctor,
+    return midsema_class_can_copy_init_ex(self, &src->ret, src->val_cat,
+                                          MIDAST_GET_START(src), out_ctor,
                                           scope, diags);
 }
 
-bool midsema_class_can_copy_assign_ex(const struct midpar_Class *self,
-                                      const struct midpar_Type *src_type,
-                                      enum midpar_ExprValueType src_val_cat,
+bool midsema_class_can_copy_assign_ex(const struct midast_Class *self,
+                                      const struct midast_Type *src_type,
+                                      enum midast_ExprValueCat src_val_cat,
                                       const struct midlex_Token *src_tok,
-                                      struct midpar_FuncDecl **out_func,
+                                      struct midast_FuncDecl **out_func,
                                       const struct midsema_Scope *scope,
                                       struct mid_DiagVec *diags)
 {
     if (out_func)
         *out_func = nullptr;
 
-    struct midpar_Expr *arg =
-        &(struct midpar_Expr){.ret = *src_type, .valtype = src_val_cat};
+    struct midast_Expr *arg =
+        &(struct midast_Expr){.ret = *src_type, .val_cat = src_val_cat};
 
     bool ambiguous = false;
-    struct midpar_FuncDecl *best = midsema_find_op_overload(
-        MIDPAR_EXPRTYPE_ASSIGN,
-        &(struct midpar_ExprSpan){.arr = &arg, .len = 1}, scope, &ambiguous);
+    struct midast_FuncDecl *best = midsema_find_op_overload(
+        MIDAST_EXPR_ASSIGN, &(struct midast_ExprSpan){.arr = &arg, .len = 1},
+        scope, &ambiguous);
 
     if (ambiguous && diags) {
         midgen_dynpush(diags,
@@ -1390,25 +1380,25 @@ bool midsema_class_can_copy_assign_ex(const struct midpar_Class *self,
     if (out_func)
         *out_func = best;
     return !best->quals.is_delete &&
-           check_field_access(self, MIDPAR_GET_NODE(best),
+           check_field_access(self, MIDAST_GET_NODE(best),
                               midsema_class_get_priviledge(self, scope),
                               src_tok, diags);
 }
 
-bool midsema_class_can_copy_assign(const struct midpar_Class *self,
-                                   const struct midpar_Expr *src,
-                                   struct midpar_FuncDecl **out_ctor,
+bool midsema_class_can_copy_assign(const struct midast_Class *self,
+                                   const struct midast_Expr *src,
+                                   struct midast_FuncDecl **out_ctor,
                                    const struct midsema_Scope *scope,
                                    struct mid_DiagVec *diags)
 {
-    return midsema_class_can_copy_assign_ex(self, &src->ret, src->valtype,
-                                            MIDPAR_GET_START(src), out_ctor,
+    return midsema_class_can_copy_assign_ex(self, &src->ret, src->val_cat,
+                                            MIDAST_GET_START(src), out_ctor,
                                             scope, diags);
 }
 
 static struct mid_Diag
-can_not_narrow_type_in_list_init_err(const struct midpar_Type *dest,
-                                     const struct midpar_Type *src,
+can_not_narrow_type_in_list_init_err(const struct midast_Type *dest,
+                                     const struct midast_Type *src,
                                      const struct midlex_Token *tok)
 {
     char *dest_str = midsema_type_to_str(dest, nullptr);
@@ -1425,22 +1415,22 @@ can_not_narrow_type_in_list_init_err(const struct midpar_Type *dest,
 }
 
 // checks for narrowing conversions in an initializer list
-static void check_for_narrowing_conv(const struct midpar_FuncDecl *ctor,
-                                     const struct midpar_ExprSpan *args,
+static void check_for_narrowing_conv(const struct midast_FuncDecl *ctor,
+                                     const struct midast_ExprSpan *args,
                                      const struct midsema_Scope *scope,
                                      struct mid_DiagVec *diags)
 {
     bool err = false;
 
     for (mid_isize i = 0; i < args->len; ++i) {
-        const struct midpar_Type *param = &ctor->params.arr[i]->type;
+        const struct midast_Type *param = &ctor->params.arr[i]->type;
         if (midsema_type_is_ref(param))
             continue;
 
         if (midsema_is_conv_narrowing(param, args->arr[i], scope)) {
             midgen_dynpush(diags, can_not_narrow_type_in_list_init_err(
                                       param, &args->arr[i]->ret,
-                                      MIDPAR_GET_START(args->arr[i])));
+                                      MIDAST_GET_START(args->arr[i])));
             err = true;
         }
     }
@@ -1452,19 +1442,19 @@ static void check_for_narrowing_conv(const struct midpar_FuncDecl *ctor,
 // is_list                  - true for direct list initialization, false for
 //                            direct initialization.
 // only_implicit            - if true, only implicit ctors are examined.
-static bool can_direct_init(const struct midpar_Class *self,
-                            const struct midpar_ExprSpan *args,
+static bool can_direct_init(const struct midast_Class *self,
+                            const struct midast_ExprSpan *args,
                             const struct midlex_Token *start,
-                            struct midpar_FuncDecl **out_ctor,
+                            struct midast_FuncDecl **out_ctor,
                             const struct midsema_Scope *scope,
                             struct mid_DiagVec *diags, bool is_list,
                             bool only_implicit)
 {
-    enum midpar_ClassAccess priviledge =
+    enum midast_ClassAccess priviledge =
         midsema_class_get_priviledge(self, scope);
 
     if (args->len == 0) {
-        struct midpar_FuncDecl *ctor = midsema_class_default_ctor(self);
+        struct midast_FuncDecl *ctor = midsema_class_default_ctor(self);
         if (out_ctor)
             *out_ctor = ctor;
 
@@ -1473,12 +1463,12 @@ static bool can_direct_init(const struct midpar_Class *self,
         return midsema_class_is_default_constructible(self, priviledge);
     }
 
-    struct midpar_FuncDeclPVec ctors = only_implicit
+    struct midast_FuncDeclPVec ctors = only_implicit
                                            ? midsema_class_implicit_ctors(self)
                                            : midsema_class_ctors(self);
 
     bool ambiguous;
-    struct midpar_FuncDecl *best = midsema_best_viable_func(
+    struct midast_FuncDecl *best = midsema_best_viable_func(
         args, scope, &ctors, nullptr, true, &ambiguous);
 
     midgen_dyndeinit(&ctors);
@@ -1499,14 +1489,14 @@ static bool can_direct_init(const struct midpar_Class *self,
         *out_ctor = best;
 
     return !best->quals.is_delete &&
-           check_field_access(self, MIDPAR_GET_NODE(best), priviledge, start,
+           check_field_access(self, MIDAST_GET_NODE(best), priviledge, start,
                               diags);
 }
 
-bool midsema_class_can_direct_init(const struct midpar_Class *self,
-                                   const struct midpar_ExprSpan *args,
+bool midsema_class_can_direct_init(const struct midast_Class *self,
+                                   const struct midast_ExprSpan *args,
                                    const struct midlex_Token *start,
-                                   struct midpar_FuncDecl **out_ctor,
+                                   struct midast_FuncDecl **out_ctor,
                                    const struct midsema_Scope *scope,
                                    struct mid_DiagVec *diags)
 {
@@ -1514,10 +1504,10 @@ bool midsema_class_can_direct_init(const struct midpar_Class *self,
                            false);
 }
 
-bool midsema_class_can_implicit_direct_init(const struct midpar_Class *self,
-                                            const struct midpar_ExprSpan *args,
+bool midsema_class_can_implicit_direct_init(const struct midast_Class *self,
+                                            const struct midast_ExprSpan *args,
                                             const struct midlex_Token *start,
-                                            struct midpar_FuncDecl **out_ctor,
+                                            struct midast_FuncDecl **out_ctor,
                                             const struct midsema_Scope *scope,
                                             struct mid_DiagVec *diags)
 {
@@ -1525,10 +1515,10 @@ bool midsema_class_can_implicit_direct_init(const struct midpar_Class *self,
                            true);
 }
 
-bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
-                                        const struct midpar_ExprSpan *args,
+bool midsema_class_can_direct_list_init(const struct midast_Class *self,
+                                        const struct midast_ExprSpan *args,
                                         const struct midlex_Token *start,
-                                        struct midpar_FuncDecl **out_ctor,
+                                        struct midast_FuncDecl **out_ctor,
                                         const struct midsema_Scope *scope,
                                         struct mid_DiagVec *diags)
 {
@@ -1536,7 +1526,7 @@ bool midsema_class_can_direct_list_init(const struct midpar_Class *self,
                            false);
 }
 
-static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
+static bool can_implicitly_decl_default_ctor(const struct midast_Class *self)
 {
     if (self->is_closure || midsema_class_is_anonymous_union(self))
         return false;
@@ -1544,11 +1534,11 @@ static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
     // if there are any user declared ctors then we cant implicitly declare a
     // default ctor
 
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(self);
 
     bool ret = true;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        if (!MIDPAR_GET_IS_IMPLICIT(ctors.arr[i])) {
+        if (!MIDAST_GET_IS_IMPLICIT(ctors.arr[i])) {
             ret = false;
             break;
         }
@@ -1558,16 +1548,16 @@ static bool can_implicitly_decl_default_ctor(const struct midpar_Class *self)
     return ret;
 }
 
-static bool can_implicitly_decl_copy_ctor(const struct midpar_Class *self)
+static bool can_implicitly_decl_copy_ctor(const struct midast_Class *self)
 {
     if (midsema_class_is_anonymous_union(self))
         return false;
 
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(self);
 
     bool ret = true;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        if (!MIDPAR_GET_IS_IMPLICIT(ctors.arr[i]) &&
+        if (!MIDAST_GET_IS_IMPLICIT(ctors.arr[i]) &&
             midsema_func_is_copy_ctor(ctors.arr[i])) {
             ret = false;
             break;
@@ -1578,16 +1568,16 @@ static bool can_implicitly_decl_copy_ctor(const struct midpar_Class *self)
     return ret;
 }
 
-static bool can_implicitly_decl_move_ctor(const struct midpar_Class *self)
+static bool can_implicitly_decl_move_ctor(const struct midast_Class *self)
 {
     if (self->is_closure || midsema_class_is_anonymous_union(self))
         return false;
 
-    struct midpar_FuncDeclPVec ctors = midsema_class_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(self);
 
     bool ret = true;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        if (MIDPAR_GET_IS_IMPLICIT(ctors.arr[i]))
+        if (MIDAST_GET_IS_IMPLICIT(ctors.arr[i]))
             continue;
 
         if (midsema_func_is_copy_ctor(ctors.arr[i]) ||
@@ -1604,22 +1594,22 @@ static bool can_implicitly_decl_move_ctor(const struct midpar_Class *self)
     return ret;
 }
 
-static bool can_implicitly_decl_dtor(const struct midpar_Class *self)
+static bool can_implicitly_decl_dtor(const struct midast_Class *self)
 {
-    const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
-    return !dtor || MIDPAR_GET_IS_IMPLICIT(dtor);
+    const struct midast_FuncDecl *dtor = midsema_class_dtor(self);
+    return !dtor || MIDAST_GET_IS_IMPLICIT(dtor);
 }
 
-static struct midpar_FuncDecl *
-create_method_node(struct midpar_Class *self, struct midpar_Allocators *allocs)
+static struct midast_FuncDecl *
+create_method_node(struct midast_Class *self, struct midast_Allocators *allocs)
 {
-    struct midpar_ASTNode *node;
+    struct midast_Node *node;
     midgen_bumpmalloc(&allocs->ast, &node);
 
-    *node = (struct midpar_ASTNode){
-        .parent = MIDPAR_GET_NODE(self),
-        .start = MIDPAR_GET_START(self),
-        .type = MIDPAR_ASTNODETYPE_FUNC_DECL,
+    *node = (struct midast_Node){
+        .parent = MIDAST_GET_NODE(self),
+        .start = MIDAST_GET_START(self),
+        .kind = MIDAST_NODE_FUNC_DECL,
         .is_implicit = true,
     };
 
@@ -1629,22 +1619,22 @@ create_method_node(struct midpar_Class *self, struct midpar_Allocators *allocs)
     return &node->func_decl;
 }
 
-static bool field_is_variant(const struct midpar_VarDeclInst *field)
+static bool field_is_variant(const struct midast_VarDecl *field)
 {
     if (midsema_is_identptr_null(&field->ident))
         return false;
 
-    const struct midpar_Class *parent =
+    const struct midast_Class *parent =
         &midsema_deref_identptr(&field->ident)->parent->node->class_;
-    return parent->type == MIDPAR_CLASSTYPE_UNION;
+    return parent->kind == MIDAST_CLASS_UNION;
 }
 
-static bool can_default_init_bases(const struct midpar_Class *self)
+static bool can_default_init_bases(const struct midast_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
-        const struct midpar_Class *base = self->bases.arr[i];
+        const struct midast_Class *base = self->bases.arr[i];
         if (!midsema_class_is_default_constructible(
-                base, MIDPAR_CLASSACCESS_PROTECTED))
+                base, MIDAST_CLASSACCESS_PROTECTED))
             return false;
     }
 
@@ -1652,19 +1642,18 @@ static bool can_default_init_bases(const struct midpar_Class *self)
 }
 
 bool midsema_class_implicit_default_ctor_is_deleted(
-    const struct midpar_Class *self)
+    const struct midast_Class *self)
 {
     if (!can_default_init_bases(self))
         return true;
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool is_deleted = false;
     bool found_nonconst_variant = false;
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        struct midpar_VarDeclInst *field = dfields.arr[i];
+        struct midast_VarDecl *field = dfields.arr[i];
         bool is_variant = field_is_variant(field);
 
         if (is_variant && !midsema_var_is_const(field))
@@ -1680,9 +1669,9 @@ bool midsema_class_implicit_default_ctor_is_deleted(
             is_deleted = true;
             break;
         } else if (!brace_or_eq && midsema_type_is_class(&field->type)) {
-            const struct midpar_Class *subobj =
+            const struct midast_Class *subobj =
                 &midsema_deref_identptr(&field->type.named)->def->class_;
-            enum midpar_ClassAccess priviledge = midsema_class_get_priviledge(
+            enum midast_ClassAccess priviledge = midsema_class_get_priviledge(
                 subobj,
                 midsema_deref_identptr(&self->ident)->class_info.def_scope);
             if (!subobj || !midsema_class_is_destructible(subobj, priviledge) ||
@@ -1707,20 +1696,20 @@ bool midsema_class_implicit_default_ctor_is_deleted(
     return is_deleted;
 }
 
-static void implicitly_decl_default_ctor(struct midpar_Class *self,
-                                         struct midpar_Allocators *allocs)
+static void implicitly_decl_default_ctor(struct midast_Class *self,
+                                         struct midast_Allocators *allocs)
 {
-    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
+    struct midast_FuncDecl *ctor = create_method_node(self, allocs);
 
     struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
-    *ctor = (struct midpar_FuncDecl){
-        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+    *ctor = (struct midast_FuncDecl){
+        .ret = midsema_node_type(MIDAST_GET_NODE(self)),
         .param_scope =
-            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
+            midsema_create_scope(scope, MIDAST_GET_NODE(ctor), allocs,
                                  MIDSEMA_SCOPETYPE_FUNC_PARAMS),
-        .def_start = MIDPAR_GET_START(self),
+        .def_start = MIDAST_GET_START(self),
         .has_def = true,
         .is_tor = true};
 
@@ -1744,8 +1733,8 @@ static void implicitly_decl_default_ctor(struct midpar_Class *self,
 
 // returns the definition of the class referenced by either a class type or a
 // (possibly multi-dimensional) array of class type.
-static struct midpar_Class *
-get_class_from_n_dim_arr(const struct midpar_Type *type)
+static struct midast_Class *
+get_class_from_n_dim_arr(const struct midast_Type *type)
 {
     if (midsema_type_is_class(type))
         return &midsema_deref_identptr(&type->named)->def->class_;
@@ -1754,34 +1743,33 @@ get_class_from_n_dim_arr(const struct midpar_Type *type)
     return get_class_from_n_dim_arr(&type->array->elem);
 }
 
-bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self)
+bool midsema_class_implicit_dtor_is_deleted(const struct midast_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!midsema_class_is_destructible(self->bases.arr[i],
-                                           MIDPAR_CLASSACCESS_PROTECTED))
+                                           MIDAST_CLASSACCESS_PROTECTED))
             return true;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool deleted = false;
     for (mid_isize i = 0; i < dfields.len; ++i) {
         bool variant = field_is_variant(dfields.arr[i]);
-        const struct midpar_Type *field = &dfields.arr[i]->type;
+        const struct midast_Type *field = &dfields.arr[i]->type;
 
         if (!midsema_type_is_class(field) &&
             !midsema_type_is_n_dim_array_of_class(field))
             continue;
 
-        const struct midpar_Class *subobj = get_class_from_n_dim_arr(field);
+        const struct midast_Class *subobj = get_class_from_n_dim_arr(field);
         assert(subobj);
         if (!subobj) {
             deleted = true;
             break;
         }
 
-        enum midpar_ClassAccess priviledge = midsema_class_get_priviledge(
+        enum midast_ClassAccess priviledge = midsema_class_get_priviledge(
             subobj, midsema_deref_identptr(&self->ident)->class_info.def_scope);
 
         if (!midsema_class_is_destructible(subobj, priviledge)) {
@@ -1797,20 +1785,20 @@ bool midsema_class_implicit_dtor_is_deleted(const struct midpar_Class *self)
     return deleted;
 }
 
-static void implicitly_decl_dtor(struct midpar_Class *self,
-                                 struct midpar_Allocators *allocs)
+static void implicitly_decl_dtor(struct midast_Class *self,
+                                 struct midast_Allocators *allocs)
 {
-    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
+    struct midast_FuncDecl *ctor = create_method_node(self, allocs);
 
     struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
-    *ctor = (struct midpar_FuncDecl){
-        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+    *ctor = (struct midast_FuncDecl){
+        .ret = midsema_node_type(MIDAST_GET_NODE(self)),
         .param_scope =
-            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
+            midsema_create_scope(scope, MIDAST_GET_NODE(ctor), allocs,
                                  MIDSEMA_SCOPETYPE_FUNC_PARAMS),
-        .def_start = MIDPAR_GET_START(self),
+        .def_start = MIDAST_GET_START(self),
         .has_def = true,
         .is_tor = true,
         .is_dtor = true};
@@ -1833,44 +1821,43 @@ static void implicitly_decl_dtor(struct midpar_Class *self,
     midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
 
-static bool method_is_direct_member(const struct midpar_Class *self,
-                                    const struct midpar_FuncDecl *method)
+static bool method_is_direct_member(const struct midast_Class *self,
+                                    const struct midast_FuncDecl *method)
 {
     assert(midsema_func_is_method(method));
 
     const struct midsema_IdentPtr *parent =
-        &midpar_func_parent(method)->node->class_.ident;
+        &midast_func_parent(method)->node->class_.ident;
     return midsema_are_identptrs_eq(parent, &self->ident);
 }
 
 // operation can be one of the following:
 //      midsema_class_can_copy_init_ex, midsema_class_can_copy_assign_ex
-struct midpar_FuncDecl *get_special_op_func(
-    const struct midpar_Class *self, struct midpar_TypeDataQual dqual,
-    const struct midsema_Scope *scope, enum midpar_ExprValueType arg_val_cat,
-    bool operation(const struct midpar_Class *self,
-                   const struct midpar_Type *src_type,
-                   enum midpar_ExprValueType src_val_cat,
+struct midast_FuncDecl *get_special_op_func(
+    const struct midast_Class *self, struct midast_TypeDataQual dqual,
+    const struct midsema_Scope *scope, enum midast_ExprValueCat arg_val_cat,
+    bool operation(const struct midast_Class *self,
+                   const struct midast_Type *src_type,
+                   enum midast_ExprValueCat src_val_cat,
                    const struct midlex_Token *,
-                   struct midpar_FuncDecl **out_ctor,
+                   struct midast_FuncDecl **out_ctor,
                    const struct midsema_Scope *, struct mid_DiagVec *))
 {
-    struct midpar_Type arg = midpar_create_named_type(
-        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
-                         ? MIDPAR_TYPESPEC_UNION
-                         : MIDPAR_TYPESPEC_STRUCT);
+    struct midast_Type arg = midast_create_named_type(
+        self->ident, self->kind == MIDAST_CLASS_UNION ? MIDAST_TYPESPEC_UNION
+                                                      : MIDAST_TYPESPEC_STRUCT);
     arg.dquals.arr[0] = dqual;
 
-    struct midpar_FuncDecl *ctor;
+    struct midast_FuncDecl *ctor;
     bool success =
         operation(self, &arg, arg_val_cat, nullptr, &ctor, scope, nullptr);
 
-    midpar_type_deinit(&arg);
+    midast_type_deinit(&arg);
     return success ? ctor : nullptr;
 }
 
-static bool default_ctor_is_trivial(const struct midpar_Class *self,
-                                    const struct midpar_FuncDecl *ctor)
+static bool default_ctor_is_trivial(const struct midast_Class *self,
+                                    const struct midast_FuncDecl *ctor)
 {
     if (self->virt_bases.len > 0)
         return false;
@@ -1882,24 +1869,23 @@ static bool default_ctor_is_trivial(const struct midpar_Class *self,
         return false;
 
     for (mid_isize i = 0; i < self->bases.len; ++i) {
-        const struct midpar_FuncDecl *child =
+        const struct midast_FuncDecl *child =
             midsema_class_default_ctor(self->bases.arr[i]);
         if (!child || !default_ctor_is_trivial(self->bases.arr[i], child))
             return false;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool trivial = true;
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_Type *ftype = &dfields.arr[i]->type;
+        const struct midast_Type *ftype = &dfields.arr[i]->type;
         if (!midsema_type_is_class(ftype) &&
             !midsema_type_is_array_of_class(ftype))
             continue;
 
-        const struct midpar_Class *subobj = get_class_from_n_dim_arr(ftype);
-        const struct midpar_FuncDecl *subobj_ctor =
+        const struct midast_Class *subobj = get_class_from_n_dim_arr(ftype);
+        const struct midast_FuncDecl *subobj_ctor =
             midsema_class_default_ctor(subobj);
         if (!subobj_ctor || !default_ctor_is_trivial(subobj, subobj_ctor)) {
             trivial = false;
@@ -1910,8 +1896,8 @@ static bool default_ctor_is_trivial(const struct midpar_Class *self,
     return trivial;
 }
 
-static bool special_memb_func_is_trivial(const struct midpar_Class *self,
-                                         const struct midpar_FuncDecl *func)
+static bool special_memb_func_is_trivial(const struct midast_Class *self,
+                                         const struct midast_FuncDecl *func)
 {
     if (midsema_func_is_default_ctor(func))
         return default_ctor_is_trivial(self, func);
@@ -1926,18 +1912,18 @@ static bool special_memb_func_is_trivial(const struct midpar_Class *self,
     const struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
-    struct midpar_TypeDataQual arg_dqual =
+    struct midast_TypeDataQual arg_dqual =
         func->params.arr[0]->type.dquals.arr[0];
-    enum midpar_ExprValueType val_cat =
+    enum midast_ExprValueCat val_cat =
         midsema_func_is_copy_ctor(func) || midsema_func_is_copy_assign(func)
-            ? MIDPAR_EXPRVALUE_LVALUE
-            : MIDPAR_EXPRVALUE_PRVALUE;
+            ? MIDAST_EXPRVALUE_LVALUE
+            : MIDAST_EXPRVALUE_PRVALUE;
     auto operation = midsema_func_is_ctor(func)
                          ? midsema_class_can_copy_init_ex
                          : midsema_class_can_copy_assign_ex;
 
     for (mid_isize i = 0; i < self->bases.len; ++i) {
-        struct midpar_FuncDecl *child = get_special_op_func(
+        struct midast_FuncDecl *child = get_special_op_func(
             self->bases.arr[i], arg_dqual, scope, val_cat, operation);
 
         if (!child || !method_is_direct_member(self->bases.arr[i], child) ||
@@ -1945,18 +1931,17 @@ static bool special_memb_func_is_trivial(const struct midpar_Class *self,
             return false;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool trivial = true;
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_Type *ftype = &dfields.arr[i]->type;
+        const struct midast_Type *ftype = &dfields.arr[i]->type;
         if (!midsema_type_is_class(ftype) &&
             !midsema_type_is_array_of_class(ftype))
             continue;
 
-        const struct midpar_Class *subobj = get_class_from_n_dim_arr(ftype);
-        struct midpar_FuncDecl *child =
+        const struct midast_Class *subobj = get_class_from_n_dim_arr(ftype);
+        struct midast_FuncDecl *child =
             get_special_op_func(subobj, arg_dqual, scope, val_cat, operation);
 
         if (!child || !special_memb_func_is_trivial(subobj, child)) {
@@ -1972,21 +1957,21 @@ static bool special_memb_func_is_trivial(const struct midpar_Class *self,
 // can the implicit copy-ctor copy a sub object of the given class.
 // copy_dqual                   - the data qualifier of the copy ctor.
 // variant_field                - is the sub object a variant field?
-static bool can_copy_with_class_subobj(const struct midpar_Class *self,
-                                       const struct midpar_Class *subobj,
-                                       struct midpar_TypeDataQual copy_dqual,
+static bool can_copy_with_class_subobj(const struct midast_Class *self,
+                                       const struct midast_Class *subobj,
+                                       struct midast_TypeDataQual copy_dqual,
                                        bool variant_field)
 {
     const struct midsema_Scope *self_scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
-    enum midpar_ClassAccess priviledge =
+    enum midast_ClassAccess priviledge =
         midsema_class_get_priviledge(subobj, self_scope);
 
     if (!midsema_class_is_destructible(subobj, priviledge))
         return false;
 
-    struct midpar_FuncDecl *ctor = get_special_op_func(
-        subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_LVALUE,
+    struct midast_FuncDecl *ctor = get_special_op_func(
+        subobj, copy_dqual, self_scope, MIDAST_EXPRVALUE_LVALUE,
         midsema_class_can_copy_init_ex);
 
     if (!ctor)
@@ -1997,21 +1982,21 @@ static bool can_copy_with_class_subobj(const struct midpar_Class *self,
 // can the implicit move-ctor move a sub object of the given class.
 // move_dqual                   - the data qualifier of the move ctor.
 // variant_field                - is the sub object a variant field?
-static bool can_move_with_class_subobj(const struct midpar_Class *self,
-                                       const struct midpar_Class *subobj,
-                                       struct midpar_TypeDataQual move_dqual,
+static bool can_move_with_class_subobj(const struct midast_Class *self,
+                                       const struct midast_Class *subobj,
+                                       struct midast_TypeDataQual move_dqual,
                                        bool variant_field)
 {
     const struct midsema_Scope *self_scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
-    enum midpar_ClassAccess priviledge =
+    enum midast_ClassAccess priviledge =
         midsema_class_get_priviledge(subobj, self_scope);
 
     if (!midsema_class_is_destructible(subobj, priviledge))
         return false;
 
-    struct midpar_FuncDecl *ctor = get_special_op_func(
-        subobj, move_dqual, self_scope, MIDPAR_EXPRVALUE_PRVALUE,
+    struct midast_FuncDecl *ctor = get_special_op_func(
+        subobj, move_dqual, self_scope, MIDAST_EXPRVALUE_PRVALUE,
         midsema_class_can_copy_init_ex);
 
     if (!ctor)
@@ -2023,16 +2008,16 @@ static bool can_move_with_class_subobj(const struct midpar_Class *self,
 // copy_dqual                   - the data qualifier of the copy assignment.
 // variant_field                - is the sub object a variant field?
 static bool can_copy_assign_with_class_subobj(
-    const struct midpar_Class *self, const struct midpar_Class *subobj,
-    struct midpar_TypeDataQual copy_dqual, bool variant_field)
+    const struct midast_Class *self, const struct midast_Class *subobj,
+    struct midast_TypeDataQual copy_dqual, bool variant_field)
 {
     const struct midsema_Scope *self_scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
     // FIXME: do a qualified operator overload lookup instead of an unqualified
     //        one.
-    struct midpar_FuncDecl *func = get_special_op_func(
-        subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_LVALUE,
+    struct midast_FuncDecl *func = get_special_op_func(
+        subobj, copy_dqual, self_scope, MIDAST_EXPRVALUE_LVALUE,
         midsema_class_can_copy_assign_ex);
 
     if (!func)
@@ -2044,16 +2029,16 @@ static bool can_copy_assign_with_class_subobj(
 // copy_dqual                   - the data qualifier of the copy assignment.
 // variant_field                - is the sub object a variant field?
 static bool can_move_assign_with_class_subobj(
-    const struct midpar_Class *self, const struct midpar_Class *subobj,
-    struct midpar_TypeDataQual copy_dqual, bool variant_field)
+    const struct midast_Class *self, const struct midast_Class *subobj,
+    struct midast_TypeDataQual copy_dqual, bool variant_field)
 {
     const struct midsema_Scope *self_scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
     // FIXME: do a qualified operator overload lookup instead of an unqualified
     //        one.
-    struct midpar_FuncDecl *func = get_special_op_func(
-        subobj, copy_dqual, self_scope, MIDPAR_EXPRVALUE_XVALUE,
+    struct midast_FuncDecl *func = get_special_op_func(
+        subobj, copy_dqual, self_scope, MIDAST_EXPRVALUE_XVALUE,
         midsema_class_can_copy_assign_ex);
 
     if (!func)
@@ -2061,13 +2046,13 @@ static bool can_move_assign_with_class_subobj(
     return !variant_field || special_memb_func_is_trivial(subobj, func);
 }
 
-static bool has_user_defined_move(const struct midpar_Class *self)
+static bool has_user_defined_move(const struct midast_Class *self)
 {
-    struct midpar_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
+    struct midast_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
 
     bool found_move = false;
     for (mid_isize i = 0; i < methods.len; ++i) {
-        if (MIDPAR_GET_IS_IMPLICIT(methods.arr[i]))
+        if (MIDAST_GET_IS_IMPLICIT(methods.arr[i]))
             continue;
 
         if (midsema_func_is_move_ctor(methods.arr[i]) ||
@@ -2082,7 +2067,7 @@ static bool has_user_defined_move(const struct midpar_Class *self)
 }
 
 bool midsema_class_implicit_copy_ctor_is_deleted(
-    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual,
+    const struct midast_Class *self, struct midast_TypeDataQual arg_dqual,
     bool implicitly_declared)
 {
     if (implicitly_declared && has_user_defined_move(self))
@@ -2096,11 +2081,10 @@ bool midsema_class_implicit_copy_ctor_is_deleted(
     }
 
     bool deleted = false;
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_Type *field = &dfields.arr[i]->type;
+        const struct midast_Type *field = &dfields.arr[i]->type;
         bool variant = field_is_variant(dfields.arr[i]);
 
         if (field->rv_ref) {
@@ -2108,7 +2092,7 @@ bool midsema_class_implicit_copy_ctor_is_deleted(
             break;
         } else if (midsema_type_is_class(field) ||
                    midsema_type_is_n_dim_array_of_class(field)) {
-            const struct midpar_Class *subobj = get_class_from_n_dim_arr(field);
+            const struct midast_Class *subobj = get_class_from_n_dim_arr(field);
             if (!subobj ||
                 !can_copy_with_class_subobj(self, subobj, arg_dqual, variant)) {
                 deleted = true;
@@ -2122,7 +2106,7 @@ bool midsema_class_implicit_copy_ctor_is_deleted(
 }
 
 bool midsema_class_implicit_move_ctor_is_deleted(
-    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual)
+    const struct midast_Class *self, struct midast_TypeDataQual arg_dqual)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!can_move_with_class_subobj(self, self->bases.arr[i], arg_dqual,
@@ -2131,18 +2115,17 @@ bool midsema_class_implicit_move_ctor_is_deleted(
     }
 
     bool is_deleted = false;
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
         bool variant = field_is_variant(dfields.arr[i]);
-        const struct midpar_Type *field = &dfields.arr[i]->type;
+        const struct midast_Type *field = &dfields.arr[i]->type;
 
         if (!midsema_type_is_class(field) &&
             !midsema_type_is_n_dim_array_of_class(field))
             continue;
 
-        const struct midpar_Class *subobj = get_class_from_n_dim_arr(field);
+        const struct midast_Class *subobj = get_class_from_n_dim_arr(field);
         if (!subobj ||
             !can_move_with_class_subobj(self, subobj, arg_dqual, variant)) {
             is_deleted = true;
@@ -2155,7 +2138,7 @@ bool midsema_class_implicit_move_ctor_is_deleted(
 }
 
 bool midsema_class_implicit_copy_assign_is_deleted(
-    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual,
+    const struct midast_Class *self, struct midast_TypeDataQual arg_dqual,
     bool implicitly_declared)
 {
     if (self->is_closure)
@@ -2169,20 +2152,19 @@ bool midsema_class_implicit_copy_assign_is_deleted(
             return true;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool deleted = false;
     for (mid_isize i = 0; i < dfields.len; ++i) {
         bool variant = field_is_variant(dfields.arr[i]);
-        const struct midpar_Type *field = &dfields.arr[i]->type;
+        const struct midast_Type *field = &dfields.arr[i]->type;
 
         if (midsema_type_is_ref(field)) {
             deleted = true;
             break;
         } else if (midsema_type_is_class(field) ||
                    midsema_type_is_n_dim_array_of_class(field)) {
-            const struct midpar_Class *subobj = get_class_from_n_dim_arr(field);
+            const struct midast_Class *subobj = get_class_from_n_dim_arr(field);
             if (!subobj || !can_copy_assign_with_class_subobj(
                                self, subobj, arg_dqual, variant)) {
                 deleted = true;
@@ -2199,7 +2181,7 @@ bool midsema_class_implicit_copy_assign_is_deleted(
 }
 
 bool midsema_class_implicit_move_assign_is_deleted(
-    const struct midpar_Class *self, struct midpar_TypeDataQual arg_dqual)
+    const struct midast_Class *self, struct midast_TypeDataQual arg_dqual)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!can_copy_assign_with_class_subobj(self, self->bases.arr[i],
@@ -2207,20 +2189,19 @@ bool midsema_class_implicit_move_assign_is_deleted(
             return true;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool deleted = false;
     for (mid_isize i = 0; i < dfields.len; ++i) {
         bool variant = field_is_variant(dfields.arr[i]);
-        const struct midpar_Type *ftype = &dfields.arr[i]->type;
+        const struct midast_Type *ftype = &dfields.arr[i]->type;
 
         if (midsema_type_is_ref(ftype)) {
             deleted = true;
             break;
         } else if (midsema_type_is_class(ftype) ||
                    midsema_type_is_n_dim_array_of_class(ftype)) {
-            const struct midpar_Class *subobj = get_class_from_n_dim_arr(ftype);
+            const struct midast_Class *subobj = get_class_from_n_dim_arr(ftype);
             if (!subobj || !can_move_assign_with_class_subobj(
                                self, subobj, arg_dqual, variant)) {
                 deleted = true;
@@ -2236,25 +2217,24 @@ bool midsema_class_implicit_move_assign_is_deleted(
     return deleted;
 }
 
-static void create_func_param(const struct midpar_Type *type, const char *name,
-                              struct midpar_FuncDecl *func,
-                              struct midpar_Allocators *allocs)
+static void create_func_param(const struct midast_Type *type, const char *name,
+                              struct midast_FuncDecl *func,
+                              struct midast_Allocators *allocs)
 {
-    struct midpar_ASTNode *node;
+    struct midast_Node *node;
     midgen_bumpmalloc(&allocs->ast, &node);
-    *node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(func),
-                                    .start = MIDPAR_GET_START(func),
-                                    .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST};
+    *node = (struct midast_Node){.parent = MIDAST_GET_NODE(func),
+                                 .start = MIDAST_GET_START(func),
+                                 .kind = MIDAST_NODE_VAR_DECL};
 
-    struct midpar_VarDeclInst *var = &node->var_inst;
-    *var = (struct midpar_VarDeclInst){.type = midpar_copy_type(type),
-                                       .name = name};
+    struct midast_VarDecl *var = &node->var_decl;
+    *var =
+        (struct midast_VarDecl){.type = midast_copy_type(type), .name = name};
 
     midsema_add_var_to_scope(var, func->param_scope);
 
     struct mid_DiagVec diags_mask = {};
-    midsema_typecheck_var_decl_inst(var, func->param_scope, allocs,
-                                    &diags_mask);
+    midsema_typecheck_var_decl(var, func->param_scope, allocs, &diags_mask);
 
     assert(diags_mask.len == 0); // no errors or warnings should have occurred
     midgen_dyndeinit(&diags_mask, middiag_deinit);
@@ -2262,13 +2242,13 @@ static void create_func_param(const struct midpar_Type *type, const char *name,
     midgen_dynpush(&func->params, var);
 }
 
-static bool has_const_copy_ctor(const struct midpar_Class *self)
+static bool has_const_copy_ctor(const struct midast_Class *self)
 {
-    struct midpar_FuncDeclPVec ctors = midsema_class_copy_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_copy_ctors(self);
 
     bool has_const = false;
     for (mid_isize i = 0; i < ctors.len; ++i) {
-        struct midpar_VarDeclInst *param = ctors.arr[i]->params.arr[0];
+        struct midast_VarDecl *param = ctors.arr[i]->params.arr[0];
         if (param->type.dquals.arr[0].is_const) {
             has_const = true;
             break;
@@ -2279,16 +2259,16 @@ static bool has_const_copy_ctor(const struct midpar_Class *self)
     return has_const;
 }
 
-static bool has_const_copy_assign(const struct midpar_Class *self)
+static bool has_const_copy_assign(const struct midast_Class *self)
 {
-    struct midpar_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
+    struct midast_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
 
     bool has_const = false;
     for (mid_isize i = 0; i < methods.len; ++i) {
         if (!midsema_func_is_copy_assign(methods.arr[i]))
             continue;
 
-        struct midpar_VarDeclInst *param = methods.arr[i]->params.arr[0];
+        struct midast_VarDecl *param = methods.arr[i]->params.arr[0];
 
         if (!midsema_type_is_ref(&param->type) ||
             param->type.dquals.arr[0].is_const) {
@@ -2301,25 +2281,24 @@ static bool has_const_copy_assign(const struct midpar_Class *self)
     return has_const;
 }
 
-static bool is_implicitly_decl_copy_ctor_const(const struct midpar_Class *self)
+static bool is_implicitly_decl_copy_ctor_const(const struct midast_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!has_const_copy_ctor(self->bases.arr[i]))
             return false;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool is_const = true;
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_Type *field = &dfields.arr[i]->type;
+        const struct midast_Type *field = &dfields.arr[i]->type;
         if (!midsema_type_is_class(field) &&
             !midsema_type_is_array_of_class(field))
             continue;
 
-        const struct midpar_Class *class_ =
+        const struct midast_Class *class_ =
             &midsema_deref_identptr(midsema_type_is_array(field)
                                         ? &field->array->elem.named
                                         : &field->named)
@@ -2336,13 +2315,12 @@ static bool is_implicitly_decl_copy_ctor_const(const struct midpar_Class *self)
 
 // is_copy                      - is this a copy or a move ctor
 static void create_implicitly_decl_copy_ctor_param(
-    struct midpar_Class *self, struct midpar_FuncDecl *ctor,
-    struct midpar_Allocators *allocs, bool is_copy)
+    struct midast_Class *self, struct midast_FuncDecl *ctor,
+    struct midast_Allocators *allocs, bool is_copy)
 {
-    struct midpar_Type param_type = midpar_create_named_type(
-        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
-                         ? MIDPAR_TYPESPEC_UNION
-                         : MIDPAR_TYPESPEC_STRUCT);
+    struct midast_Type param_type = midast_create_named_type(
+        self->ident, self->kind == MIDAST_CLASS_UNION ? MIDAST_TYPESPEC_UNION
+                                                      : MIDAST_TYPESPEC_STRUCT);
 
     if (is_copy) {
         param_type.lv_ref = true;
@@ -2354,32 +2332,32 @@ static void create_implicitly_decl_copy_ctor_param(
 
     create_func_param(&param_type, nullptr, ctor, allocs);
 
-    midpar_type_deinit(&param_type);
+    midast_type_deinit(&param_type);
 }
 
 // is_copy              - if true, a copy constructor is generated,
 //                        otherwise a move constructor is generated
-static void implicitly_decl_copy_ctor(struct midpar_Class *self,
-                                      struct midpar_Allocators *allocs,
+static void implicitly_decl_copy_ctor(struct midast_Class *self,
+                                      struct midast_Allocators *allocs,
                                       bool is_copy)
 {
-    struct midpar_FuncDecl *ctor = create_method_node(self, allocs);
+    struct midast_FuncDecl *ctor = create_method_node(self, allocs);
 
     struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
-    *ctor = (struct midpar_FuncDecl){
-        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+    *ctor = (struct midast_FuncDecl){
+        .ret = midsema_node_type(MIDAST_GET_NODE(self)),
         .param_scope =
-            midsema_create_scope(scope, MIDPAR_GET_NODE(ctor), allocs,
+            midsema_create_scope(scope, MIDAST_GET_NODE(ctor), allocs,
                                  MIDSEMA_SCOPETYPE_FUNC_PARAMS),
-        .def_start = MIDPAR_GET_START(self),
+        .def_start = MIDAST_GET_START(self),
         .has_def = true,
         .is_tor = true};
 
     create_implicitly_decl_copy_ctor_param(self, ctor, allocs, is_copy);
 
-    struct midpar_TypeDataQual arg_dqual =
+    struct midast_TypeDataQual arg_dqual =
         ctor->params.arr[0]->type.dquals.arr[0];
 
     bool deleted =
@@ -2406,25 +2384,24 @@ static void implicitly_decl_copy_ctor(struct midpar_Class *self,
 }
 
 static bool
-is_implicitly_decl_copy_assign_const(const struct midpar_Class *self)
+is_implicitly_decl_copy_assign_const(const struct midast_Class *self)
 {
     for (mid_isize i = 0; i < self->bases.len; ++i) {
         if (!has_const_copy_assign(self->bases.arr[i]))
             return false;
     }
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool is_const = true;
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_Type *field = &dfields.arr[i]->type;
+        const struct midast_Type *field = &dfields.arr[i]->type;
         if (!midsema_type_is_class(field) &&
             !midsema_type_is_array_of_class(field))
             continue;
 
-        const struct midpar_Class *class_ =
+        const struct midast_Class *class_ =
             &midsema_deref_identptr(midsema_type_is_array(field)
                                         ? &field->array->elem.named
                                         : &field->named)
@@ -2441,13 +2418,12 @@ is_implicitly_decl_copy_assign_const(const struct midpar_Class *self)
 
 // is_copy              - is this a copy or move assignment overload
 static void create_implicitly_decl_assign_param(
-    struct midpar_Class *self, struct midpar_FuncDecl *ctor,
-    struct midpar_Allocators *allocs, bool is_copy)
+    struct midast_Class *self, struct midast_FuncDecl *ctor,
+    struct midast_Allocators *allocs, bool is_copy)
 {
-    struct midpar_Type param_type = midpar_create_named_type(
-        self->ident, self->type == MIDPAR_CLASSTYPE_UNION
-                         ? MIDPAR_TYPESPEC_UNION
-                         : MIDPAR_TYPESPEC_STRUCT);
+    struct midast_Type param_type = midast_create_named_type(
+        self->ident, self->kind == MIDAST_CLASS_UNION ? MIDAST_TYPESPEC_UNION
+                                                      : MIDAST_TYPESPEC_STRUCT);
 
     if (is_copy) {
         param_type.lv_ref = true;
@@ -2459,34 +2435,34 @@ static void create_implicitly_decl_assign_param(
 
     create_func_param(&param_type, nullptr, ctor, allocs);
 
-    midpar_type_deinit(&param_type);
+    midast_type_deinit(&param_type);
 }
 
 // is_copy              - if true, a copy-assign overload is generated,
 //                        otherwise a move-assign overload is generated
-static void implicitly_decl_assign(struct midpar_Class *self,
-                                   struct midpar_Allocators *allocs,
+static void implicitly_decl_assign(struct midast_Class *self,
+                                   struct midast_Allocators *allocs,
                                    bool is_copy)
 {
-    struct midpar_FuncDecl *func = create_method_node(self, allocs);
+    struct midast_FuncDecl *func = create_method_node(self, allocs);
 
     struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
-    *func = (struct midpar_FuncDecl){
-        .ret = midsema_node_type(MIDPAR_GET_NODE(self)),
+    *func = (struct midast_FuncDecl){
+        .ret = midsema_node_type(MIDAST_GET_NODE(self)),
         .param_scope =
-            midsema_create_scope(scope, MIDPAR_GET_NODE(func), allocs,
+            midsema_create_scope(scope, MIDAST_GET_NODE(func), allocs,
                                  MIDSEMA_SCOPETYPE_FUNC_PARAMS),
-        .def_start = MIDPAR_GET_START(self),
-        .op_overload = MIDPAR_EXPRTYPE_ASSIGN,
+        .def_start = MIDAST_GET_START(self),
+        .op_overload = MIDAST_EXPR_ASSIGN,
         .is_op_overload = true,
         .has_def = true};
     func->ret.lv_ref = true;
 
     create_implicitly_decl_assign_param(self, func, allocs, is_copy);
 
-    struct midpar_TypeDataQual arg_dqual =
+    struct midast_TypeDataQual arg_dqual =
         func->params.arr[0]->type.dquals.arr[0];
 
     bool is_deleted =
@@ -2508,16 +2484,16 @@ static void implicitly_decl_assign(struct midpar_Class *self,
     midgen_dyndeinit(&diags_mask, middiag_deinit);
 }
 
-static bool can_implicitly_decl_copy_assign(const struct midpar_Class *self)
+static bool can_implicitly_decl_copy_assign(const struct midast_Class *self)
 {
     if (midsema_class_is_anonymous_union(self))
         return false;
 
-    struct midpar_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
+    struct midast_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
 
     bool can_decl = true;
     for (mid_isize i = 0; i < methods.len; ++i) {
-        if (MIDPAR_GET_IS_IMPLICIT(methods.arr[i]))
+        if (MIDAST_GET_IS_IMPLICIT(methods.arr[i]))
             continue;
 
         if (midsema_func_is_copy_assign(methods.arr[i])) {
@@ -2530,16 +2506,16 @@ static bool can_implicitly_decl_copy_assign(const struct midpar_Class *self)
     return can_decl;
 }
 
-static bool can_implicitly_decl_move_assign(const struct midpar_Class *self)
+static bool can_implicitly_decl_move_assign(const struct midast_Class *self)
 {
     if (self->is_closure || midsema_class_is_anonymous_union(self))
         return false;
 
-    struct midpar_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
+    struct midast_FuncDeclPVec methods = midsema_class_nonstatic_methods(self);
 
     bool can_decl = true;
     for (mid_isize i = 0; i < methods.len; ++i) {
-        if (MIDPAR_GET_IS_IMPLICIT(methods.arr[i]))
+        if (MIDAST_GET_IS_IMPLICIT(methods.arr[i]))
             continue;
 
         if (midsema_func_is_dtor(methods.arr[i]) ||
@@ -2556,7 +2532,7 @@ static bool can_implicitly_decl_move_assign(const struct midpar_Class *self)
 }
 
 void midsema_class_implicitly_decl_special_memb_funcs(
-    struct midpar_Class *self, struct midpar_Allocators *allocs)
+    struct midast_Class *self, struct midast_Allocators *allocs)
 {
     if (can_implicitly_decl_dtor(self))
         implicitly_decl_dtor(self, allocs);
@@ -2572,16 +2548,16 @@ void midsema_class_implicitly_decl_special_memb_funcs(
         implicitly_decl_assign(self, allocs, false);
 }
 
-struct midpar_FuncDeclPVec
-midsema_class_nonstatic_methods(const struct midpar_Class *self)
+struct midast_FuncDeclPVec
+midsema_class_nonstatic_methods(const struct midast_Class *self)
 {
-    struct midpar_FuncDeclPVec methods = {};
+    struct midast_FuncDeclPVec methods = {};
 
     for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midpar_ASTNode *child = self->childs.arr[i];
+        struct midast_Node *child = self->childs.arr[i];
         if (child->err)
             continue;
-        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+        if (child->kind != MIDAST_NODE_FUNC_DECL)
             continue;
 
         if (!already_found_func(&methods, &child->func_decl))
@@ -2591,17 +2567,16 @@ midsema_class_nonstatic_methods(const struct midpar_Class *self)
     return methods;
 }
 
-bool midsema_class_is_union_like(const struct midpar_Class *self)
+bool midsema_class_is_union_like(const struct midast_Class *self)
 {
-    if (self->type == MIDPAR_CLASSTYPE_UNION)
+    if (self->kind == MIDAST_CLASS_UNION)
         return true;
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(self);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(self);
 
     bool union_like = false;
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        const struct midpar_VarDeclInst *field = dfields.arr[i];
+        const struct midast_VarDecl *field = dfields.arr[i];
 
         if (!midsema_type_is_union(&field->type))
             continue;
@@ -2617,30 +2592,30 @@ bool midsema_class_is_union_like(const struct midpar_Class *self)
     return union_like;
 }
 
-bool midsema_class_is_anonymous_union(const struct midpar_Class *self)
+bool midsema_class_is_anonymous_union(const struct midast_Class *self)
 {
     return !self->name && self->decl_list.len == 0 &&
-           self->type == MIDPAR_CLASSTYPE_UNION;
+           self->kind == MIDAST_CLASS_UNION;
 }
 
-bool midsema_class_is_destructible(const struct midpar_Class *self,
-                                   enum midpar_ClassAccess priviledge)
+bool midsema_class_is_destructible(const struct midast_Class *self,
+                                   enum midast_ClassAccess priviledge)
 {
-    const struct midpar_FuncDecl *dtor = midsema_class_dtor(self);
+    const struct midast_FuncDecl *dtor = midsema_class_dtor(self);
     if (!dtor)
         return false;
 
     return !dtor->quals.is_delete &&
-           can_access_field(self, MIDPAR_GET_NODE(dtor), priviledge);
+           can_access_field(self, MIDAST_GET_NODE(dtor), priviledge);
 }
 
-static struct midpar_FuncDecl *
-get_accessible_method(const struct midpar_Class *self,
-                      const struct midpar_FuncDeclPVec *methods,
-                      enum midpar_ClassAccess priviledge)
+static struct midast_FuncDecl *
+get_accessible_method(const struct midast_Class *self,
+                      const struct midast_FuncDeclPVec *methods,
+                      enum midast_ClassAccess priviledge)
 {
     for (mid_isize i = 0; i < methods->len; ++i) {
-        if (can_access_field(self, MIDPAR_GET_NODE(methods->arr[i]),
+        if (can_access_field(self, MIDAST_GET_NODE(methods->arr[i]),
                              priviledge)) {
             return methods->arr[i];
         }
@@ -2649,24 +2624,24 @@ get_accessible_method(const struct midpar_Class *self,
     return nullptr;
 }
 
-bool midsema_class_is_copyable(const struct midpar_Class *self,
-                               enum midpar_ClassAccess priviledge)
+bool midsema_class_is_copyable(const struct midast_Class *self,
+                               enum midast_ClassAccess priviledge)
 {
-    struct midpar_FuncDeclPVec ctors = midsema_class_copy_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_copy_ctors(self);
 
-    const struct midpar_FuncDecl *ctor =
+    const struct midast_FuncDecl *ctor =
         get_accessible_method(self, &ctors, priviledge);
 
     midgen_dyndeinit(&ctors);
     return ctor != nullptr;
 }
 
-bool midsema_class_is_movable(const struct midpar_Class *self,
-                              enum midpar_ClassAccess priviledge)
+bool midsema_class_is_movable(const struct midast_Class *self,
+                              enum midast_ClassAccess priviledge)
 {
-    struct midpar_FuncDeclPVec ctors = midsema_class_move_ctors(self);
+    struct midast_FuncDeclPVec ctors = midsema_class_move_ctors(self);
 
-    const struct midpar_FuncDecl *ctor =
+    const struct midast_FuncDecl *ctor =
         get_accessible_method(self, &ctors, priviledge);
 
     midgen_dyndeinit(&ctors);
@@ -2676,61 +2651,58 @@ bool midsema_class_is_movable(const struct midpar_Class *self,
 // generates a <param_name>.<field> expression
 // tok                      - the token the expr will reference.
 // is_copy                  - is this a copy or a move function?
-static struct midpar_Expr *create_field_expr(struct midpar_ASTNode *parent,
-                                             struct midpar_Class *class,
-                                             struct midpar_VarDeclInst *field,
-                                             const struct midlex_Token *tok,
-                                             bool is_copy,
-                                             struct midpar_Allocators *allocs)
+static struct midast_Expr *
+create_field_expr(struct midast_Node *parent, struct midast_Class *class,
+                  struct midast_VarDecl *field, const struct midlex_Token *tok,
+                  bool is_copy, struct midast_Allocators *allocs)
 {
-    struct midpar_Expr *expr = midpar_create_expr_node(parent, tok, allocs);
-    MIDPAR_GET_IS_IMPLICIT(expr) = true;
+    struct midast_Expr *expr = midast_create_expr_node(parent, tok, allocs);
+    MIDAST_GET_IS_IMPLICIT(expr) = true;
 
-    *expr = (struct midpar_Expr){
-        .info.extra_node = MIDPAR_GET_NODE(class),
-        .node = MIDPAR_GET_NODE(field),
-        .type = MIDPAR_EXPRTYPE_SPECIAL_MEMB_FUNC_PARAM_FIELD,
-        .ret = midpar_copy_type(&field->type),
-        .valtype = is_copy ? MIDPAR_EXPRVALUE_LVALUE : MIDPAR_EXPRVALUE_XVALUE,
+    *expr = (struct midast_Expr){
+        .info.extra_node = MIDAST_GET_NODE(class),
+        .node = MIDAST_GET_NODE(field),
+        .kind = MIDAST_EXPR_SPECIAL_MEMB_FUNC_PARAM_FIELD,
+        .ret = midast_copy_type(&field->type),
+        .val_cat = is_copy ? MIDAST_EXPRVALUE_LVALUE : MIDAST_EXPRVALUE_XVALUE,
         .typechecked = true,
     };
 
     return expr;
 }
 
-static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
-                                              struct midpar_Allocators *allocs)
+static void define_implicit_copy_or_move_ctor(struct midast_FuncDecl *ctor,
+                                              struct midast_Allocators *allocs)
 {
     struct midsema_Scope *scope = midsema_setup_func_def_scope(ctor, allocs);
-    midpar_func_ident(ctor)->func_info.def_scope = scope;
+    midast_func_ident(ctor)->func_info.def_scope = scope;
 
-    struct midpar_Class *class = midsema_get_method_class(ctor);
-    if (class->type == MIDPAR_CLASSTYPE_UNION)
+    struct midast_Class *class = midsema_get_method_class(ctor);
+    if (class->kind == MIDAST_CLASS_UNION)
         return;
 
     bool is_copy = midsema_func_is_copy_ctor(ctor);
 
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonvariant_nonstatic_dfields(class);
 
     for (mid_isize i = 0; i < dfields.len; ++i) {
-        struct midpar_VarDeclInst *field = dfields.arr[i];
+        struct midast_VarDecl *field = dfields.arr[i];
 
-        struct midpar_ASTNode *node;
+        struct midast_Node *node;
         midgen_bumpmalloc(&allocs->ast, &node);
-        *node =
-            (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(ctor),
-                                    .start = MIDPAR_GET_START(ctor),
-                                    .type = MIDPAR_ASTNODETYPE_CTOR_MEMB_INIT,
-                                    .is_implicit = true};
+        *node = (struct midast_Node){.parent = MIDAST_GET_NODE(ctor),
+                                     .start = MIDAST_GET_START(ctor),
+                                     .kind = MIDAST_NODE_CTOR_MEMB_INIT,
+                                     .is_implicit = true};
 
-        struct midpar_CtorMemberInit *init = &node->memb_init;
+        struct midast_CtorMemberInit *init = &node->memb_init;
         midgen_dynpush(&ctor->memb_inits, init);
 
         init->name = field->name;
         midgen_dynpush(&init->args,
-                       create_field_expr(MIDPAR_GET_NODE(init), class, field,
-                                         MIDPAR_GET_START(ctor), is_copy,
+                       create_field_expr(MIDAST_GET_NODE(init), class, field,
+                                         MIDAST_GET_START(ctor), is_copy,
                                          allocs));
         if (midsema_type_is_array(&field->type))
             init->init_kind = MIDSEMA_INIT_ARRAY_INIT;
@@ -2747,8 +2719,8 @@ static void define_implicit_copy_or_move_ctor(struct midpar_FuncDecl *ctor,
     midgen_dyndeinit(&dfields);
 }
 
-void midsema_class_define_implicit_copy_ctor(struct midpar_FuncDecl *ctor,
-                                             struct midpar_Allocators *allocs)
+void midsema_class_define_implicit_copy_ctor(struct midast_FuncDecl *ctor,
+                                             struct midast_Allocators *allocs)
 {
     if (ctor->default_body_generated)
         return;
@@ -2757,8 +2729,8 @@ void midsema_class_define_implicit_copy_ctor(struct midpar_FuncDecl *ctor,
     define_implicit_copy_or_move_ctor(ctor, allocs);
 }
 
-void midsema_class_define_implicit_move_ctor(struct midpar_FuncDecl *ctor,
-                                             struct midpar_Allocators *allocs)
+void midsema_class_define_implicit_move_ctor(struct midast_FuncDecl *ctor,
+                                             struct midast_Allocators *allocs)
 {
     if (ctor->default_body_generated)
         return;
@@ -2768,18 +2740,18 @@ void midsema_class_define_implicit_move_ctor(struct midpar_FuncDecl *ctor,
 }
 
 void midsema_class_define_implicit_default_ctor(
-    struct midpar_FuncDecl *ctor, struct midpar_Allocators *allocs)
+    struct midast_FuncDecl *ctor, struct midast_Allocators *allocs)
 {
     if (ctor->default_body_generated)
         return;
     ctor->default_body_generated = true;
 
-    midpar_func_ident(ctor)->func_info.def_scope =
+    midast_func_ident(ctor)->func_info.def_scope =
         midsema_setup_func_def_scope(ctor, allocs);
 }
 
 void midsema_class_define_implicit_special_memb_func(
-    struct midpar_FuncDecl *func, struct midpar_Allocators *allocs)
+    struct midast_FuncDecl *func, struct midast_Allocators *allocs)
 {
     if (midsema_func_is_default_ctor(func))
         midsema_class_define_implicit_default_ctor(func, allocs);
@@ -2798,32 +2770,32 @@ find_closure_parent_scope(struct midsema_Scope *scope)
     return midsema_closest_scope_of_type(scope, search, MID_SARRLEN(search));
 }
 
-static struct midpar_VarDeclInst *
-create_var_decl_inst(const char *name, struct midpar_Class *closure,
-                     struct midpar_Allocators *allocs)
+static struct midast_VarDecl *
+create_var_decl_inst(const char *name, struct midast_Class *closure,
+                     struct midast_Allocators *allocs)
 {
     struct midsema_Scope *scope =
         midsema_deref_identptr(&closure->ident)->class_info.def_scope;
 
-    struct midpar_ASTNode *var_node;
+    struct midast_Node *var_node;
     midgen_bumpmalloc(&allocs->ast, &var_node);
-    *var_node = (struct midpar_ASTNode){
-        .parent = MIDPAR_GET_NODE(closure),
-        .start = MIDPAR_GET_START(closure),
-        .type = MIDPAR_ASTNODETYPE_VAR_DECL_INST,
+    *var_node = (struct midast_Node){
+        .parent = MIDAST_GET_NODE(closure),
+        .start = MIDAST_GET_START(closure),
+        .kind = MIDAST_NODE_VAR_DECL,
         .is_implicit = true,
     };
     midgen_dynpush(&closure->childs, var_node);
     midgen_dynpush(&closure->priv_childs, var_node);
 
-    struct midpar_VarDeclInst *var = &var_node->var_inst;
+    struct midast_VarDecl *var = &var_node->var_decl;
     var->name = name;
 
     midgen_dynpush(&scope->idents, ((struct midsema_Ident){
                                        .name = name,
                                        .parent = scope,
-                                       .decl = MIDPAR_GET_NODE(var),
-                                       .def = MIDPAR_GET_NODE(var),
+                                       .decl = MIDAST_GET_NODE(var),
+                                       .def = MIDAST_GET_NODE(var),
                                        .type = MIDSEMA_IDENTTYPE_VAR,
                                    }));
     var->ident =
@@ -2833,19 +2805,19 @@ create_var_decl_inst(const char *name, struct midpar_Class *closure,
 }
 
 static void create_capture_field(const struct midsema_Ident *ident, bool is_ref,
-                                 struct midpar_Class *closure,
-                                 struct midpar_Allocators *allocs)
+                                 struct midast_Class *closure,
+                                 struct midast_Allocators *allocs)
 {
-    struct midpar_VarDeclInst *var =
+    struct midast_VarDecl *var =
         create_var_decl_inst(ident->name, closure, allocs);
 
-    assert(ident->decl->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST);
-    struct midpar_VarDeclInst *src_var = &ident->decl->var_inst;
+    assert(ident->decl->kind == MIDAST_NODE_VAR_DECL);
+    struct midast_VarDecl *src_var = &ident->decl->var_decl;
     var->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
     var->typechecked = true;
 
     if (is_ref) {
-        var->type = midpar_copy_type(&src_var->type);
+        var->type = midast_copy_type(&src_var->type);
         var->type.lv_ref = true;
         var->type.rv_ref = false;
     } else {
@@ -2853,16 +2825,16 @@ static void create_capture_field(const struct midsema_Ident *ident, bool is_ref,
     }
 }
 
-static void create_closure_this_field(struct midpar_Class *closure,
-                                      const struct midpar_Type *type,
-                                      struct midpar_Allocators *allocs)
+static void create_closure_this_field(struct midast_Class *closure,
+                                      const struct midast_Type *type,
+                                      struct midast_Allocators *allocs)
 {
-    struct midpar_VarDeclInst *var =
+    struct midast_VarDecl *var =
         create_var_decl_inst("__this", closure, allocs);
 
     var->init_kind = MIDSEMA_INIT_DEFAULT_INIT;
     var->typechecked = true;
-    var->type = midpar_copy_type(type);
+    var->type = midast_copy_type(type);
 
     // if the closure already has another "this" field something went hella
     // wrong
@@ -2870,12 +2842,12 @@ static void create_closure_this_field(struct midpar_Class *closure,
     closure->closure_this_field = var;
 }
 
-static void create_closure_fields(struct midpar_ExprLambda *lambda,
-                                  struct midpar_Allocators *allocs)
+static void create_closure_fields(struct midast_ExprLambda *lambda,
+                                  struct midast_Allocators *allocs)
 {
     for (mid_isize i = 0; i < lambda->captures.len; ++i) {
-        const struct midpar_LambdaCapture *cap = lambda->captures.arr[i];
-        if (MIDPAR_GET_ERR(cap))
+        const struct midast_LambdaCapture *cap = lambda->captures.arr[i];
+        if (MIDAST_GET_ERR(cap))
             return;
 
         if (cap->is_this) {
@@ -2888,7 +2860,7 @@ static void create_closure_fields(struct midpar_ExprLambda *lambda,
     }
 
     bool default_cap_by_ref =
-        lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_REF;
+        lambda->cap_default == MIDAST_LAMBDA_CAPTURE_DEFAULT_BY_REF;
     for (mid_isize i = 0; i < lambda->implicit_caps.len; ++i) {
         create_capture_field(
             midsema_deref_identptr(&lambda->implicit_caps.arr[i]),
@@ -2901,10 +2873,10 @@ static void create_closure_fields(struct midpar_ExprLambda *lambda,
 }
 
 static void
-create_closure_call_op_params(struct midpar_FuncDecl *call_op,
-                              struct midpar_Class *closure,
-                              const struct midpar_VarDeclInstPVec *src_params,
-                              struct midpar_Allocators *allocs)
+create_closure_call_op_params(struct midast_FuncDecl *call_op,
+                              struct midast_Class *closure,
+                              const struct midast_VarDeclPVec *src_params,
+                              struct midast_Allocators *allocs)
 {
     midgen_dynreserve(&call_op->params, src_params->len);
 
@@ -2914,69 +2886,68 @@ create_closure_call_op_params(struct midpar_FuncDecl *call_op,
         midsema_deref_identptr(&closure->ident)->class_info.def_scope;
 
     call_op->param_scope =
-        midsema_create_scope(closure_scope, MIDPAR_GET_NODE(call_op), allocs,
+        midsema_create_scope(closure_scope, MIDAST_GET_NODE(call_op), allocs,
                              MIDSEMA_SCOPETYPE_FUNC_PARAMS);
     midgen_dynpush(&closure_scope->childs, call_op->param_scope);
 
     struct mid_DiagVec diag_mask = {};
 
     for (mid_isize i = 0; i < src_params->len; ++i) {
-        struct midpar_ASTNode *param_node;
+        struct midast_Node *param_node;
         midgen_bumpmalloc(&allocs->ast, &param_node);
-        midpar_copy_node(param_node, MIDPAR_GET_NODE(src_params->arr[i]),
-                         MIDPAR_GET_NODE(call_op), call_op->param_scope, allocs,
+        midast_copy_node(param_node, MIDAST_GET_NODE(src_params->arr[i]),
+                         MIDAST_GET_NODE(call_op), call_op->param_scope, allocs,
                          &diag_mask);
 
-        assert(param_node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST);
-        midgen_dynpush(&call_op->params, &param_node->var_inst);
+        assert(param_node->kind == MIDAST_NODE_VAR_DECL);
+        midgen_dynpush(&call_op->params, &param_node->var_decl);
     }
 
     midgen_dyndeinit(&diag_mask, middiag_deinit);
 }
 
-static void
-create_closure_call_op_body(struct midpar_FuncDecl *call_op,
-                            const struct midpar_ASTNodePVec *src_body,
-                            struct midpar_Allocators *allocs)
+static void create_closure_call_op_body(struct midast_FuncDecl *call_op,
+                                        const struct midast_NodePVec *src_body,
+                                        struct midast_Allocators *allocs)
 {
-    struct midsema_Scope *parent = midpar_func_parent(call_op);
+    struct midsema_Scope *parent = midast_func_parent(call_op);
     struct midsema_Scope *body_scope = midsema_create_scope(
-        parent, MIDPAR_GET_NODE(call_op), allocs, MIDSEMA_SCOPETYPE_FUNC);
+        parent, MIDAST_GET_NODE(call_op), allocs, MIDSEMA_SCOPETYPE_FUNC);
     midgen_dynpush(&parent->childs, body_scope);
 
-    midpar_func_ident(call_op)->func_info.def_scope = body_scope;
+    midast_func_ident(call_op)->func_info.def_scope = body_scope;
 
     struct mid_DiagVec diag_mask = {};
 
-    call_op->nodes = midpar_copy_nodepvec(src_body, MIDPAR_GET_NODE(call_op),
+    call_op->nodes = midast_copy_node_vec(src_body, MIDAST_GET_NODE(call_op),
                                           body_scope, allocs, &diag_mask);
 
     midgen_dyndeinit(&diag_mask, middiag_deinit);
 }
 
-static void create_closure_call_op(struct midpar_ExprLambda *lambda,
-                                   struct midpar_Allocators *allocs)
+static void create_closure_call_op(struct midast_ExprLambda *lambda,
+                                   struct midast_Allocators *allocs)
 {
-    struct midpar_Class *closure = lambda->closure;
+    struct midast_Class *closure = lambda->closure;
     struct midsema_Scope *scope =
         midsema_deref_identptr(&closure->ident)->class_info.def_scope;
 
-    struct midpar_ASTNode *op_node;
+    struct midast_Node *op_node;
     midgen_bumpmalloc(&allocs->ast, &op_node);
     midgen_dynpush(&closure->childs, op_node);
     midgen_dynpush(&closure->pub_childs, op_node);
-    *op_node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(closure),
-                                       .start = MIDPAR_GET_START(closure),
-                                       .type = MIDPAR_ASTNODETYPE_FUNC_DECL,
-                                       .is_implicit = true};
+    *op_node = (struct midast_Node){.parent = MIDAST_GET_NODE(closure),
+                                    .start = MIDAST_GET_START(closure),
+                                    .kind = MIDAST_NODE_FUNC_DECL,
+                                    .is_implicit = true};
 
-    struct midpar_FuncDecl *op = &op_node->func_decl;
-    *op = (struct midpar_FuncDecl){
-        .ret = midpar_copy_type(&lambda->ret),
-        .def_start = MIDPAR_GET_START(closure),
+    struct midast_FuncDecl *op = &op_node->func_decl;
+    *op = (struct midast_FuncDecl){
+        .ret = midast_copy_type(&lambda->ret),
+        .def_start = MIDAST_GET_START(closure),
         .ident_idx = scope->idents.len,
         .is_op_overload = true,
-        .op_overload = MIDPAR_EXPRTYPE_FUNC_CALL,
+        .op_overload = MIDAST_EXPR_FUNC_CALL,
         .has_def = true,
         .variadic = lambda->variadic,
     };
@@ -2996,23 +2967,23 @@ static void create_closure_call_op(struct midpar_ExprLambda *lambda,
     create_closure_call_op_body(op, &lambda->body, allocs);
 }
 
-void midsema_class_create_closure(struct midpar_ExprLambda *lambda,
+void midsema_class_create_closure(struct midast_ExprLambda *lambda,
                                   struct midsema_Scope *scope,
-                                  struct midpar_Allocators *allocs)
+                                  struct midast_Allocators *allocs)
 {
     scope = find_closure_parent_scope(scope);
     assert(scope);
 
-    struct midpar_ASTNode *closure_node;
+    struct midast_Node *closure_node;
     midgen_bumpmalloc(&allocs->ast, &closure_node);
     lambda->closure = &closure_node->class_;
 
-    *closure_node = (struct midpar_ASTNode){.parent = MIDPAR_GET_NODE(lambda),
-                                            .start = MIDPAR_GET_START(lambda),
-                                            .type = MIDPAR_ASTNODETYPE_CLASS,
-                                            .is_implicit = true};
-    lambda->closure->type = MIDPAR_CLASSTYPE_CLASS;
-    lambda->closure->def_start = MIDPAR_GET_START(lambda);
+    *closure_node = (struct midast_Node){.parent = MIDAST_GET_NODE(lambda),
+                                         .start = MIDAST_GET_START(lambda),
+                                         .kind = MIDAST_NODE_CLASS,
+                                         .is_implicit = true};
+    lambda->closure->kind = MIDAST_CLASS_CLASS;
+    lambda->closure->def_start = MIDAST_GET_START(lambda);
     lambda->closure->has_def = true;
     lambda->closure->is_closure = true;
 

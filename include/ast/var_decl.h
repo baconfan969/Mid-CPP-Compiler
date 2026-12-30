@@ -4,11 +4,10 @@
 #include "ast/ast_vec.h"
 #include "ast/expr_vec.h"
 #include "ast/type.h"
+#include "ast/var_decl_vec.h"
 #include "diag.h"
-#include "generics/dynarray.h"
 #include "lexer/token.h"
 #include "sema/init_kind.h"
-#include "sema/scope.h"
 #include "sema/storage_duration.h"
 
 #ifdef __cplusplus
@@ -55,15 +54,14 @@ struct midast_VarDecl {
     bool uses_init_list;
     bool typechecked;
 };
-midgen_dynarray_struct_named(midast_VarDeclPVec, struct midast_VarDecl *);
 
-void midast_var_decl_inst_deinit(struct midast_VarDecl *self);
-void midast_copy_var_decl_inst(struct midast_VarDecl *dest,
-                               const struct midast_VarDecl *src,
-                               struct midsema_Scope *dest_scope,
-                               struct midast_Allocators *allocs,
-                               struct mid_DiagVec *diags);
-struct midast_VarDeclPVec midast_copy_var_vec(
+void midast_var_decl_deinit(struct midast_VarDecl *self);
+void midast_copy_var_decl(struct midast_VarDecl *dest,
+                          const struct midast_VarDecl *src,
+                          struct midsema_Scope *dest_scope,
+                          struct midast_Allocators *allocs,
+                          struct mid_DiagVec *diags);
+struct midast_VarDeclPVec midast_copy_var_decl_vec(
     const struct midast_VarDeclPVec *src, struct midast_Node *dest_parent,
     struct midsema_Scope *dest_scope, struct midast_Allocators *allocs,
     struct mid_DiagVec *diags);

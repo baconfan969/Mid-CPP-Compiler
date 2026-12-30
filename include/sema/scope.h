@@ -1,16 +1,17 @@
 #pragma once
 
+#include "ast/allocator.h"
+#include "ast/func_decl.h"
+#include "ast/type.h"
 #include "ident.h"
 #include "lexer/token.h"
-#include "parser/allocator.h"
-#include "parser/type.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-struct midpar_ASTNode;
-struct midpar_ExprLambda;
+struct midast_Node;
+struct midast_ExprLambda;
 
 enum midsema_ScopeType {
     MIDSEMA_SCOPETYPE_ROOT,
@@ -29,7 +30,7 @@ struct midsema_Scope {
     struct midsema_IdentVec idents; // NOTE: be careful about ptr invalidation
     struct midsema_ScopePVec childs;
     struct midsema_Scope *parent;
-    struct midpar_ASTNode *node;
+    struct midast_Node *node;
     enum midsema_ScopeType type;
 };
 
@@ -37,14 +38,14 @@ void midsema_scope_deinit(struct midsema_Scope *self);
 void midsema_copy_scope(struct midsema_Scope *dest,
                         const struct midsema_Scope *src,
                         struct midsema_Scope *dest_parent,
-                        struct midpar_Allocators *allocs);
+                        struct midast_Allocators *allocs);
 struct midsema_Scope midsema_create_empty_scope(enum midsema_ScopeType type,
                                                 struct midsema_Scope *parent,
-                                                struct midpar_ASTNode *node);
+                                                struct midast_Node *node);
 // allocates and creates an empty scope
 struct midsema_Scope *midsema_create_scope(struct midsema_Scope *parent,
-                                           struct midpar_ASTNode *node,
-                                           struct midpar_Allocators *allocs,
+                                           struct midast_Node *node,
+                                           struct midast_Allocators *allocs,
                                            enum midsema_ScopeType type);
 
 // RNCE - Root, Namespace, Class or Enum
@@ -77,11 +78,9 @@ bool midsema_is_type_name(const struct midsema_Scope *scope, const char *name);
 bool midsema_is_namespace_name(const struct midsema_Scope *scope,
                                const char *name);
 bool midsema_get_ident_type(const struct midsema_Ident *ident,
-                            struct midpar_Type *out_type);
+                            struct midast_Type *out_type);
 bool midsema_get_name_type(struct midsema_Scope *scope, const char *name,
-                           struct midpar_Type *out_type);
-struct midpar_Type midsema_get_tok_type(struct midsema_Scope *scope,
-                                        const struct midlex_Token *tok);
+                           struct midast_Type *out_type);
 
 // if the scope already has an identifier of the same name, nothing is added and
 // the old identifier is returned
@@ -93,10 +92,10 @@ struct midsema_Ident *midsema_add_ident(struct midsema_Scope *scope,
 struct midsema_Ident *midsema_add_ident_copy(struct midsema_Scope *scope,
                                              const struct midsema_Ident *ident,
                                              bool copy_ident_scopes,
-                                             struct midpar_Allocators *allocs);
+                                             struct midast_Allocators *allocs);
 // returns 0 on success, returns 1 if the identifier already has a declaration
 int32_t midsema_add_ident_def(struct midsema_Scope *scope, const char *name,
-                              struct midpar_ASTNode *def);
+                              struct midast_Node *def);
 
 // returns NULL if it doesn't have one
 const char *midsema_scope_name(const struct midsema_Scope *scope);
@@ -105,22 +104,22 @@ const char *midsema_scope_name(const struct midsema_Scope *scope);
 // is_definition            - if true, func is marked as holding the definition
 //                            of the identifier.
 void midsema_add_func_to_scope(struct midsema_Scope *scope,
-                               struct midpar_FuncDecl *func, bool is_definition,
+                               struct midast_FuncDecl *func, bool is_definition,
                                struct mid_DiagVec *diags);
 // if an identifier of the same name already exists, a pointer to it is
 // returned, otherwise returns NULL.
-struct midsema_Ident *midsema_add_var_to_scope(struct midpar_VarDeclInst *var,
+struct midsema_Ident *midsema_add_var_to_scope(struct midast_VarDecl *var,
                                                struct midsema_Scope *scope);
 void midsema_add_tmplt_params_to_scope(struct midsema_Scope *scope,
                                        const struct midsema_Scope *tmplt);
 // sets the func's def scope and returns it as well
 struct midsema_Scope *
-midsema_setup_func_def_scope(struct midpar_FuncDecl *self,
-                             struct midpar_Allocators *allocs);
+midsema_setup_func_def_scope(struct midast_FuncDecl *self,
+                             struct midast_Allocators *allocs);
 // sets the lambda's def scope and returns it as well
-void midsema_setup_lambda_def_scope(struct midpar_ExprLambda *lambda,
+void midsema_setup_lambda_def_scope(struct midast_ExprLambda *lambda,
                                     struct midsema_Scope *parent,
-                                    struct midpar_Allocators *allocs);
+                                    struct midast_Allocators *allocs);
 
 // returns the class "this" refers to. if "this" can't be accessed in the scope,
 // an appropriate error is logged and the function returns NULL
@@ -130,10 +129,10 @@ void midsema_setup_lambda_def_scope(struct midpar_ExprLambda *lambda,
 // diags                    - optional.
 // add_implicit_capture     - should "this" be added to the implicit capture
 //                            lists of lambdas along the way as needed?
-struct midpar_Class *
+struct midast_Class *
 midsema_get_this_class(const struct midsema_Scope *scope,
                        const struct midlex_Token *tok,
-                       struct midpar_TypeDataQual *out_dquals,
+                       struct midast_TypeDataQual *out_dquals,
                        struct mid_DiagVec *diags, bool add_implicit_capture);
 
 #ifdef __cplusplus

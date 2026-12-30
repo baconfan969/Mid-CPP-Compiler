@@ -1,33 +1,26 @@
 #pragma once
 
+#include "ast/allocator.h"
+#include "ast/ast_vec.h"
+#include "ast/namespace.h"
 #include "diag.h"
 #include "lexer/token.h"
-#include "parser/allocator.h"
-#include "parser/astvec.h"
-#include "sema/ident.h"
 #include "sema/scope.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-struct midpar_Namespace {
-    struct midsema_IdentPtr ident;
-    struct midpar_ASTNodePVec childs;
-    struct midsema_Scope *scope;
-    const char *name; // NULL for anonymous namespaces
-};
-
-void midpar_namespace_deinit(struct midpar_Namespace *self);
-void midpar_copy_namespace(struct midpar_Namespace *dest,
-                           const struct midpar_Namespace *src,
+void midpar_namespace_deinit(struct midast_Namespace *self);
+void midpar_copy_namespace(struct midast_Namespace *dest,
+                           const struct midast_Namespace *src,
                            struct midsema_Scope *dest_scope,
-                           struct midpar_Allocators *allocs,
+                           struct midast_Allocators *allocs,
                            struct mid_DiagVec *diags);
-midlex_TokenIter midpar_parse_namespace(struct midpar_Namespace *self,
+midlex_TokenIter midpar_parse_namespace(struct midast_Namespace *self,
                                         struct midsema_Scope *scope,
                                         midlex_TokenIter start,
-                                        struct midpar_Allocators *allocs,
+                                        struct midast_Allocators *allocs,
                                         struct mid_DiagVec *diags);
 
 #ifdef __cplusplus

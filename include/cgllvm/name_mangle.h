@@ -1,14 +1,14 @@
 #pragma once
 
-#include "parser/func_decl.h"
-#include "parser/type.h"
+#include "ast/func_decl.h"
+#include "ast/type.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-char *midllvm_mangle_type(const struct midpar_Type *type);
-char *midllvm_mangle_func(const struct midpar_FuncDecl *func);
+char *midllvm_mangle_type(const struct midast_Type *type);
+char *midllvm_mangle_func(const struct midast_FuncDecl *func);
 
 #ifdef __cplusplus
 }

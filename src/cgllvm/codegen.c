@@ -1,4 +1,11 @@
 #include "cgllvm/codegen.h"
+#include "ast/ast.h"
+#include "ast/class.h"
+#include "ast/expr.h"
+#include "ast/expr_kind.h"
+#include "ast/func_decl.h"
+#include "ast/type.h"
+#include "ast/var_decl.h"
 #include "cgllvm/allocator.h"
 #include "cgllvm/ident.h"
 #include "cgllvm/name_mangle.h"
@@ -11,13 +18,6 @@
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
-#include "parser/ast.h"
-#include "parser/class.h"
-#include "parser/expr.h"
-#include "parser/expr_type.h"
-#include "parser/func_decl.h"
-#include "parser/type.h"
-#include "parser/var_decl.h"
 #include "sema/expr.h"
 #include "sema/func.h"
 #include "sema/ident.h"
@@ -41,82 +41,6 @@ static void print_module(LLVMModuleRef mod)
     LLVMDisposeMessage(mod_str);
 }
 
-#if 0
-void midllvm_Test(void)
-{
-    LLVMInitializeX86TargetInfo();
-    LLVMInitializeX86Target();
-    LLVMInitializeX86TargetMC();
-    LLVMInitializeX86AsmParser();
-    LLVMInitializeX86AsmPrinter();
-
-    LLVMModuleRef mod = LLVMModuleCreateWithName("test_module");
-
-    LLVMTypeRef param_types[] = {LLVMInt32Type(), LLVMInt32Type()};
-    LLVMTypeRef ret_type = LLVMFunctionType(LLVMInt32Type(), param_types,
-                                            MID_ARRLEN(param_types), false);
-    LLVMValueRef sum = LLVMAddFunction(mod, "sum", ret_type);
-
-    LLVMBasicBlockRef entry = LLVMAppendBasicBlock(sum, "entry");
-
-    LLVMBuilderRef builder = LLVMCreateBuilder();
-    LLVMPositionBuilderAtEnd(builder, entry);
-
-    LLVMValueRef tmp = LLVMBuildAdd(builder, LLVMGetParam(sum, 0),
-                                    LLVMGetParam(sum, 1), "tmp");
-    LLVMBuildRet(builder, tmp);
-
-    LLVMDisposeBuilder(builder);
-
-    char *error = NULL;
-    if (LLVMVerifyModule(mod, LLVMAbortProcessAction, &error))
-        printf("error: %s\n", error);
-    LLVMDisposeMessage(error);
-
-    {
-        char *mod_str = LLVMPrintModuleToString(mod);
-        printf("mod {\n%s\n}\n", mod_str);
-        LLVMDisposeMessage(mod_str);
-    }
-
-    char *target_triple = LLVMGetDefaultTargetTriple();
-    printf("target_triple = %s\n", target_triple);
-
-    char *target_error = NULL;
-    LLVMTargetRef target;
-    if (LLVMGetTargetFromTriple(target_triple, &target, &target_error))
-        printf("target_error: %s\n", target_error);
-    LLVMDisposeMessage(target_error);
-
-    char cpu[] = "generic";
-    char features[] = "";
-
-    auto target_machine = LLVMCreateTargetMachine(
-        target, target_triple, cpu, features, LLVMCodeGenLevelNone,
-        LLVMRelocPIC, LLVMCodeModelDefault);
-
-    auto target_data = LLVMCreateTargetDataLayout(target_machine);
-    char *target_data_str = LLVMCopyStringRepOfTargetData(target_data);
-    LLVMSetDataLayout(mod, target_data_str);
-    LLVMSetTarget(mod, target_triple);
-
-    char file_name[] = "../tests/output.s";
-
-    char *emit_error = NULL;
-    if (LLVMTargetMachineEmitToFile(target_machine, mod, file_name,
-                                    LLVMAssemblyFile, &emit_error))
-        printf("emit_error: %s\n", emit_error);
-    LLVMDisposeMessage(emit_error);
-
-    LLVMDisposeTargetData(target_data);
-    LLVMDisposeMessage(target_data_str);
-    LLVMDisposeTargetMachine(target_machine);
-    LLVMDisposeMessage(target_triple);
-
-    LLVMDisposeModule(mod);
-}
-#endif
-
 void midllvm_init_codegen(void)
 {
     LLVMInitializeX86TargetInfo();
@@ -126,11 +50,11 @@ void midllvm_init_codegen(void)
     LLVMInitializeX86AsmPrinter();
 }
 
-static LLVMValueRef codegen_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_expr(const struct midast_Expr *expr,
                                  const struct midllvm_Scope *scope,
                                  LLVMContextRef context, LLVMModuleRef mod,
                                  LLVMBuilderRef builder);
-static LLVMValueRef codegen_expr_ref(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_expr_ref(const struct midast_Expr *expr,
                                      const struct midllvm_Scope *scope,
                                      LLVMContextRef context, LLVMModuleRef mod,
                                      LLVMBuilderRef builder);
@@ -186,7 +110,7 @@ static LLVMValueRef codegen_strlit(const struct midlit_String *lit,
     return ret;
 }
 
-static LLVMValueRef codegen_lit_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_lit_expr(const struct midast_Expr *expr,
                                      LLVMContextRef context, LLVMModuleRef mod)
 {
     // TODO: add proper support for arbitrarily sized ints and floats
@@ -202,15 +126,15 @@ static LLVMValueRef codegen_lit_expr(const struct midpar_Expr *expr,
         return LLVMConstReal(
             midllvm_convert_parser_type(&expr->ret, context, false),
             midflt_to_dbl(&midlit_v(&expr->info.val)->flt));
-    else if (midsema_is_strlit(expr->type))
+    else if (midsema_is_strlit(expr->kind))
         return codegen_strlit(&midlit_v(&expr->info.val)->str, context, mod);
-    else if (expr->type == MIDPAR_EXPRTYPE_NULLPTR_LIT)
+    else if (expr->kind == MIDAST_EXPR_NULLPTR_LIT)
         return LLVMConstPointerNull(LLVMVoidTypeInContext(context));
     else
         MID_CRASH("expr isn't a literal");
 }
 
-static LLVMValueRef codegen_ident_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_ident_expr(const struct midast_Expr *expr,
                                        const struct midllvm_Scope *scope,
                                        bool load_ref, LLVMBuilderRef builder)
 {
@@ -230,12 +154,12 @@ static LLVMValueRef get_implicit_this(const struct midllvm_Scope *scope)
     return LLVMGetParam(f_ident->val, 0);
 }
 
-static bool is_valid_array_subscr_ptr(const struct midpar_Type *type)
+static bool is_valid_array_subscr_ptr(const struct midast_Type *type)
 {
-    return type->spec == MIDPAR_TYPESPEC_ARRAY || midsema_n_indir(type) > 0;
+    return type->spec == MIDAST_TYPESPEC_ARRAY || midsema_n_indir(type) > 0;
 }
 
-static LLVMValueRef codegen_subscr_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_subscr_expr(const struct midast_Expr *expr,
                                         const struct midllvm_Scope *scope,
                                         bool load_ref, LLVMContextRef context,
                                         LLVMModuleRef mod,
@@ -260,8 +184,8 @@ static LLVMValueRef codegen_subscr_expr(const struct midpar_Expr *expr,
     return LLVMBuildLoad2(builder, type, ptr, "");
 }
 
-static LLVMValueRef cast_value(LLVMValueRef val, const struct midpar_Type *src,
-                               const struct midpar_Type *dest,
+static LLVMValueRef cast_value(LLVMValueRef val, const struct midast_Type *src,
+                               const struct midast_Type *dest,
                                LLVMContextRef context, LLVMBuilderRef builder)
 {
     if (midsema_types_are_same(src, dest))
@@ -310,19 +234,19 @@ static LLVMValueRef cast_value(LLVMValueRef val, const struct midpar_Type *src,
 
 /*
 static LLVMValueRef cast_arith_expr_operand(LLVMValueRef val,
-                                            const struct midpar_Type *src,
-                                            const struct midpar_Type *dest,
+                                            const struct midast_Type *src,
+                                            const struct midast_Type *dest,
                                             LLVMContextRef context,
                                             LLVMBuilderRef builder)
 {
-    bool src_signed = midpar_is_signed_integral_typespec(src->spec);
-    bool src_int = midpar_is_integral_typespec(src->spec);
-    bool src_fp = midpar_is_floating_typespec(src->spec);
-    int32_t src_rank = midpar_typespec_conv_rank(src->spec);
+    bool src_signed = midast_is_signed_integral_typespec(src->spec);
+    bool src_int = midast_is_integral_typespec(src->spec);
+    bool src_fp = midast_is_floating_typespec(src->spec);
+    int32_t src_rank = midast_typespec_conv_rank(src->spec);
 
-    bool dest_int = midpar_is_integral_typespec(dest->spec);
-    bool dest_fp = midpar_is_floating_typespec(dest->spec);
-    int32_t dest_rank = midpar_typespec_conv_rank(dest->spec);
+    bool dest_int = midast_is_integral_typespec(dest->spec);
+    bool dest_fp = midast_is_floating_typespec(dest->spec);
+    int32_t dest_rank = midast_typespec_conv_rank(dest->spec);
 
     LLVMTypeRef dest_type = midllvm_convert_parser_type(dest, context);
 
@@ -344,12 +268,12 @@ static LLVMValueRef cast_arith_expr_operand(LLVMValueRef val,
 }
 */
 
-static void cast_arith_expr_operands(const struct midpar_Expr *expr,
+static void cast_arith_expr_operands(const struct midast_Expr *expr,
                                      LLVMValueRef *lhs, LLVMValueRef *rhs,
                                      LLVMContextRef context,
                                      LLVMBuilderRef builder)
 {
-    if (!midsema_is_binop(expr->type))
+    if (!midsema_is_binop(expr->kind))
         return;
     if (LLVMGetTypeKind(LLVMTypeOf(*lhs)) == LLVMPointerTypeKind)
         return;
@@ -364,7 +288,7 @@ static void cast_arith_expr_operands(const struct midpar_Expr *expr,
 }
 
 // add    - if true, lhs + rhs is generated, else, lhs - rhs is generated.
-static LLVMValueRef codegen_ptr_arith_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_ptr_arith_expr(const struct midast_Expr *expr,
                                            LLVMValueRef lhs, LLVMValueRef rhs,
                                            bool add, LLVMContextRef context,
                                            LLVMBuilderRef builder)
@@ -383,17 +307,17 @@ static LLVMValueRef codegen_ptr_arith_expr(const struct midpar_Expr *expr,
         builder, midllvm_convert_parser_type(&deref, context, false), ptr, &off,
         1, "");
 
-    midpar_type_deinit(&deref);
+    midast_type_deinit(&deref);
     return ret;
 }
 
-static LLVMValueRef codegen_arith_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_arith_expr(const struct midast_Expr *expr,
                                        const struct midllvm_Scope *scope,
                                        LLVMContextRef context,
                                        LLVMModuleRef mod,
                                        LLVMBuilderRef builder)
 {
-    bool binop = midsema_is_binop(expr->type);
+    bool binop = midsema_is_binop(expr->kind);
 
     auto lhs = codegen_expr(binop ? expr->info.bin.lhs : expr->info.child,
                             scope, context, mod, builder);
@@ -403,11 +327,11 @@ static LLVMValueRef codegen_arith_expr(const struct midpar_Expr *expr,
 
     cast_arith_expr_operands(expr, &lhs, &rhs, context, builder);
 
-    switch (expr->type) {
-    case MIDPAR_EXPRTYPE_MUL:
+    switch (expr->kind) {
+    case MIDAST_EXPR_MUL:
         return LLVMBuildMul(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_DIV:
+    case MIDAST_EXPR_DIV:
         if (midsema_typespec_is_floating(expr->ret.spec))
             return LLVMBuildFDiv(builder, lhs, rhs, "");
         else if (midsema_typespec_is_signed_integral(expr->ret.spec))
@@ -415,7 +339,7 @@ static LLVMValueRef codegen_arith_expr(const struct midpar_Expr *expr,
         else
             return LLVMBuildUDiv(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_MOD:
+    case MIDAST_EXPR_MOD:
         if (midsema_typespec_is_floating(expr->ret.spec))
             return LLVMBuildFRem(builder, lhs, rhs, "");
         else if (midsema_typespec_is_signed_integral(expr->ret.spec))
@@ -423,45 +347,45 @@ static LLVMValueRef codegen_arith_expr(const struct midpar_Expr *expr,
         else
             return LLVMBuildURem(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_ADD:
+    case MIDAST_EXPR_ADD:
         if (midsema_n_indir(&expr->ret) == 0)
             return LLVMBuildAdd(builder, lhs, rhs, "");
         else
             return codegen_ptr_arith_expr(expr, lhs, rhs, true, context,
                                           builder);
 
-    case MIDPAR_EXPRTYPE_SUB:
+    case MIDAST_EXPR_SUB:
         if (midsema_n_indir(&expr->ret) == 0)
             return LLVMBuildSub(builder, lhs, rhs, "");
         else
             return codegen_ptr_arith_expr(expr, lhs, rhs, false, context,
                                           builder);
 
-    case MIDPAR_EXPRTYPE_LEFT_SHIFT:
+    case MIDAST_EXPR_LEFT_SHIFT:
         return LLVMBuildShl(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_RIGHT_SHIFT:
+    case MIDAST_EXPR_RIGHT_SHIFT:
         if (midsema_typespec_is_signed_integral(expr->ret.spec))
             return LLVMBuildAShr(builder, lhs, rhs, "");
         else
             return LLVMBuildLShr(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_BITWISE_AND:
+    case MIDAST_EXPR_BITWISE_AND:
         return LLVMBuildAnd(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_BITWISE_XOR:
+    case MIDAST_EXPR_BITWISE_XOR:
         return LLVMBuildXor(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_BITWISE_OR:
+    case MIDAST_EXPR_BITWISE_OR:
         return LLVMBuildOr(builder, lhs, rhs, "");
 
-    case MIDPAR_EXPRTYPE_BITWISE_NOT:
+    case MIDAST_EXPR_BITWISE_NOT:
         return LLVMBuildNot(builder, lhs, "");
 
-    case MIDPAR_EXPRTYPE_UNARY_PLUS:
+    case MIDAST_EXPR_UNARY_PLUS:
         return lhs;
 
-    case MIDPAR_EXPRTYPE_UNARY_MINUS:
+    case MIDAST_EXPR_UNARY_MINUS:
         return LLVMBuildNeg(builder, lhs, "");
 
     default:
@@ -469,7 +393,7 @@ static LLVMValueRef codegen_arith_expr(const struct midpar_Expr *expr,
     }
 }
 
-static LLVMValueRef *get_call_args(const struct midpar_Expr *expr,
+static LLVMValueRef *get_call_args(const struct midast_Expr *expr,
                                    const struct midllvm_Scope *scope,
                                    LLVMContextRef context, LLVMModuleRef mod,
                                    LLVMBuilderRef builder,
@@ -504,11 +428,11 @@ static LLVMValueRef *get_call_args(const struct midpar_Expr *expr,
         auto type = midsema_func_implicit_this_type(&expr->node->func_decl);
         ret[0] = LLVMBuildAlloca(
             builder, midllvm_convert_parser_type(&type, context, false), "");
-        midpar_type_deinit(&type);
+        midast_type_deinit(&type);
     } else if (implicit_this) {
         // jank
         auto lhs = expr->info.call.callee;
-        assert(midsema_is_memb_sel(lhs->type));
+        assert(midsema_is_memb_sel(lhs->kind));
         ret[0] =
             codegen_expr_ref(lhs->info.bin.lhs, scope, context, mod, builder);
     }
@@ -516,7 +440,7 @@ static LLVMValueRef *get_call_args(const struct midpar_Expr *expr,
     return ret;
 }
 
-static LLVMValueRef codegen_call_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_call_expr(const struct midast_Expr *expr,
                                       const struct midllvm_Scope *scope,
                                       LLVMContextRef context, LLVMModuleRef mod,
                                       LLVMBuilderRef builder)
@@ -537,7 +461,7 @@ static LLVMValueRef codegen_call_expr(const struct midpar_Expr *expr,
         ret = LLVMBuildLoad2(builder,
                              midllvm_convert_parser_type(&type, context, true),
                              args[0], "");
-        midpar_type_deinit(&type);
+        midast_type_deinit(&type);
     }
 
     free(args);
@@ -545,21 +469,21 @@ static LLVMValueRef codegen_call_expr(const struct midpar_Expr *expr,
     return ret;
 }
 
-static LLVMValueRef codegen_memb_sel(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_memb_sel(const struct midast_Expr *expr,
                                      const struct midllvm_Scope *scope,
                                      bool load_ref, LLVMContextRef context,
                                      LLVMModuleRef mod, LLVMBuilderRef builder)
 {
-    const struct midpar_Expr *lhs_expr = expr->info.bin.lhs;
-    const struct midpar_Expr *rhs_expr = expr->info.bin.rhs;
+    const struct midast_Expr *lhs_expr = expr->info.bin.lhs;
+    const struct midast_Expr *rhs_expr = expr->info.bin.rhs;
 
     LLVMValueRef lhs;
-    if (expr->type == MIDPAR_EXPRTYPE_PTR_MEMB_SEL)
+    if (expr->kind == MIDAST_EXPR_PTR_MEMB_SEL)
         lhs = codegen_expr(lhs_expr, scope, context, mod, builder);
     else
         lhs = codegen_expr_ref(lhs_expr, scope, context, mod, builder);
 
-    assert(rhs_expr->type == MIDPAR_EXPRTYPE_IDENTIFIER);
+    assert(rhs_expr->kind == MIDAST_EXPR_IDENTIFIER);
 
     auto class_ = &midsema_deref_identptr(&lhs_expr->ret.named)->decl->class_;
     mid_isize idx =
@@ -581,20 +505,20 @@ static LLVMValueRef codegen_memb_sel(const struct midpar_Expr *expr,
     return LLVMBuildLoad2(builder, res_t, ptr, "");
 }
 
-static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_assign_expr(const struct midast_Expr *expr,
                                         const struct midllvm_Scope *scope,
                                         bool load_ref, LLVMContextRef context,
                                         LLVMModuleRef mod,
                                         LLVMBuilderRef builder)
 {
-    const struct midpar_Expr *lhs_expr = expr->info.bin.lhs;
-    const struct midpar_Expr *rhs_expr = expr->info.bin.rhs;
+    const struct midast_Expr *lhs_expr = expr->info.bin.lhs;
+    const struct midast_Expr *rhs_expr = expr->info.bin.rhs;
 
     auto lhs = codegen_expr_ref(lhs_expr, scope, context, mod, builder);
     auto rhs = codegen_expr(rhs_expr, scope, context, mod, builder);
 
     LLVMValueRef deref_lhs;
-    if (load_ref || expr->type != MIDPAR_EXPRTYPE_ASSIGN) {
+    if (load_ref || expr->kind != MIDAST_EXPR_ASSIGN) {
         deref_lhs = LLVMBuildLoad2(
             builder,
             midllvm_convert_parser_type(&lhs_expr->ret, context, false), lhs,
@@ -602,16 +526,16 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
     }
 
     LLVMValueRef res;
-    switch (expr->type) {
-    case MIDPAR_EXPRTYPE_ASSIGN:
+    switch (expr->kind) {
+    case MIDAST_EXPR_ASSIGN:
         res = rhs;
         break;
 
-    case MIDPAR_EXPRTYPE_MUL_ASSIGN:
+    case MIDAST_EXPR_MUL_ASSIGN:
         res = LLVMBuildMul(builder, deref_lhs, rhs, "");
         break;
 
-    case MIDPAR_EXPRTYPE_DIV_ASSIGN:
+    case MIDAST_EXPR_DIV_ASSIGN:
         if (midsema_typespec_is_floating(expr->ret.spec))
             res = LLVMBuildFDiv(builder, deref_lhs, rhs, "");
         else if (midsema_typespec_is_signed_integral(expr->ret.spec))
@@ -620,7 +544,7 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
             res = LLVMBuildUDiv(builder, deref_lhs, rhs, "");
         break;
 
-    case MIDPAR_EXPRTYPE_MOD_ASSIGN:
+    case MIDAST_EXPR_MOD_ASSIGN:
         if (midsema_typespec_is_floating(expr->ret.spec))
             res = LLVMBuildFRem(builder, deref_lhs, rhs, "");
         else if (midsema_typespec_is_signed_integral(expr->ret.spec))
@@ -629,7 +553,7 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
             res = LLVMBuildURem(builder, deref_lhs, rhs, "");
         break;
 
-    case MIDPAR_EXPRTYPE_ADD_ASSIGN:
+    case MIDAST_EXPR_ADD_ASSIGN:
         if (midsema_n_indir(&expr->ret) == 0)
             res = LLVMBuildAdd(builder, deref_lhs, rhs, "");
         else
@@ -637,7 +561,7 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
                                          builder);
         break;
 
-    case MIDPAR_EXPRTYPE_SUB_ASSIGN:
+    case MIDAST_EXPR_SUB_ASSIGN:
         if (midsema_n_indir(&expr->ret) == 0)
             res = LLVMBuildSub(builder, deref_lhs, rhs, "");
         else
@@ -645,26 +569,26 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
                                          builder);
         break;
 
-    case MIDPAR_EXPRTYPE_LEFT_SHIFT_ASSIGN:
+    case MIDAST_EXPR_LEFT_SHIFT_ASSIGN:
         res = LLVMBuildShl(builder, deref_lhs, rhs, "");
         break;
 
-    case MIDPAR_EXPRTYPE_RIGHT_SHIFT_ASSIGN:
+    case MIDAST_EXPR_RIGHT_SHIFT_ASSIGN:
         if (midsema_typespec_is_signed_integral(expr->ret.spec))
             res = LLVMBuildAShr(builder, deref_lhs, rhs, "");
         else
             res = LLVMBuildLShr(builder, deref_lhs, rhs, "");
         break;
 
-    case MIDPAR_EXPRTYPE_AND_ASSIGN:
+    case MIDAST_EXPR_AND_ASSIGN:
         res = LLVMBuildAnd(builder, deref_lhs, rhs, "");
         break;
 
-    case MIDPAR_EXPRTYPE_XOR_ASSIGN:
+    case MIDAST_EXPR_XOR_ASSIGN:
         res = LLVMBuildXor(builder, deref_lhs, rhs, "");
         break;
 
-    case MIDPAR_EXPRTYPE_OR_ASSIGN:
+    case MIDAST_EXPR_OR_ASSIGN:
         res = LLVMBuildOr(builder, deref_lhs, rhs, "");
         break;
 
@@ -678,28 +602,28 @@ static LLVMValueRef codegen_assign_expr(const struct midpar_Expr *expr,
 
 // loads in a reference to the result, like in the expression &p[10], the value
 // p + 10 is returned
-static LLVMValueRef codegen_expr_ref(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_expr_ref(const struct midast_Expr *expr,
                                      const struct midllvm_Scope *scope,
                                      LLVMContextRef context, LLVMModuleRef mod,
                                      LLVMBuilderRef builder)
 {
     assert(!expr->overloaded);
 
-    if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
+    if (expr->kind == MIDAST_EXPR_IDENTIFIER)
         return codegen_ident_expr(expr, scope, true, builder);
-    else if (expr->type == MIDPAR_EXPRTYPE_THIS)
+    else if (expr->kind == MIDAST_EXPR_THIS)
         return get_implicit_this(scope);
-    else if (expr->type == MIDPAR_EXPRTYPE_ARRAY_SUBSCR)
+    else if (expr->kind == MIDAST_EXPR_ARRAY_SUBSCR)
         return codegen_subscr_expr(expr, scope, true, context, mod, builder);
-    else if (midsema_is_memb_sel(expr->type))
+    else if (midsema_is_memb_sel(expr->kind))
         return codegen_memb_sel(expr, scope, true, context, mod, builder);
-    else if (midsema_is_assignment(expr->type))
+    else if (midsema_is_assignment(expr->kind))
         return codegen_assign_expr(expr, scope, false, context, mod, builder);
     else
-        MID_CRASH("can't get ref of expr type");
+        MID_CRASH("can't get ref of expr kind");
 }
 
-static LLVMValueRef codegen_expr(const struct midpar_Expr *expr,
+static LLVMValueRef codegen_expr(const struct midast_Expr *expr,
                                  const struct midllvm_Scope *scope,
                                  LLVMContextRef context, LLVMModuleRef mod,
                                  LLVMBuilderRef builder)
@@ -707,27 +631,27 @@ static LLVMValueRef codegen_expr(const struct midpar_Expr *expr,
     assert(!expr->overloaded &&
            "codegen of overloaded exprs not implemented yet");
 
-    if (midsema_is_numlit(expr->type))
+    if (midsema_is_numlit(expr->kind))
         return codegen_lit_expr(expr, context, mod);
-    else if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
+    else if (expr->kind == MIDAST_EXPR_IDENTIFIER)
         return codegen_ident_expr(expr, scope, false, builder);
-    else if (expr->type == MIDPAR_EXPRTYPE_THIS)
+    else if (expr->kind == MIDAST_EXPR_THIS)
         return get_implicit_this(scope);
-    else if (expr->type == MIDPAR_EXPRTYPE_ARRAY_SUBSCR)
+    else if (expr->kind == MIDAST_EXPR_ARRAY_SUBSCR)
         return codegen_subscr_expr(expr, scope, false, context, mod, builder);
-    else if (midsema_is_arith_op(expr->type))
+    else if (midsema_is_arith_op(expr->kind))
         return codegen_arith_expr(expr, scope, context, mod, builder);
-    else if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
+    else if (expr->kind == MIDAST_EXPR_FUNC_CALL)
         return codegen_call_expr(expr, scope, context, mod, builder);
-    else if (midsema_is_memb_sel(expr->type))
+    else if (midsema_is_memb_sel(expr->kind))
         return codegen_memb_sel(expr, scope, false, context, mod, builder);
-    else if (midsema_is_assignment(expr->type))
+    else if (midsema_is_assignment(expr->kind))
         return codegen_assign_expr(expr, scope, false, context, mod, builder);
     else
-        MID_CRASH("bad expr type\n");
+        MID_CRASH("bad expr kind\n");
 }
 
-static void codegen_node(const struct midpar_ASTNode *node,
+static void codegen_node(const struct midast_Node *node,
                          struct midllvm_Scope *scope,
                          struct midllvm_Allocators *allocs,
                          LLVMContextRef context, LLVMModuleRef mod,
@@ -735,7 +659,7 @@ static void codegen_node(const struct midpar_ASTNode *node,
 
 static struct midllvm_Scope *create_scope(struct midllvm_Scope *scope,
                                           struct midllvm_Allocators *allocs,
-                                          const struct midpar_ASTNode *node)
+                                          const struct midast_Node *node)
 {
     struct midllvm_Scope *ret;
     midgen_bumpmalloc(&allocs->scope, &ret);
@@ -745,7 +669,7 @@ static struct midllvm_Scope *create_scope(struct midllvm_Scope *scope,
     return ret;
 }
 
-static void add_params_to_func(const struct midpar_FuncDecl *func,
+static void add_params_to_func(const struct midast_FuncDecl *func,
                                struct midllvm_Scope *scope,
                                LLVMContextRef context, LLVMValueRef func_val,
                                LLVMBuilderRef builder)
@@ -771,7 +695,7 @@ static void add_params_to_func(const struct midpar_FuncDecl *func,
 
 static struct midllvm_Scope *create_func_scope(
     struct midllvm_Scope *scope, struct midllvm_Allocators *allocs,
-    const struct midpar_ASTNode *node, mid_isize func_ident,
+    const struct midast_Node *node, mid_isize func_ident,
     LLVMContextRef context, LLVMValueRef func_val, LLVMBuilderRef builder)
 {
     struct midllvm_Scope *ret = create_scope(scope, allocs, node);
@@ -782,7 +706,7 @@ static struct midllvm_Scope *create_func_scope(
     return ret;
 }
 
-static void codegen_func_body(const struct midpar_ASTNode *node,
+static void codegen_func_body(const struct midast_Node *node,
                               mid_isize func_ident,
                               struct midllvm_Scope *parent_scope,
                               struct midllvm_Allocators *allocs,
@@ -804,7 +728,7 @@ static void codegen_func_body(const struct midpar_ASTNode *node,
 
         codegen_node(child, scope, allocs, context, mod, builder);
 
-        if (child->type == MIDPAR_ASTNODETYPE_RETURN) {
+        if (child->kind == MIDAST_NODE_RETURN) {
             ret_fnd = true;
             break;
         }
@@ -817,7 +741,7 @@ static void codegen_func_body(const struct midpar_ASTNode *node,
     LLVMDisposeBuilder(builder);
 }
 
-static LLVMTypeRef *get_func_params(const struct midpar_ASTNode *node,
+static LLVMTypeRef *get_func_params(const struct midast_Node *node,
                                     LLVMContextRef context,
                                     mid_isize *out_n_params)
 {
@@ -839,7 +763,7 @@ static LLVMTypeRef *get_func_params(const struct midpar_ASTNode *node,
     return params;
 }
 
-static void codegen_func_node(const struct midpar_ASTNode *node,
+static void codegen_func_node(const struct midast_Node *node,
                               struct midllvm_Scope *scope,
                               struct midllvm_Allocators *allocs,
                               LLVMContextRef context, LLVMModuleRef mod)
@@ -867,7 +791,7 @@ static void codegen_func_node(const struct midpar_ASTNode *node,
                           context, mod);
 }
 
-static void call_ctor(const struct midpar_VarDeclInst *inst,
+static void call_ctor(const struct midast_VarDecl *inst,
                       const struct midllvm_Ident *ident,
                       struct midllvm_Scope *scope, LLVMContextRef context,
                       LLVMModuleRef mod, LLVMBuilderRef builder)
@@ -896,7 +820,7 @@ static void call_ctor(const struct midpar_VarDeclInst *inst,
     free(args);
 }
 
-static void codegen_var_inst_node(const struct midpar_VarDeclInst *inst,
+static void codegen_var_inst_node(const struct midast_VarDecl *inst,
                                   struct midllvm_Scope *scope,
                                   LLVMContextRef context, LLVMModuleRef mod,
                                   LLVMBuilderRef builder)
@@ -926,7 +850,7 @@ static void codegen_var_inst_node(const struct midpar_VarDeclInst *inst,
     }
 }
 
-static void codegen_ret_node(const struct midpar_ASTNode *node,
+static void codegen_ret_node(const struct midast_Node *node,
                              struct midllvm_Scope *scope,
                              LLVMContextRef context, LLVMModuleRef mod,
                              LLVMBuilderRef builder)
@@ -939,7 +863,7 @@ static void codegen_ret_node(const struct midpar_ASTNode *node,
     }
 }
 
-static void codegen_class_methods(const struct midpar_ASTNode *node,
+static void codegen_class_methods(const struct midast_Node *node,
                                   struct midllvm_Scope *scope,
                                   struct midllvm_Allocators *allocs,
                                   LLVMContextRef context, LLVMModuleRef mod)
@@ -947,20 +871,20 @@ static void codegen_class_methods(const struct midpar_ASTNode *node,
     for (mid_isize i = 0; i < node->class_.childs.len; ++i) {
         auto child = node->class_.childs.arr[i];
 
-        if (child->type != MIDPAR_ASTNODETYPE_FUNC_DECL)
+        if (child->kind != MIDAST_NODE_FUNC_DECL)
             continue;
 
         codegen_func_node(child, scope, allocs, context, mod);
     }
 }
 
-static void codegen_class_node(const struct midpar_ASTNode *node,
+static void codegen_class_node(const struct midast_Node *node,
                                struct midllvm_Scope *scope,
                                struct midllvm_Allocators *allocs,
                                LLVMContextRef context, LLVMModuleRef mod)
 {
     /*
-    char *name = midllvm_named_type_full_name(&(struct midpar_TypeNamed){
+    char *name = midllvm_named_type_full_name(&(struct midast_TypeNamed){
         .parent = node->class_.parent, .ident = node->class_.ident_idx});
 
     auto type = LLVMStructCreateNamed(context, name);
@@ -974,7 +898,7 @@ static void codegen_class_node(const struct midpar_ASTNode *node,
     codegen_class_methods(node, scope, allocs, context, mod);
 }
 
-static void codegen_nmspace_node(const struct midpar_ASTNode *node,
+static void codegen_nmspace_node(const struct midast_Node *node,
                                  struct midllvm_Scope *scope,
                                  struct midllvm_Allocators *allocs,
                                  LLVMContextRef context, LLVMModuleRef mod)
@@ -986,36 +910,36 @@ static void codegen_nmspace_node(const struct midpar_ASTNode *node,
     }
 }
 
-static void codegen_node(const struct midpar_ASTNode *node,
+static void codegen_node(const struct midast_Node *node,
                          struct midllvm_Scope *scope,
                          struct midllvm_Allocators *allocs,
                          LLVMContextRef context, LLVMModuleRef mod,
                          LLVMBuilderRef builder)
 {
-    switch (node->type) {
-    case MIDPAR_ASTNODETYPE_ROOT:
+    switch (node->kind) {
+    case MIDAST_NODE_ROOT:
         MID_CRASH("root node encountered within AST");
 
-    case MIDPAR_ASTNODETYPE_FUNC_DECL:
+    case MIDAST_NODE_FUNC_DECL:
         codegen_func_node(node, scope, allocs, context, mod);
         break;
 
-    case MIDPAR_ASTNODETYPE_VAR_DECL_INST:
-        codegen_var_inst_node(&node->var_inst, scope, context, mod, builder);
+    case MIDAST_NODE_VAR_DECL:
+        codegen_var_inst_node(&node->var_decl, scope, context, mod, builder);
 
-    case MIDPAR_ASTNODETYPE_RETURN:
+    case MIDAST_NODE_RETURN:
         codegen_ret_node(node, scope, context, mod, builder);
         break;
 
-    case MIDPAR_ASTNODETYPE_CLASS:
+    case MIDAST_NODE_CLASS:
         codegen_class_node(node, scope, allocs, context, mod);
         break;
 
-    case MIDPAR_ASTNODETYPE_NAMESPACE:
+    case MIDAST_NODE_NAMESPACE:
         codegen_nmspace_node(node, scope, allocs, context, mod);
         break;
 
-    case MIDPAR_ASTNODETYPE_EXPR_STMT:
+    case MIDAST_NODE_EXPR_STMT:
         codegen_expr(&node->expr, scope, context, mod, builder);
         break;
 
@@ -1032,7 +956,7 @@ static void verify_module(LLVMModuleRef mod)
     LLVMDisposeMessage(error);
 }
 
-void midllvm_codegen(const struct midpar_ASTNode *root)
+void midllvm_codegen(const struct midast_Node *root)
 {
     LLVMContextRef context = LLVMContextCreate();
     LLVMModuleRef mod =

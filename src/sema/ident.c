@@ -1,10 +1,10 @@
 #include "sema/ident.h"
+#include "ast/allocator.h"
+#include "ast/ast.h"
 #include "generics/bumpalloc.h"
 #include "ints.h"
 #include "macros.h"
 #include "mid_alloc.h"
-#include "parser/allocator.h"
-#include "parser/ast.h"
 #include "sema/scope.h"
 
 bool midsema_is_nce_ident(enum midsema_IdentType type)
@@ -41,7 +41,7 @@ void midsema_ident_deinit(struct midsema_Ident *self)
 static struct midsema_IdentFuncInfo
 copy_func_info(const struct midsema_IdentFuncInfo *src,
                struct midsema_Scope *dest_parent, mid_isize n_params,
-               bool copy_scopes, struct midpar_Allocators *allocs)
+               bool copy_scopes, struct midast_Allocators *allocs)
 {
     struct midsema_IdentFuncInfo ret = {};
 
@@ -63,7 +63,7 @@ copy_func_info(const struct midsema_IdentFuncInfo *src,
 struct midsema_Ident midsema_copy_ident(const struct midsema_Ident *src,
                                         struct midsema_Scope *dest_parent,
                                         bool copy_scopes,
-                                        struct midpar_Allocators *allocs)
+                                        struct midast_Allocators *allocs)
 {
     struct midsema_Ident ret = *src;
     ret.parent = dest_parent;

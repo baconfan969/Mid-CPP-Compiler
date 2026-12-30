@@ -6,7 +6,6 @@
 #include "ast/expr_vec.h"
 #include "ast/return.h"
 #include "ast/type.h"
-#include "ast/var_decl.h"
 #include "sema/ident.h"
 #include "sema/type_conv.h"
 
@@ -20,12 +19,14 @@ enum midast_ExprValueCat {
     MIDAST_EXPRVALUE_PRVALUE,
 };
 
+const char *midast_expr_value_cat_to_str(enum midast_ExprValueCat cat);
+
 struct midast_ExprBinary {
     struct midast_Expr *lhs, *rhs;
 };
 
 struct midast_ExprTernary {
-    struct midast_Expr *lhs, *rhs;
+    struct midast_Expr *args[3];
 };
 
 struct midast_ExprCall {
@@ -120,7 +121,7 @@ struct midast_Expr {
                               // function holding the overload.
     struct midast_Type ret;
     enum midast_ExprKind kind;
-    enum midast_ExprValueCat valtype;
+    enum midast_ExprValueCat val_cat;
     enum midsema_TypeConvRank conv_rank; // used by type conversions
     bool uses_list_init; // used by functional casts, is this a direct list
                          // initialization or a direct initialization
@@ -148,6 +149,12 @@ struct midast_Expr *midast_create_expr_node(struct midast_Node *parent,
 struct midast_ExprStmt {
     struct midast_Expr *expr_tree; // NULL for null expressions
 };
+
+void midast_copy_expr_stmt(struct midast_ExprStmt *dest,
+                           const struct midast_ExprStmt *src,
+                           struct midsema_Scope *dest_scope,
+                           struct midast_Allocators *allocs,
+                           struct mid_DiagVec *diags);
 
 #ifdef __cplusplus
 }

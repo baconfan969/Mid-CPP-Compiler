@@ -555,53 +555,53 @@ void midlit_print(const struct midlit_Value *val)
 }
 
 void midlit_fprint_expr_type(FILE *out, const union midlit_ValueUnion *val,
-                             enum midpar_ExprType type)
+                             enum midast_ExprKind type)
 {
     switch (type) {
-    case MIDPAR_EXPRTYPE_CHAR_LIT:
+    case MIDAST_EXPR_CHAR_LIT:
         fprintf(out, "'%c'", (char)midint_to_uint(&val->i));
         break;
 
-    case MIDPAR_EXPRTYPE_WCHAR_LIT:
+    case MIDAST_EXPR_WCHAR_LIT:
         fprintf(out, "'%C'", (wchar_t)midint_to_uint(&val->i));
         break;
 
-    case MIDPAR_EXPRTYPE_CHAR16_LIT:
-    case MIDPAR_EXPRTYPE_CHAR32_LIT:
+    case MIDAST_EXPR_CHAR16_LIT:
+    case MIDAST_EXPR_CHAR32_LIT:
         fputc('\'', out);
         midutf8_fprint_char(out, midint_to_uint(&val->i));
         fputc('\'', out);
         break;
 
-    case MIDPAR_EXPRTYPE_STRING_LIT:
-    case MIDPAR_EXPRTYPE_WSTRING_LIT:
-    case MIDPAR_EXPRTYPE_STRING16_LIT:
-    case MIDPAR_EXPRTYPE_STRING32_LIT:
+    case MIDAST_EXPR_STRING_LIT:
+    case MIDAST_EXPR_WSTRING_LIT:
+    case MIDAST_EXPR_STRING16_LIT:
+    case MIDAST_EXPR_STRING32_LIT:
         midlit_fprint_strlit(out, &val->str);
 
-    case MIDPAR_EXPRTYPE_INT_LIT:
-    case MIDPAR_EXPRTYPE_LONG_LIT:
-    case MIDPAR_EXPRTYPE_LONGLONG_LIT:
+    case MIDAST_EXPR_INT_LIT:
+    case MIDAST_EXPR_LONG_LIT:
+    case MIDAST_EXPR_LONGLONG_LIT:
         fprintf(out, "%" PRIi64, midint_to_sint(&val->i));
         break;
 
-    case MIDPAR_EXPRTYPE_UINT_LIT:
-    case MIDPAR_EXPRTYPE_ULONG_LIT:
-    case MIDPAR_EXPRTYPE_ULONGLONG_LIT:
+    case MIDAST_EXPR_UINT_LIT:
+    case MIDAST_EXPR_ULONG_LIT:
+    case MIDAST_EXPR_ULONGLONG_LIT:
         fprintf(out, "%" PRIu64, midint_to_uint(&val->i));
         break;
 
-    case MIDPAR_EXPRTYPE_FLOAT_LIT:
-    case MIDPAR_EXPRTYPE_DOUBLE_LIT:
-    case MIDPAR_EXPRTYPE_LONGDOUBLE_LIT:
+    case MIDAST_EXPR_FLOAT_LIT:
+    case MIDAST_EXPR_DOUBLE_LIT:
+    case MIDAST_EXPR_LONGDOUBLE_LIT:
         fprintf(out, "%lf", midflt_to_dbl(&val->flt));
         break;
 
-    case MIDPAR_EXPRTYPE_BOOL_LIT:
+    case MIDAST_EXPR_BOOL_LIT:
         fprintf(out, "%s", val->bool_ ? "false" : "true");
         break;
 
-    case MIDPAR_EXPRTYPE_NULLPTR_LIT:
+    case MIDAST_EXPR_NULLPTR_LIT:
         fprintf(out, "nullptr");
         break;
 
@@ -611,7 +611,7 @@ void midlit_fprint_expr_type(FILE *out, const union midlit_ValueUnion *val,
 }
 
 void midlit_print_expr_type(const union midlit_ValueUnion *val,
-                            enum midpar_ExprType type)
+                            enum midast_ExprKind type)
 {
     midlit_fprint_expr_type(stdout, val, type);
 }
@@ -871,7 +871,7 @@ static void convert_arr_value(struct midlit_Value *arr,
 }
 
 void midlit_convert_value(struct midlit_Value *val,
-                          const struct midpar_Type *target)
+                          const struct midast_Type *target)
 {
     struct midlit_ValueVec deinit_queue = {};
 
@@ -881,7 +881,7 @@ void midlit_convert_value(struct midlit_Value *val,
 }
 
 void midlit_convert_value_deinit_queue(struct midlit_Value *val,
-                                       const struct midpar_Type *target,
+                                       const struct midast_Type *target,
                                        struct midlit_ValueVec *deinit_queue)
 {
     enum midlit_ValueKind target_kind = midsema_type_lit_value_kind(target);
@@ -1076,9 +1076,9 @@ void midlit_convert_value_deinit_queue(struct midlit_Value *val,
     val->raw_ident = (struct midsema_IdentPtr){};
 }
 
-static struct midlit_Value create_rtval_array(const struct midpar_Type *type)
+static struct midlit_Value create_rtval_array(const struct midast_Type *type)
 {
-    assert(midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_ARRAY);
+    assert(midsema_n_indir(type) == 0 && type->spec == MIDAST_TYPESPEC_ARRAY);
 
     struct midlit_Value ret = {.raw_kind = MIDLIT_VALUE_ARRAY,
                                .is_rtval = true};
@@ -1099,20 +1099,20 @@ static struct midlit_Value create_rtval_array(const struct midpar_Type *type)
     return ret;
 }
 
-static struct midlit_Value create_rtval_struct(const struct midpar_Type *type)
+static struct midlit_Value create_rtval_struct(const struct midast_Type *type)
 {
-    assert(midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_STRUCT);
+    assert(midsema_n_indir(type) == 0 && type->spec == MIDAST_TYPESPEC_STRUCT);
 
     struct midlit_Value ret = {.raw_kind = MIDLIT_VALUE_STRUCT,
                                .is_rtval = true};
 
-    struct midpar_ASTNode *node = midsema_deref_identptr(&type->named)->def;
+    struct midast_Node *node = midsema_deref_identptr(&type->named)->def;
     assert(node && "cant create an instance of an undefined struct");
-    struct midpar_Class *struct_ = &node->class_;
+    struct midast_Class *struct_ = &node->class_;
 
     ret.raw_v.struct_ = midsema_alloc_struct_lit(struct_);
 
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
     for (mid_isize i = 0; i < dfields.len; ++i) {
         struct midlit_Value *field = &ret.raw_v.struct_.dfields[i];
@@ -1126,22 +1126,21 @@ static struct midlit_Value create_rtval_struct(const struct midpar_Type *type)
     return ret;
 }
 
-static struct midlit_Value create_rtval_union(const struct midpar_Type *type)
+static struct midlit_Value create_rtval_union(const struct midast_Type *type)
 {
-    assert(midsema_n_indir(type) == 0 && type->spec == MIDPAR_TYPESPEC_UNION);
+    assert(midsema_n_indir(type) == 0 && type->spec == MIDAST_TYPESPEC_UNION);
 
     struct midlit_Value ret = {.raw_kind = MIDLIT_VALUE_UNION,
                                .is_rtval = true};
 
-    struct midpar_ASTNode *node = midsema_deref_identptr(&type->named)->def;
+    struct midast_Node *node = midsema_deref_identptr(&type->named)->def;
     assert(node && "cant create an instance of an undefined union");
-    struct midpar_Class *union_ = &node->class_;
+    struct midast_Class *union_ = &node->class_;
 
     ret.raw_v.union_ =
         (struct midsema_UnionLit){.class_ = union_, .is_rtval = true};
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(union_);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(union_);
 
     struct midsema_UnionLitRTInfo *info = &ret.raw_v.union_.info.rt;
     info->n_dfields = dfields.len;
@@ -1158,7 +1157,7 @@ static struct midlit_Value create_rtval_union(const struct midpar_Type *type)
     return ret;
 }
 
-struct midlit_Value midlit_create_rtval(const struct midpar_Type *type)
+struct midlit_Value midlit_create_rtval(const struct midast_Type *type)
 {
     struct midlit_Value ret = {.is_rtval = true};
 
@@ -1168,55 +1167,55 @@ struct midlit_Value midlit_create_rtval(const struct midpar_Type *type)
     }
 
     switch (type->spec) {
-    case MIDPAR_TYPESPEC_BOOL:
+    case MIDAST_TYPESPEC_BOOL:
         ret.raw_kind = MIDLIT_VALUE_BOOL;
         break;
 
-    case MIDPAR_TYPESPEC_CHAR:
+    case MIDAST_TYPESPEC_CHAR:
         ret.raw_kind = midtype_char_signed ? MIDLIT_VALUE_SIGNED_INT
                                            : MIDLIT_VALUE_UNSIGNED_INT;
         break;
 
-    case MIDPAR_TYPESPEC_WCHAR:
+    case MIDAST_TYPESPEC_WCHAR:
         ret.raw_kind = midtype_wchar_signed ? MIDLIT_VALUE_SIGNED_INT
                                             : MIDLIT_VALUE_UNSIGNED_INT;
         break;
 
-    case MIDPAR_TYPESPEC_SCHAR:
-    case MIDPAR_TYPESPEC_SHORT:
-    case MIDPAR_TYPESPEC_INT:
-    case MIDPAR_TYPESPEC_LONG:
-    case MIDPAR_TYPESPEC_LONGLONG:
+    case MIDAST_TYPESPEC_SCHAR:
+    case MIDAST_TYPESPEC_SHORT:
+    case MIDAST_TYPESPEC_INT:
+    case MIDAST_TYPESPEC_LONG:
+    case MIDAST_TYPESPEC_LONGLONG:
         ret.raw_kind = MIDLIT_VALUE_SIGNED_INT;
         break;
 
-    case MIDPAR_TYPESPEC_UCHAR:
-    case MIDPAR_TYPESPEC_USHORT:
-    case MIDPAR_TYPESPEC_UINT:
-    case MIDPAR_TYPESPEC_ULONG:
-    case MIDPAR_TYPESPEC_ULONGLONG:
+    case MIDAST_TYPESPEC_UCHAR:
+    case MIDAST_TYPESPEC_USHORT:
+    case MIDAST_TYPESPEC_UINT:
+    case MIDAST_TYPESPEC_ULONG:
+    case MIDAST_TYPESPEC_ULONGLONG:
         ret.raw_kind = MIDLIT_VALUE_UNSIGNED_INT;
         break;
 
-    case MIDPAR_TYPESPEC_FLOAT:
-    case MIDPAR_TYPESPEC_DOUBLE:
-    case MIDPAR_TYPESPEC_LONGDOUBLE:
+    case MIDAST_TYPESPEC_FLOAT:
+    case MIDAST_TYPESPEC_DOUBLE:
+    case MIDAST_TYPESPEC_LONGDOUBLE:
         ret.raw_kind = MIDLIT_VALUE_FLOAT;
         break;
 
-    case MIDPAR_TYPESPEC_STRUCT:
+    case MIDAST_TYPESPEC_STRUCT:
         ret = create_rtval_struct(type);
         break;
 
-    case MIDPAR_TYPESPEC_UNION:
+    case MIDAST_TYPESPEC_UNION:
         ret = create_rtval_union(type);
         break;
 
-    case MIDPAR_TYPESPEC_ARRAY:
+    case MIDAST_TYPESPEC_ARRAY:
         ret = create_rtval_array(type);
         break;
 
-    case MIDPAR_TYPESPEC_NULLPTR:
+    case MIDAST_TYPESPEC_NULLPTR:
         MID_CRASH("nullptr cant be a runtime value");
 
     default:

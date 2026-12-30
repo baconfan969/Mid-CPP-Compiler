@@ -59,14 +59,14 @@ struct midast_Class {
     bool is_closure;
 };
 
-void midast_class_deinit(struct midpar_Class *self);
-void midast_copy_class(struct midpar_Class *dest,
-                       const struct midpar_Class *src,
+void midast_class_deinit(struct midast_Class *self);
+void midast_copy_class(struct midast_Class *dest,
+                       const struct midast_Class *src,
                        struct midsema_Scope *dest_scope,
                        struct midast_Allocators *allocs,
                        struct mid_DiagVec *diags);
-struct midsema_Scope *midast_class_parent(const struct midpar_Class *self);
-struct midsema_Scope *midast_class_scope(const struct midpar_Class *self);
+struct midsema_Scope *midast_class_parent(const struct midast_Class *self);
+struct midsema_Scope *midast_class_scope(const struct midast_Class *self);
 
 #ifdef __cplusplus
 }

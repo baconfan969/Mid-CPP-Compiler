@@ -1,8 +1,8 @@
 #include "cgllvm/scope.h"
+#include "ast/ast.h"
 #include "cgllvm/ident.h"
 #include "generics/dynarray.h"
 #include "ints.h"
-#include "parser/ast.h"
 #include <string.h>
 
 void midllvm_scope_deinit(struct midllvm_Scope *self)
@@ -40,7 +40,7 @@ struct midllvm_Ident *midllvm_find_ident(struct midllvm_Scope *scope,
 const struct midllvm_Scope *
 midllvm_find_func_scope_const(const struct midllvm_Scope *scope)
 {
-    if (scope->node && scope->node->type == MIDPAR_ASTNODETYPE_FUNC_DECL)
+    if (scope->node && scope->node->kind == MIDAST_NODE_FUNC_DECL)
         return scope;
     else if (scope->parent)
         return midllvm_find_func_scope_const(scope->parent);

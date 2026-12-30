@@ -1,10 +1,11 @@
+/*
 int main()
 {
     int x;
     [&](int arg) { return x + arg; };
 }
+*/
 
-/*
 int main()
 {
     int x;
@@ -21,4 +22,3 @@ int main()
         return x;
     };
 }
-*/

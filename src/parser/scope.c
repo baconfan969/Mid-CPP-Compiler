@@ -1,11 +1,10 @@
 #include "parser/scope.h"
+#include "ast/ast.h"
 #include "cmd.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
-#include "parser/ast.h"
-#include "parser/func_decl.h"
 #include "sema/class.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
@@ -55,21 +54,21 @@ static struct midsema_Ident *find_dtor(const struct midlex_Token *ident_tok,
         return nullptr;
     }
 
-    const struct midpar_Class *class = &scope->node->class_;
+    const struct midast_Class *class = &scope->node->class_;
     if (!class->name || strcmp(class->name, ident_tok->ident)) {
         midgen_dynpush(
             diags, bad_dtor_name_err(ident_tok->ident, class->name, ident_tok));
         return nullptr;
     }
 
-    const struct midpar_FuncDecl *dtor = midsema_class_dtor(class);
+    const struct midast_FuncDecl *dtor = midsema_class_dtor(class);
     if (!dtor) {
         midgen_dynpush(diags,
                        dtor_not_user_provided_err(class->name, ident_tok));
         return nullptr;
     }
 
-    return midpar_func_ident(dtor);
+    return midast_func_ident(dtor);
 }
 
 static struct midsema_Ident *unary_scope_res(midlex_TokenIter start,

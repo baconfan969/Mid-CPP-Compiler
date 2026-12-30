@@ -1,4 +1,11 @@
 #include "sema/scope.h"
+#include "ast/ast.h"
+#include "ast/class.h"
+#include "ast/expr.h"
+#include "ast/expr_kind.h"
+#include "ast/func_decl.h"
+#include "ast/type.h"
+#include "ast/var_decl.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -6,13 +13,6 @@
 #include "lexer/token.h"
 #include "macros.h"
 #include "mid_alloc.h"
-#include "parser/ast.h"
-#include "parser/class.h"
-#include "parser/expr.h"
-#include "parser/expr_type.h"
-#include "parser/func_decl.h"
-#include "parser/type.h"
-#include "parser/var_decl.h"
 #include "sema/expr.h"
 #include "sema/func.h"
 #include "sema/ident.h"
@@ -32,7 +32,7 @@ void midsema_scope_deinit(struct midsema_Scope *self)
 void midsema_copy_scope(struct midsema_Scope *dest,
                         const struct midsema_Scope *src,
                         struct midsema_Scope *dest_parent,
-                        struct midpar_Allocators *allocs)
+                        struct midast_Allocators *allocs)
 {
     *dest = *src;
 
@@ -59,7 +59,7 @@ void midsema_copy_scope(struct midsema_Scope *dest,
 
 struct midsema_Scope midsema_create_empty_scope(enum midsema_ScopeType type,
                                                 struct midsema_Scope *parent,
-                                                struct midpar_ASTNode *node)
+                                                struct midast_Node *node)
 {
     return (struct midsema_Scope){
         .type = type,
@@ -69,8 +69,8 @@ struct midsema_Scope midsema_create_empty_scope(enum midsema_ScopeType type,
 }
 
 struct midsema_Scope *midsema_create_scope(struct midsema_Scope *parent,
-                                           struct midpar_ASTNode *node,
-                                           struct midpar_Allocators *allocs,
+                                           struct midast_Node *node,
+                                           struct midast_Allocators *allocs,
                                            enum midsema_ScopeType type)
 {
     struct midsema_Scope *child;
@@ -195,9 +195,9 @@ implicitly_capture_this_err(const struct midlex_Token *tok)
                                  "can't implicitly capture 'this'");
 }
 
-static struct midpar_Class *
-get_this_class_from_closure(const struct midpar_Class *closure,
-                            struct midpar_TypeDataQual *out_dquals)
+static struct midast_Class *
+get_this_class_from_closure(const struct midast_Class *closure,
+                            struct midast_TypeDataQual *out_dquals)
 {
     // dont log an error cuz closures are implicitly generated anyway from a
     // lambda anyway, so the error should already have been logged in the
@@ -205,7 +205,7 @@ get_this_class_from_closure(const struct midpar_Class *closure,
     if (!closure->closure_this_field)
         return nullptr;
 
-    const struct midpar_Type *this_type = &closure->closure_this_field->type;
+    const struct midast_Type *this_type = &closure->closure_this_field->type;
 
     assert(midsema_n_indir(this_type) == 1);
     if (out_dquals)
@@ -214,20 +214,20 @@ get_this_class_from_closure(const struct midpar_Class *closure,
     return &midsema_deref_identptr(&this_type->named)->def->class_;
 }
 
-static struct midpar_Class *get_this_class_from_func(
+static struct midast_Class *get_this_class_from_func(
     const struct midsema_Scope *func_scope, const struct midlex_Token *tok,
-    struct midpar_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
+    struct midast_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
 {
-    const struct midpar_FuncDecl *func = &func_scope->node->func_decl;
-    if (MIDPAR_GET_ERR(func) || !midsema_func_is_method(func) ||
+    const struct midast_FuncDecl *func = &func_scope->node->func_decl;
+    if (MIDAST_GET_ERR(func) || !midsema_func_is_method(func) ||
         func->ret.squals.is_static) {
         if (diags)
             midgen_dynpush(diags, this_outside_nonstatic_method_err(tok));
         return nullptr;
     }
 
-    assert(midpar_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
-    struct midpar_Class *class_ = &midpar_func_parent(func)->node->class_;
+    assert(midast_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
+    struct midast_Class *class_ = &midast_func_parent(func)->node->class_;
 
     if (class_->is_closure)
         return get_this_class_from_closure(class_, out_dquals);
@@ -239,51 +239,51 @@ static struct midpar_Class *get_this_class_from_func(
     return class_;
 }
 
-static struct midpar_Class *
-lambda_captured_this_class(struct midpar_ExprLambda *lambda,
-                           struct midpar_TypeDataQual *out_dquals)
+static struct midast_Class *
+lambda_captured_this_class(struct midast_ExprLambda *lambda,
+                           struct midast_TypeDataQual *out_dquals)
 {
     if (out_dquals)
         *out_dquals = lambda->this_type.dquals.arr[1];
     return &midsema_deref_identptr(&lambda->this_type.named)->def->class_;
 }
 
-static struct midpar_Class *
+static struct midast_Class *
 get_this_class_from_lambda(const struct midsema_Scope *lambda_scope,
                            const struct midlex_Token *tok,
-                           struct midpar_TypeDataQual *out_dquals,
+                           struct midast_TypeDataQual *out_dquals,
                            struct mid_DiagVec *diags, bool add_implicit_capture)
 {
-    struct midpar_Expr *lambda_expr = &lambda_scope->node->expr;
-    assert(lambda_expr->type == MIDPAR_EXPRTYPE_LAMBDA);
-    struct midpar_ExprLambda *lambda = &lambda_expr->info.lambda;
+    struct midast_Expr *lambda_expr = &lambda_scope->node->expr;
+    assert(lambda_expr->kind == MIDAST_EXPR_LAMBDA);
+    struct midast_ExprLambda *lambda = &lambda_expr->info.lambda;
 
     if (midsema_lambda_captures_this(lambda)) {
         return lambda_captured_this_class(lambda, out_dquals);
-    } else if (lambda->cap_default == MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+    } else if (lambda->cap_default == MIDAST_LAMBDA_CAPTURE_DEFAULT_NONE) {
         if (diags)
             midgen_dynpush(diags, implicitly_capture_this_err(tok));
         return nullptr;
     } else {
-        struct midpar_TypeDataQual dquals;
-        struct midpar_Class *class = midsema_get_this_class(
+        struct midast_TypeDataQual dquals;
+        struct midast_Class *class = midsema_get_this_class(
             lambda_scope->parent, tok, &dquals, diags, add_implicit_capture);
         if (out_dquals)
             *out_dquals = dquals;
 
         if (class && add_implicit_capture) {
             lambda->implicitly_cap_this = true;
-            lambda->this_type = midpar_create_class_type(class);
+            lambda->this_type = midast_create_class_type(class);
             midgen_dynpush(&lambda->this_type.dquals, dquals);
         }
         return class;
     }
 }
 
-struct midpar_Class *
+struct midast_Class *
 midsema_get_this_class(const struct midsema_Scope *scope,
                        const struct midlex_Token *tok,
-                       struct midpar_TypeDataQual *out_dquals,
+                       struct midast_TypeDataQual *out_dquals,
                        struct mid_DiagVec *diags, bool add_implicit_capture)
 {
     enum midsema_ScopeType search[] = {MIDSEMA_SCOPETYPE_FUNC,
@@ -304,10 +304,10 @@ midsema_get_this_class(const struct midsema_Scope *scope,
         return nullptr;
     }
 
-    if (func_scope->node->type == MIDPAR_ASTNODETYPE_FUNC_DECL) {
+    if (func_scope->node->kind == MIDAST_NODE_FUNC_DECL) {
         return get_this_class_from_func(func_scope, tok, out_dquals, diags);
     } else {
-        assert(func_scope->node->type == MIDPAR_ASTNODETYPE_EXPR);
+        assert(func_scope->node->kind == MIDAST_NODE_EXPR);
         return get_this_class_from_lambda(func_scope, tok, out_dquals, diags,
                                           add_implicit_capture);
     }
@@ -316,15 +316,15 @@ midsema_get_this_class(const struct midsema_Scope *scope,
 // is scope a lambda's body or parameter scope
 static bool scope_is_lambda(const struct midsema_Scope *scope)
 {
-    if (scope->node->type != MIDPAR_ASTNODETYPE_EXPR)
+    if (scope->node->kind != MIDAST_NODE_EXPR)
         return false;
 
-    const struct midpar_Expr *expr = &scope->node->expr;
-    return expr->type == MIDPAR_EXPRTYPE_LAMBDA;
+    const struct midast_Expr *expr = &scope->node->expr;
+    return expr->kind == MIDAST_EXPR_LAMBDA;
 }
 
 static void mark_as_implicitly_captured(struct midsema_Ident *ident,
-                                        struct midpar_ExprLambda *lambda)
+                                        struct midast_ExprLambda *lambda)
 {
     for (mid_isize i = 0; i < lambda->implicit_caps.len; ++i) {
         const struct midsema_Ident *implicit_cap =
@@ -338,16 +338,16 @@ static void mark_as_implicitly_captured(struct midsema_Ident *ident,
     midgen_dynpush(&lambda->implicit_caps, midsema_create_identptr(ident));
 }
 
-static bool can_fetch_field_in_lambda(const struct midpar_VarDeclInst *field,
-                                      struct midpar_ExprLambda *lambda)
+static bool can_fetch_field_in_lambda(const struct midast_VarDecl *field,
+                                      struct midast_ExprLambda *lambda)
 {
-    const struct midpar_Class *class = midsema_get_field_parent(field);
+    const struct midast_Class *class = midsema_get_field_parent(field);
     if (!class)
         return false;
 
-    struct midpar_TypeDataQual this_dquals;
-    const struct midpar_Class *this =
-        midsema_get_this_class(lambda->param_scope, MIDPAR_GET_START(lambda),
+    struct midast_TypeDataQual this_dquals;
+    const struct midast_Class *this =
+        midsema_get_this_class(lambda->param_scope, MIDAST_GET_START(lambda),
                                &this_dquals, nullptr, false);
     if (!this)
         return false;
@@ -356,9 +356,9 @@ static bool can_fetch_field_in_lambda(const struct midpar_VarDeclInst *field,
         return false;
 
     if (!midsema_lambda_captures_this(lambda) &&
-        lambda->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+        lambda->cap_default != MIDAST_LAMBDA_CAPTURE_DEFAULT_NONE) {
         lambda->implicitly_cap_this = true;
-        lambda->this_type = midpar_create_class_type(this);
+        lambda->this_type = midast_create_class_type(this);
         midgen_dynpush(&lambda->this_type.dquals, this_dquals);
     }
 
@@ -366,16 +366,16 @@ static bool can_fetch_field_in_lambda(const struct midpar_VarDeclInst *field,
 }
 
 static bool can_fetch_outside_ident_in_lambda(struct midsema_Ident *ident,
-                                              struct midpar_ExprLambda *lambda)
+                                              struct midast_ExprLambda *lambda)
 {
-    if (MIDPAR_GET_ERR(lambda))
+    if (MIDAST_GET_ERR(lambda))
         return true;
 
     if (ident->type != MIDSEMA_IDENTTYPE_VAR)
         return true;
 
-    const struct midpar_VarDeclInst *var = &ident->decl->var_inst;
-    if (MIDPAR_GET_ERR(var))
+    const struct midast_VarDecl *var = &ident->decl->var_decl;
+    if (MIDAST_GET_ERR(var))
         return false;
     if (var->flags.storage != MIDSEMA_STORAGE_DURATION_AUTO)
         return true;
@@ -384,8 +384,8 @@ static bool can_fetch_outside_ident_in_lambda(struct midsema_Ident *ident,
         return can_fetch_field_in_lambda(var, lambda);
 
     for (mid_isize i = 0; i < lambda->captures.len; ++i) {
-        const struct midpar_LambdaCapture *cap = lambda->captures.arr[i];
-        if (MIDPAR_GET_ERR(cap) || cap->is_this)
+        const struct midast_LambdaCapture *cap = lambda->captures.arr[i];
+        if (MIDAST_GET_ERR(cap) || cap->is_this)
             continue;
 
         const struct midsema_Ident *cap_ident =
@@ -394,7 +394,7 @@ static bool can_fetch_outside_ident_in_lambda(struct midsema_Ident *ident,
             return true;
     }
 
-    if (lambda->cap_default != MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE) {
+    if (lambda->cap_default != MIDAST_LAMBDA_CAPTURE_DEFAULT_NONE) {
         mark_as_implicitly_captured(ident, lambda);
         return true;
     }
@@ -415,7 +415,7 @@ struct midsema_Ident *midsema_find_ident(const struct midsema_Scope *scope,
             return nullptr;
 
         if (scope_is_lambda(scope)) {
-            struct midpar_Expr *lambda = &scope->node->expr;
+            struct midast_Expr *lambda = &scope->node->expr;
             if (!can_fetch_outside_ident_in_lambda(ident, &lambda->info.lambda))
                 return nullptr;
         }
@@ -448,7 +448,7 @@ bool midsema_is_namespace_name(const struct midsema_Scope *scope,
 }
 
 bool midsema_get_ident_type(const struct midsema_Ident *ident,
-                            struct midpar_Type *out_type)
+                            struct midast_Type *out_type)
 {
     if (ident->type == MIDSEMA_IDENTTYPE_NAMESPACE || !ident->decl) {
         return false;
@@ -460,7 +460,7 @@ bool midsema_get_ident_type(const struct midsema_Ident *ident,
 }
 
 bool midsema_get_name_type(struct midsema_Scope *scope, const char *name,
-                           struct midpar_Type *out_type)
+                           struct midast_Type *out_type)
 {
     auto ident = midsema_find_ident(scope, name);
     if (!ident)
@@ -469,20 +469,8 @@ bool midsema_get_name_type(struct midsema_Scope *scope, const char *name,
     return midsema_get_ident_type(ident, out_type);
 }
 
-struct midpar_Type midsema_get_tok_type(struct midsema_Scope *scope,
-                                        const struct midlex_Token *tok)
-{
-    if (tok->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
-        struct midpar_Type ret;
-        assert(midsema_get_name_type(scope, tok->ident, &ret));
-        return ret;
-    } else {
-        return midpar_toktype_to_type(tok->type);
-    }
-}
-
-static bool are_params_same(const struct midpar_FuncDecl *a,
-                            const struct midpar_FuncDecl *b)
+static bool are_params_same(const struct midast_FuncDecl *a,
+                            const struct midast_FuncDecl *b)
 {
     if (a->params.len != b->params.len || a->variadic != b->variadic)
         return false;
@@ -496,8 +484,8 @@ static bool are_params_same(const struct midpar_FuncDecl *a,
     return true;
 }
 
-static bool are_func_decls_same(const struct midpar_FuncDecl *a,
-                                const struct midpar_FuncDecl *b)
+static bool are_func_decls_same(const struct midast_FuncDecl *a,
+                                const struct midast_FuncDecl *b)
 {
     if (a->is_op_overload != b->is_op_overload)
         return false;
@@ -582,7 +570,7 @@ struct midsema_Ident *midsema_add_ident(struct midsema_Scope *scope,
 struct midsema_Ident *midsema_add_ident_copy(struct midsema_Scope *scope,
                                              const struct midsema_Ident *ident,
                                              bool copy_ident_scopes,
-                                             struct midpar_Allocators *allocs)
+                                             struct midast_Allocators *allocs)
 {
     auto old_ident = find_ident_shallow(scope, ident);
     if (old_ident)
@@ -595,7 +583,7 @@ struct midsema_Ident *midsema_add_ident_copy(struct midsema_Scope *scope,
 }
 
 int32_t midsema_add_ident_def(struct midsema_Scope *scope, const char *name,
-                              struct midpar_ASTNode *def)
+                              struct midast_Node *def)
 {
     auto ident = midsema_find_ident(scope, name);
     assert(ident);
@@ -619,37 +607,37 @@ const char *midsema_scope_name(const struct midsema_Scope *scope)
 }
 
 void midsema_add_func_to_scope(struct midsema_Scope *scope,
-                               struct midpar_FuncDecl *func, bool is_definition,
+                               struct midast_FuncDecl *func, bool is_definition,
                                struct mid_DiagVec *diags)
 {
-    bool is_tmplt = midpar_node_is_templated(MIDPAR_GET_NODE(func));
+    bool is_tmplt = midast_node_is_templated(MIDAST_GET_NODE(func));
     enum midsema_IdentType type =
         is_tmplt ? MIDSEMA_IDENTTYPE_TMPLT_FUNC : MIDSEMA_IDENTTYPE_FUNC;
 
     struct midsema_Ident *old = midsema_add_ident(
         scope, &(struct midsema_Ident){
                    .name = func->name,
-                   .decl = MIDPAR_GET_NODE(func),
-                   .def = is_definition ? MIDPAR_GET_NODE(func) : nullptr,
+                   .decl = MIDAST_GET_NODE(func),
+                   .def = is_definition ? MIDAST_GET_NODE(func) : nullptr,
                    .type = type});
 
     if (old) {
         if (is_definition && old->def) {
             midgen_dynpush(diags, middiag_ident_redefined_err(
-                                      func->name, MIDPAR_GET_START(func)));
+                                      func->name, MIDAST_GET_START(func)));
             midgen_dynpush(diags, middiag_ident_defined_here_note(
                                       func->name, old->def->start));
         } else {
-            old->def = MIDPAR_GET_NODE(func);
+            old->def = MIDAST_GET_NODE(func);
         }
         // if old isnt in the same scope as func then we're screwed
-        assert(old->parent == midpar_func_parent(func));
+        assert(old->parent == midast_func_parent(func));
         func->ident_idx = old - scope->idents.arr;
     } else {
         // qualified names have to refer to an existing identifier
         if (func->has_qualified_name && diags)
             midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                      func->name, MIDPAR_GET_START(func)));
+                                      func->name, MIDAST_GET_START(func)));
         func->ident_idx = scope->idents.len - 1;
 
         struct midsema_Ident *new = &scope->idents.arr[func->ident_idx];
@@ -658,12 +646,12 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
     }
 }
 
-struct midsema_Ident *midsema_add_var_to_scope(struct midpar_VarDeclInst *var,
+struct midsema_Ident *midsema_add_var_to_scope(struct midast_VarDecl *var,
                                                struct midsema_Scope *scope)
 {
     struct midsema_Ident *old = midsema_add_ident(
         scope, &(struct midsema_Ident){.name = var->name,
-                                       .decl = MIDPAR_GET_NODE(var),
+                                       .decl = MIDAST_GET_NODE(var),
                                        .def = NULL,
                                        .type = var->type.squals.is_typedef
                                                    ? MIDSEMA_IDENTTYPE_TYPEDEF
@@ -697,14 +685,14 @@ static void copy_params_to_scope(const struct midsema_Scope *param_scope,
 }
 
 struct midsema_Scope *
-midsema_setup_func_def_scope(struct midpar_FuncDecl *self,
-                             struct midpar_Allocators *allocs)
+midsema_setup_func_def_scope(struct midast_FuncDecl *self,
+                             struct midast_Allocators *allocs)
 {
-    struct midsema_Scope **def = &midpar_func_ident(self)->func_info.def_scope;
+    struct midsema_Scope **def = &midast_func_ident(self)->func_info.def_scope;
     if (*def)
         return *def;
 
-    *def = midsema_create_scope(midpar_func_parent(self), MIDPAR_GET_NODE(self),
+    *def = midsema_create_scope(midast_func_parent(self), MIDAST_GET_NODE(self),
                                 allocs, MIDSEMA_SCOPETYPE_FUNC);
     // necessary to make the function parameters visible in the func body
     copy_params_to_scope(self->param_scope, *def);
@@ -712,11 +700,11 @@ midsema_setup_func_def_scope(struct midpar_FuncDecl *self,
     return *def;
 }
 
-void midsema_setup_lambda_def_scope(struct midpar_ExprLambda *lambda,
+void midsema_setup_lambda_def_scope(struct midast_ExprLambda *lambda,
                                     struct midsema_Scope *parent,
-                                    struct midpar_Allocators *allocs)
+                                    struct midast_Allocators *allocs)
 {
-    lambda->body_scope = midsema_create_scope(parent, MIDPAR_GET_NODE(lambda),
+    lambda->body_scope = midsema_create_scope(parent, MIDAST_GET_NODE(lambda),
                                               allocs, MIDSEMA_SCOPETYPE_FUNC);
     // necessary to make the function parameters visible in the func body
     if (lambda->param_scope)

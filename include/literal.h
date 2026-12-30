@@ -4,9 +4,9 @@
 
 #include "apfloat.h"
 #include "apint.h"
+#include "ast/expr_kind.h"
 #include "generics/dynarray.h"
 #include "ints.h"
-#include "parser/expr_type.h"
 #include "sema/class_lit.h"
 #include "sema/ident.h"
 #include "types.h"
@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-struct midpar_Type;
+struct midast_Type;
 
 enum midlit_StringType {
     MIDLIT_STRINGTYPE_CHAR,
@@ -159,7 +159,7 @@ union midlit_ValueUnion {
 };
 
 struct midlit_ValueStructInfo {
-    const struct midpar_Class *class_;
+    const struct midast_Class *class_;
     struct midlit_Value *dfields;
     mid_isize n_dfields;
 };
@@ -169,7 +169,7 @@ midlit_get_struct_info(struct midsema_StructLit *self);
 
 struct midlit_ValueUnionCTInfo {
     struct midlit_Value *val;
-    const struct midpar_VarDeclInst *active_field;
+    const struct midast_VarDecl *active_field;
     mid_isize active_field_idx;
 };
 
@@ -184,7 +184,7 @@ struct midlit_ValueUnionInfo {
         struct midlit_ValueUnionRTInfo rt;
     } info;
 
-    const struct midpar_Class *class_;
+    const struct midast_Class *class_;
 
     bool is_rtval; // is the parent union a runtime value
 };
@@ -222,7 +222,7 @@ midgen_dynarray_struct_named(midlit_ValueVec, struct midlit_Value);
 void midlit_value_deinit(struct midlit_Value *self);
 struct midlit_Value midlit_copy_value(const struct midlit_Value *src);
 
-struct midlit_Value midlit_create_rtval(const struct midpar_Type *type);
+struct midlit_Value midlit_create_rtval(const struct midast_Type *type);
 
 // unwraps references to get the true type
 enum midlit_ValueKind midlit_kind(const struct midlit_Value *self);
@@ -243,16 +243,16 @@ void midlit_fprint(FILE *out, const struct midlit_Value *val);
 void midlit_print(const struct midlit_Value *val);
 // switches the union based on an expr type
 void midlit_fprint_expr_type(FILE *out, const union midlit_ValueUnion *val,
-                             enum midpar_ExprType type);
+                             enum midast_ExprKind type);
 // switches the union based on an expr type
 void midlit_print_expr_type(const union midlit_ValueUnion *val,
-                            enum midpar_ExprType type);
+                            enum midast_ExprKind type);
 void midlit_convert_value(struct midlit_Value *val,
-                          const struct midpar_Type *target);
+                          const struct midast_Type *target);
 // any values to be deinit-ed will be pushed to the deinit queue instead of
 // being deinited right away, in case u wanna extend the values' life times
 void midlit_convert_value_deinit_queue(struct midlit_Value *val,
-                                       const struct midpar_Type *target,
+                                       const struct midast_Type *target,
                                        struct midlit_ValueVec *deinit_queue);
 
 // creates a weak reference to another value. not to be confused with a

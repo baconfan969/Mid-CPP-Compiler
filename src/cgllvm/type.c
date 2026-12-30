@@ -1,13 +1,13 @@
 #include "cgllvm/type.h"
+#include "ast/ast.h"
+#include "ast/class.h"
+#include "ast/type.h"
+#include "ast/var_decl.h"
 #include "cgllvm/llvm_vecs.h"
 #include "dynstr.h"
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "macros.h"
-#include "parser/ast.h"
-#include "parser/class.h"
-#include "parser/type.h"
-#include "parser/var_decl.h"
 #include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/type.h"
@@ -16,72 +16,72 @@
 #include <llvm-c/Types.h>
 #include <string.h>
 
-static bool is_ptr(const struct midpar_Type *type, bool ref_is_ptr)
+static bool is_ptr(const struct midast_Type *type, bool ref_is_ptr)
 {
     return midsema_n_indir(type) > 0 ||
            (ref_is_ptr && (type->lv_ref || type->rv_ref)) ||
-           type->spec == MIDPAR_TYPESPEC_FPTR ||
-           type->spec == MIDPAR_TYPESPEC_NULLPTR;
+           type->spec == MIDAST_TYPESPEC_FPTR ||
+           type->spec == MIDAST_TYPESPEC_NULLPTR;
 }
 
-LLVMTypeRef midllvm_convert_parser_type(const struct midpar_Type *type,
+LLVMTypeRef midllvm_convert_parser_type(const struct midast_Type *type,
                                         LLVMContextRef context, bool ref_is_ptr)
 {
     if (is_ptr(type, ref_is_ptr))
         return LLVMPointerTypeInContext(context, 0);
 
     switch (type->spec) {
-    case MIDPAR_TYPESPEC_VOID:
+    case MIDAST_TYPESPEC_VOID:
         return LLVMVoidTypeInContext(context);
 
-    case MIDPAR_TYPESPEC_BOOL:
+    case MIDAST_TYPESPEC_BOOL:
         return LLVMInt1TypeInContext(context);
 
-    case MIDPAR_TYPESPEC_CHAR:
-    case MIDPAR_TYPESPEC_SCHAR:
-    case MIDPAR_TYPESPEC_UCHAR:
+    case MIDAST_TYPESPEC_CHAR:
+    case MIDAST_TYPESPEC_SCHAR:
+    case MIDAST_TYPESPEC_UCHAR:
         return LLVMIntTypeInContext(context, midtype_char_size * 8);
 
-    case MIDPAR_TYPESPEC_WCHAR:
+    case MIDAST_TYPESPEC_WCHAR:
         return LLVMIntTypeInContext(context, midtype_wchar_size * 8);
 
-    case MIDPAR_TYPESPEC_CHAR16:
+    case MIDAST_TYPESPEC_CHAR16:
         return LLVMIntTypeInContext(context, 16);
 
-    case MIDPAR_TYPESPEC_CHAR32:
+    case MIDAST_TYPESPEC_CHAR32:
         return LLVMIntTypeInContext(context, 32);
 
-    case MIDPAR_TYPESPEC_SHORT:
-    case MIDPAR_TYPESPEC_USHORT:
+    case MIDAST_TYPESPEC_SHORT:
+    case MIDAST_TYPESPEC_USHORT:
         return LLVMIntTypeInContext(context, midtype_short_size * 8);
 
-    case MIDPAR_TYPESPEC_INT:
-    case MIDPAR_TYPESPEC_UINT:
+    case MIDAST_TYPESPEC_INT:
+    case MIDAST_TYPESPEC_UINT:
         return LLVMIntTypeInContext(context, midtype_int_size * 8);
 
-    case MIDPAR_TYPESPEC_LONG:
-    case MIDPAR_TYPESPEC_ULONG:
+    case MIDAST_TYPESPEC_LONG:
+    case MIDAST_TYPESPEC_ULONG:
         return LLVMIntTypeInContext(context, midtype_long_size * 8);
 
-    case MIDPAR_TYPESPEC_LONGLONG:
-    case MIDPAR_TYPESPEC_ULONGLONG:
+    case MIDAST_TYPESPEC_LONGLONG:
+    case MIDAST_TYPESPEC_ULONGLONG:
         return LLVMIntTypeInContext(context, midtype_longlong_size * 8);
 
-    case MIDPAR_TYPESPEC_FLOAT:
+    case MIDAST_TYPESPEC_FLOAT:
         return LLVMFloatTypeInContext(context);
 
-    case MIDPAR_TYPESPEC_DOUBLE:
+    case MIDAST_TYPESPEC_DOUBLE:
         return LLVMDoubleTypeInContext(context);
 
-    case MIDPAR_TYPESPEC_LONGDOUBLE:
+    case MIDAST_TYPESPEC_LONGDOUBLE:
         return LLVMDoubleTypeInContext(context);
 
-    case MIDPAR_TYPESPEC_ARRAY:
+    case MIDAST_TYPESPEC_ARRAY:
         return LLVMArrayType2(
             midllvm_convert_parser_type(&type->array->elem, context, true),
             type->array->len);
 
-    case MIDPAR_TYPESPEC_STRUCT:
+    case MIDAST_TYPESPEC_STRUCT:
         return midllvm_create_struct(
             &midsema_deref_identptr(&type->named)->def->class_, context);
 
@@ -113,7 +113,7 @@ get_start_scope(const struct midsema_Ident *ident)
 {
     switch (ident->type) {
     case MIDSEMA_IDENTTYPE_CLASS:
-        return midpar_class_parent(&ident->decl->class_);
+        return midast_class_parent(&ident->decl->class_);
 
     case MIDSEMA_IDENTTYPE_ENUM:
         MID_CRASH("enums not supported yet");
@@ -136,18 +136,18 @@ char *midllvm_named_type_full_name(const struct midsema_IdentPtr *named)
 }
 
 struct midllvm_TypeRefVec
-midllvm_class_to_struct_fields(const struct midpar_Class *src,
+midllvm_class_to_struct_fields(const struct midast_Class *src,
                                LLVMContextRef context)
 {
     struct midllvm_TypeRefVec ret = {};
 
     for (mid_isize i = 0; i < src->childs.len; ++i) {
-        const struct midpar_ASTNode *child = src->childs.arr[i];
+        const struct midast_Node *child = src->childs.arr[i];
 
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
+        if (child->kind != MIDAST_NODE_VAR_DECL)
             continue;
 
-        const struct midpar_VarDeclInst *var = &child->var_inst;
+        const struct midast_VarDecl *var = &child->var_decl;
         midgen_dynpush(&ret,
                        midllvm_convert_parser_type(&var->type, context, true));
     }
@@ -156,18 +156,18 @@ midllvm_class_to_struct_fields(const struct midpar_Class *src,
 }
 
 mid_isize
-midllvm_class_field_to_struct_field_idx(const struct midpar_Class *src,
+midllvm_class_field_to_struct_field_idx(const struct midast_Class *src,
                                         const char *name)
 {
     mid_isize ret = 0;
 
     for (mid_isize i = 0; i < src->childs.len; ++i) {
-        const struct midpar_ASTNode *child = src->childs.arr[i];
+        const struct midast_Node *child = src->childs.arr[i];
 
-        if (child->type != MIDPAR_ASTNODETYPE_VAR_DECL_INST)
+        if (child->kind != MIDAST_NODE_VAR_DECL)
             continue;
 
-        const struct midpar_VarDeclInst *inst = &child->var_inst;
+        const struct midast_VarDecl *inst = &child->var_decl;
 
         if (!strcmp(inst->name, name))
             return ret;
@@ -178,7 +178,7 @@ midllvm_class_field_to_struct_field_idx(const struct midpar_Class *src,
     return -1;
 }
 
-LLVMTypeRef midllvm_create_struct(const struct midpar_Class *src,
+LLVMTypeRef midllvm_create_struct(const struct midast_Class *src,
                                   LLVMContextRef context)
 {
     struct midllvm_TypeRefVec fields =

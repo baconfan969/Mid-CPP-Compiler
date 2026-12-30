@@ -1,4 +1,7 @@
 #include "parser/expr.h"
+#include "ast/allocator.h"
+#include "ast/ast_vec.h"
+#include "ast/expr_kind.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -7,189 +10,173 @@
 #include "lexer/token_type.h"
 #include "literal.h"
 #include "macros.h"
-#include "parser/allocator.h"
 #include "parser/ast.h"
-#include "parser/astvec.h"
-#include "parser/expr_type.h"
 #include "parser/find_twin.h"
 #include "parser/func_decl.h"
-#include "parser/return.h"
 #include "parser/type.h"
-#include "parser/var_decl.h"
 #include "sema/expr.h"
-#include "sema/ident.h"
 #include "sema/scope.h"
 #include "sema/typecheck.h"
 #include <assert.h>
 #include <stdio.h>
 
-static struct midpar_Expr *
-parse_expr_impl(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_expr_impl(struct midast_Node *parent, midlex_TokenIter start,
                 midlex_TokenIter *out_end, bool skip_comma_layer,
-                struct midsema_Scope *scope, struct midpar_Allocators *allocs,
+                struct midsema_Scope *scope, struct midast_Allocators *allocs,
                 struct mid_DiagVec *diags);
 
-static struct midpar_Expr *create_expr_node(struct midpar_ASTNode *parent,
+static struct midast_Expr *create_expr_node(struct midast_Node *parent,
                                             const struct midlex_Token *tok,
-                                            struct midpar_Allocators *allocs)
+                                            struct midast_Allocators *allocs)
 {
-    struct midpar_ASTNode *node;
+    struct midast_Node *node;
     midgen_bumpmalloc(&allocs->ast, &node);
-    *node = (struct midpar_ASTNode){
-        .parent = parent, .start = tok, .type = MIDPAR_ASTNODETYPE_EXPR};
+    *node = (struct midast_Node){
+        .parent = parent, .start = tok, .kind = MIDAST_NODE_EXPR};
 
     return &node->expr;
 }
 
-static struct midpar_Expr *
-create_err_expr_node(struct midpar_ASTNode *parent,
-                     const struct midlex_Token *tok,
-                     struct midpar_Allocators *allocs)
+static struct midast_Expr *
+create_err_expr_node(struct midast_Node *parent, const struct midlex_Token *tok,
+                     struct midast_Allocators *allocs)
 {
-    struct midpar_ASTNode *node;
+    struct midast_Node *node;
     midgen_bumpmalloc(&allocs->ast, &node);
-    *node = (struct midpar_ASTNode){.parent = parent,
-                                    .start = tok,
-                                    .type = MIDPAR_ASTNODETYPE_EXPR,
-                                    .err = true};
+    *node = (struct midast_Node){
+        .parent = parent, .start = tok, .kind = MIDAST_NODE_EXPR, .err = true};
 
     return &node->expr;
 }
 
-struct midpar_Expr *midpar_create_expr_node(struct midpar_ASTNode *parent,
-                                            const struct midlex_Token *tok,
-                                            struct midpar_Allocators *allocs)
-{
-    return create_expr_node(parent, tok, allocs);
-}
-
-static struct midpar_Expr *lit_tok_to_expr(struct midpar_ASTNode *parent,
+static struct midast_Expr *lit_tok_to_expr(struct midast_Node *parent,
                                            const struct midlex_Token *tok,
-                                           struct midpar_Allocators *allocs)
+                                           struct midast_Allocators *allocs)
 {
     assert(midlex_is_lit(tok->type));
 
-    struct midpar_Expr *ret = create_expr_node(parent, tok, allocs);
-    *ret = (struct midpar_Expr){.info.val.raw_v = tok->val,
-                                .valtype = MIDPAR_EXPRVALUE_PRVALUE};
+    struct midast_Expr *ret = create_expr_node(parent, tok, allocs);
+    *ret = (struct midast_Expr){.info.val.raw_v = tok->val,
+                                .val_cat = MIDAST_EXPRVALUE_PRVALUE};
 
     switch (tok->type) {
     case MIDLEX_TOKENTYPE_CHAR_LIT:
-        ret->type = MIDPAR_EXPRTYPE_CHAR_LIT;
+        ret->kind = MIDAST_EXPR_CHAR_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_WCHAR_LIT:
-        ret->type = MIDPAR_EXPRTYPE_WCHAR_LIT;
+        ret->kind = MIDAST_EXPR_WCHAR_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_CHAR16_LIT:
-        ret->type = MIDPAR_EXPRTYPE_CHAR16_LIT;
+        ret->kind = MIDAST_EXPR_CHAR16_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_CHAR32_LIT:
-        ret->type = MIDPAR_EXPRTYPE_CHAR32_LIT;
+        ret->kind = MIDAST_EXPR_CHAR32_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_STRING_LIT:
-        ret->type = MIDPAR_EXPRTYPE_STRING_LIT;
+        ret->kind = MIDAST_EXPR_STRING_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_WSTRING_LIT:
-        ret->type = MIDPAR_EXPRTYPE_WSTRING_LIT;
+        ret->kind = MIDAST_EXPR_WSTRING_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_STRING16_LIT:
-        ret->type = MIDPAR_EXPRTYPE_STRING16_LIT;
+        ret->kind = MIDAST_EXPR_STRING16_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_STRING32_LIT:
-        ret->type = MIDPAR_EXPRTYPE_STRING32_LIT;
+        ret->kind = MIDAST_EXPR_STRING32_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_INT_LIT:
-        ret->type = MIDPAR_EXPRTYPE_INT_LIT;
+        ret->kind = MIDAST_EXPR_INT_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_UINT_LIT:
-        ret->type = MIDPAR_EXPRTYPE_UINT_LIT;
+        ret->kind = MIDAST_EXPR_UINT_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_LONG_LIT:
-        ret->type = MIDPAR_EXPRTYPE_LONG_LIT;
+        ret->kind = MIDAST_EXPR_LONG_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_ULONG_LIT:
-        ret->type = MIDPAR_EXPRTYPE_ULONG_LIT;
+        ret->kind = MIDAST_EXPR_ULONG_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_LONGLONG_LIT:
-        ret->type = MIDPAR_EXPRTYPE_LONGLONG_LIT;
+        ret->kind = MIDAST_EXPR_LONGLONG_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_ULONGLONG_LIT:
-        ret->type = MIDPAR_EXPRTYPE_ULONGLONG_LIT;
+        ret->kind = MIDAST_EXPR_ULONGLONG_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_FLOAT_LIT:
-        ret->type = MIDPAR_EXPRTYPE_FLOAT_LIT;
+        ret->kind = MIDAST_EXPR_FLOAT_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_DOUBLE_LIT:
-        ret->type = MIDPAR_EXPRTYPE_DOUBLE_LIT;
+        ret->kind = MIDAST_EXPR_DOUBLE_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_LONGDOUBLE_LIT:
-        ret->type = MIDPAR_EXPRTYPE_LONGDOUBLE_LIT;
+        ret->kind = MIDAST_EXPR_LONGDOUBLE_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_BOOL_LIT:
-        ret->type = MIDPAR_EXPRTYPE_BOOL_LIT;
+        ret->kind = MIDAST_EXPR_BOOL_LIT;
         break;
 
     case MIDLEX_TOKENTYPE_NULLPTR_LIT:
-        ret->type = MIDPAR_EXPRTYPE_NULLPTR_LIT;
+        ret->kind = MIDAST_EXPR_NULLPTR_LIT;
         break;
 
     default:
         MID_CRASH("token is not literal");
     }
 
-    ret->info.val.raw_kind = midsema_lit_expr_value_kind(ret->type);
+    ret->info.val.raw_kind = midsema_lit_expr_value_kind(ret->kind);
 
     return ret;
 }
 
-static struct midpar_Expr *ident_tok_to_expr(struct midpar_ASTNode *parent,
+static struct midast_Expr *ident_tok_to_expr(struct midast_Node *parent,
                                              const struct midlex_Token *tok,
-                                             struct midpar_Allocators *allocs)
+                                             struct midast_Allocators *allocs)
 {
     assert(tok->type == MIDLEX_TOKENTYPE_IDENTIFIER);
 
-    struct midpar_Expr *ret = create_expr_node(parent, tok, allocs);
-    *ret = (struct midpar_Expr){.info.ident = tok->ident,
-                                .type = MIDPAR_EXPRTYPE_IDENTIFIER};
+    struct midast_Expr *ret = create_expr_node(parent, tok, allocs);
+    *ret = (struct midast_Expr){.info.ident = tok->ident,
+                                .kind = MIDAST_EXPR_IDENTIFIER};
     return ret;
 }
 
-static struct midpar_Expr *this_tok_to_expr(struct midpar_ASTNode *parent,
+static struct midast_Expr *this_tok_to_expr(struct midast_Node *parent,
                                             const struct midlex_Token *tok,
-                                            struct midpar_Allocators *allocs)
+                                            struct midast_Allocators *allocs)
 {
-    struct midpar_Expr *ret = create_expr_node(parent, tok, allocs);
-    *ret = (struct midpar_Expr){.info.ident = tok->ident,
-                                .type = MIDPAR_EXPRTYPE_THIS};
+    struct midast_Expr *ret = create_expr_node(parent, tok, allocs);
+    *ret = (struct midast_Expr){.info.ident = tok->ident,
+                                .kind = MIDAST_EXPR_THIS};
     return ret;
 }
 
 // the expressions are appended to exprs
-static void parse_exprs(struct midpar_ASTNode *parent,
-                        struct midpar_ExprPVec *exprs, midlex_TokenIter start,
+static void parse_exprs(struct midast_Node *parent,
+                        struct midast_ExprPVec *exprs, midlex_TokenIter start,
                         midlex_TokenIter end, struct midsema_Scope *scope,
-                        struct midpar_Allocators *allocs,
+                        struct midast_Allocators *allocs,
                         struct mid_DiagVec *diags)
 {
     for (midlex_TokenIter i = start; i < end; ++i) {
-        struct midpar_Expr *arg =
+        struct midast_Expr *arg =
             parse_expr_impl(parent, i, &i, true, scope, allocs, diags);
         midgen_dynpush(exprs, arg);
 
@@ -199,12 +186,12 @@ static void parse_exprs(struct midpar_ASTNode *parent,
     }
 }
 
-static void parse_expr_list_args(struct midpar_ASTNode *parent,
-                                 struct midpar_ExprPVec *args,
+static void parse_expr_list_args(struct midast_Node *parent,
+                                 struct midast_ExprPVec *args,
                                  midlex_TokenIter lparen,
                                  midlex_TokenIter *out_end,
                                  struct midsema_Scope *scope,
-                                 struct midpar_Allocators *allocs,
+                                 struct midast_Allocators *allocs,
                                  struct mid_DiagVec *diags)
 {
     assert(lparen->type == MIDLEX_TOKENTYPE_L_PAREN);
@@ -220,12 +207,12 @@ static void parse_expr_list_args(struct midpar_ASTNode *parent,
     parse_exprs(parent, args, lparen + 1, rparen, scope, allocs, diags);
 }
 
-static void parse_init_list_args(struct midpar_ASTNode *parent,
-                                 struct midpar_ExprPVec *args,
+static void parse_init_list_args(struct midast_Node *parent,
+                                 struct midast_ExprPVec *args,
                                  midlex_TokenIter lcurly,
                                  midlex_TokenIter *out_end,
                                  struct midsema_Scope *scope,
-                                 struct midpar_Allocators *allocs,
+                                 struct midast_Allocators *allocs,
                                  struct mid_DiagVec *diags)
 {
     assert(lcurly->type == MIDLEX_TOKENTYPE_L_CURLY);
@@ -242,12 +229,12 @@ static void parse_init_list_args(struct midpar_ASTNode *parent,
 }
 
 // a sub expression is a part of an expression encased in parentheses
-static struct midpar_Expr *
-parse_sub_expr(struct midpar_ASTNode *parent, midlex_TokenIter l_paren,
+static struct midast_Expr *
+parse_sub_expr(struct midast_Node *parent, midlex_TokenIter l_paren,
                midlex_TokenIter *out_end, struct midsema_Scope *scope,
-               struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+               struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *ret = parse_expr_impl(parent, l_paren + 1, out_end,
+    struct midast_Expr *ret = parse_expr_impl(parent, l_paren + 1, out_end,
                                               false, scope, allocs, diags);
 
     if ((*out_end)->type != MIDLEX_TOKENTYPE_R_PAREN)
@@ -268,60 +255,60 @@ static bool is_end_type(enum midlex_TokenType type,
     return false;
 }
 
-static struct midpar_Expr *create_unary_op(struct midpar_ASTNode *parent,
+static struct midast_Expr *create_unary_op(struct midast_Node *parent,
                                            const struct midlex_Token *tok,
-                                           enum midpar_ExprType type,
-                                           struct midpar_Expr *child,
-                                           struct midpar_Allocators *allocs)
+                                           enum midast_ExprKind kind,
+                                           struct midast_Expr *child,
+                                           struct midast_Allocators *allocs)
 {
-    struct midpar_Expr *ret = create_expr_node(parent, tok, allocs);
-    MIDPAR_GET_PARENT(child) = MIDPAR_GET_NODE(ret);
-    *ret = (struct midpar_Expr){.info.child = child, .type = type};
+    struct midast_Expr *ret = create_expr_node(parent, tok, allocs);
+    MIDAST_GET_PARENT(child) = MIDAST_GET_NODE(ret);
+    *ret = (struct midast_Expr){.info.child = child, .kind = kind};
 
     return ret;
 }
 
-static struct midpar_Expr *
-create_bin_op(struct midpar_ASTNode *parent, const struct midlex_Token *tok,
-              enum midpar_ExprType type, struct midpar_Expr *lhs,
-              struct midpar_Expr *rhs, struct midpar_Allocators *allocs)
+static struct midast_Expr *
+create_bin_op(struct midast_Node *parent, const struct midlex_Token *tok,
+              enum midast_ExprKind kind, struct midast_Expr *lhs,
+              struct midast_Expr *rhs, struct midast_Allocators *allocs)
 {
-    struct midpar_Expr *ret = create_expr_node(parent, tok, allocs);
-    MIDPAR_GET_PARENT(lhs) = MIDPAR_GET_NODE(ret);
-    MIDPAR_GET_PARENT(rhs) = MIDPAR_GET_NODE(ret);
-    *ret = (struct midpar_Expr){
-        .info.bin.lhs = lhs, .info.bin.rhs = rhs, .type = type};
+    struct midast_Expr *ret = create_expr_node(parent, tok, allocs);
+    MIDAST_GET_PARENT(lhs) = MIDAST_GET_NODE(ret);
+    MIDAST_GET_PARENT(rhs) = MIDAST_GET_NODE(ret);
+    *ret = (struct midast_Expr){
+        .info.bin.lhs = lhs, .info.bin.rhs = rhs, .kind = kind};
 
     return ret;
 }
 
-static struct midpar_Expr *
-create_tri_op(struct midpar_ASTNode *parent, const struct midlex_Token *tok,
-              enum midpar_ExprType type, struct midpar_Expr *e1,
-              struct midpar_Expr *e2, struct midpar_Expr *e3,
-              struct midpar_Allocators *allocs)
+static struct midast_Expr *
+create_tri_op(struct midast_Node *parent, const struct midlex_Token *tok,
+              enum midast_ExprKind kind, struct midast_Expr *e1,
+              struct midast_Expr *e2, struct midast_Expr *e3,
+              struct midast_Allocators *allocs)
 {
-    struct midpar_Expr *ret = create_expr_node(parent, tok, allocs);
-    MIDPAR_GET_PARENT(e1) = MIDPAR_GET_NODE(ret);
-    MIDPAR_GET_PARENT(e2) = MIDPAR_GET_NODE(ret);
-    MIDPAR_GET_PARENT(e3) = MIDPAR_GET_NODE(ret);
-    *ret = (struct midpar_Expr){.info.tri.args[0] = e1,
+    struct midast_Expr *ret = create_expr_node(parent, tok, allocs);
+    MIDAST_GET_PARENT(e1) = MIDAST_GET_NODE(ret);
+    MIDAST_GET_PARENT(e2) = MIDAST_GET_NODE(ret);
+    MIDAST_GET_PARENT(e3) = MIDAST_GET_NODE(ret);
+    *ret = (struct midast_Expr){.info.tri.args[0] = e1,
                                 .info.tri.args[1] = e2,
                                 .info.tri.args[2] = e3,
-                                .type = type};
+                                .kind = kind};
 
     return ret;
 }
 
 // start points to the lhs of the scope res
-static struct midpar_Expr *parse_identifier(struct midpar_ASTNode *parent,
+static struct midast_Expr *parse_identifier(struct midast_Node *parent,
                                             midlex_TokenIter start,
                                             midlex_TokenIter *out_end,
-                                            struct midpar_Allocators *allocs,
+                                            struct midast_Allocators *allocs,
                                             struct mid_DiagVec *diags)
 {
     assert(start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
-    struct midpar_Expr *lhs = ident_tok_to_expr(parent, start, allocs);
+    struct midast_Expr *lhs = ident_tok_to_expr(parent, start, allocs);
 
     midlex_TokenIter cur = start + 1;
 
@@ -333,8 +320,8 @@ static struct midpar_Expr *parse_identifier(struct midpar_ASTNode *parent,
             break;
         }
 
-        struct midpar_Expr *rhs = ident_tok_to_expr(parent, cur++, allocs);
-        lhs = create_bin_op(parent, op, MIDPAR_EXPRTYPE_BIN_SCOPE_RES, lhs, rhs,
+        struct midast_Expr *rhs = ident_tok_to_expr(parent, cur++, allocs);
+        lhs = create_bin_op(parent, op, MIDAST_EXPR_BIN_SCOPE_RES, lhs, rhs,
                             allocs);
     }
 
@@ -342,10 +329,10 @@ static struct midpar_Expr *parse_identifier(struct midpar_ASTNode *parent,
     return lhs;
 }
 
-static struct midpar_Expr *
-parse_unary_scope_res(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_unary_scope_res(struct midast_Node *parent, midlex_TokenIter start,
                       midlex_TokenIter *out_end,
-                      struct midpar_Allocators *allocs,
+                      struct midast_Allocators *allocs,
                       struct mid_DiagVec *diags)
 {
     assert(start->type == MIDLEX_TOKENTYPE_SCOPE_RES);
@@ -357,46 +344,46 @@ parse_unary_scope_res(struct midpar_ASTNode *parent, midlex_TokenIter start,
         return create_err_expr_node(parent, start, allocs);
     }
 
-    struct midpar_Expr *child = ident_tok_to_expr(parent, ident, allocs);
+    struct midast_Expr *child = ident_tok_to_expr(parent, ident, allocs);
 
     *out_end = ident + 1;
-    return create_unary_op(parent, start, MIDPAR_EXPRTYPE_UNARY_SCOPE_RES,
-                           child, allocs);
+    return create_unary_op(parent, start, MIDAST_EXPR_UNARY_SCOPE_RES, child,
+                           allocs);
 }
 
 // type                 - the type is shallow-copied into the expr.
 // lcurly               - can refer to either a left curly brace or a left
 //                        parenthesis
-static struct midpar_Expr *
-parse_functional_cast(struct midpar_ASTNode *parent, struct midpar_Type *type,
+static struct midast_Expr *
+parse_functional_cast(struct midast_Node *parent, struct midast_Type *type,
                       midlex_TokenIter lcurly, midlex_TokenIter *out_end,
                       struct midsema_Scope *scope,
-                      struct midpar_Allocators *allocs,
+                      struct midast_Allocators *allocs,
                       struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *cast = create_expr_node(parent, lcurly, allocs);
-    *cast = (struct midpar_Expr){.type = MIDPAR_EXPRTYPE_FUNCTIONAL_CAST,
+    struct midast_Expr *cast = create_expr_node(parent, lcurly, allocs);
+    *cast = (struct midast_Expr){.kind = MIDAST_EXPR_FUNCTIONAL_CAST,
                                  .ret = *type,
                                  .uses_list_init =
                                      lcurly->type == MIDLEX_TOKENTYPE_L_CURLY};
 
     if (lcurly->type == MIDLEX_TOKENTYPE_L_CURLY) {
-        parse_init_list_args(MIDPAR_GET_NODE(cast), &cast->info.args, lcurly,
+        parse_init_list_args(MIDAST_GET_NODE(cast), &cast->info.args, lcurly,
                              out_end, scope, allocs, diags);
     } else {
-        parse_expr_list_args(MIDPAR_GET_NODE(cast), &cast->info.args, lcurly,
+        parse_expr_list_args(MIDAST_GET_NODE(cast), &cast->info.args, lcurly,
                              out_end, scope, allocs, diags);
     }
 
     return cast;
 }
 
-static struct midpar_Expr *
-parse_type(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_type(struct midast_Node *parent, midlex_TokenIter start,
            midlex_TokenIter *out_end, struct midsema_Scope *scope,
-           struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+           struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    struct midpar_Type type =
+    struct midast_Type type =
         midpar_parse_type_in_expr(start, out_end, scope, allocs, diags);
 
     if ((*out_end)->type == MIDLEX_TOKENTYPE_L_PAREN ||
@@ -407,55 +394,55 @@ parse_type(struct midpar_ASTNode *parent, midlex_TokenIter start,
         midgen_dynpush(diags, middiag_create_simple(
                                   MIDDIAG_TYPE_ERROR, start,
                                   "expected '(' or '{' for a functional cast"));
-        midpar_type_deinit(&type);
+        midast_type_deinit(&type);
         return create_err_expr_node(parent, start, allocs);
     }
 }
 
-static struct midpar_Expr *
-parse_init_list(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_init_list(struct midast_Node *parent, midlex_TokenIter start,
                 midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     assert(start->type == MIDLEX_TOKENTYPE_L_CURLY);
 
-    struct midpar_Expr *list = create_expr_node(parent, start, allocs);
-    *list = (struct midpar_Expr){.type = MIDPAR_EXPRTYPE_INIT_LIST};
+    struct midast_Expr *list = create_expr_node(parent, start, allocs);
+    *list = (struct midast_Expr){.kind = MIDAST_EXPR_INIT_LIST};
 
-    parse_init_list_args(MIDPAR_GET_NODE(list), &list->info.args, start,
+    parse_init_list_args(MIDAST_GET_NODE(list), &list->info.args, start,
                          out_end, scope, allocs, diags);
 
     return list;
 }
 
-static struct midpar_LambdaCapture *
-create_lambda_capture_node_ex(struct midpar_ASTNode *parent,
+static struct midast_LambdaCapture *
+create_lambda_capture_node_ex(struct midast_Node *parent,
                               const struct midlex_Token *tok,
-                              struct midpar_Allocators *allocs, bool err)
+                              struct midast_Allocators *allocs, bool err)
 {
-    struct midpar_ASTNode *node;
+    struct midast_Node *node;
     midgen_bumpmalloc(&allocs->ast, &node);
 
-    *node = (struct midpar_ASTNode){.parent = parent,
-                                    .start = tok,
-                                    .type = MIDPAR_ASTNODETYPE_LAMBDA_CAPTURE,
-                                    .err = err};
+    *node = (struct midast_Node){.parent = parent,
+                                 .start = tok,
+                                 .kind = MIDAST_NODE_LAMBDA_CAPTURE,
+                                 .err = err};
 
     return &node->lambda_capture;
 }
 
-static struct midpar_LambdaCapture *
-create_lambda_capture_node(struct midpar_ASTNode *parent,
+static struct midast_LambdaCapture *
+create_lambda_capture_node(struct midast_Node *parent,
                            const struct midlex_Token *tok,
-                           struct midpar_Allocators *allocs)
+                           struct midast_Allocators *allocs)
 {
     return create_lambda_capture_node_ex(parent, tok, allocs, false);
 }
 
-static struct midpar_LambdaCapture *
-create_err_lambda_capture_node(struct midpar_ASTNode *parent,
+static struct midast_LambdaCapture *
+create_err_lambda_capture_node(struct midast_Node *parent,
                                const struct midlex_Token *tok,
-                               struct midpar_Allocators *allocs)
+                               struct midast_Allocators *allocs)
 {
     return create_lambda_capture_node_ex(parent, tok, allocs, true);
 }
@@ -466,21 +453,21 @@ static struct mid_Diag capture_this_by_ref_err(const struct midlex_Token *tok)
                                  "can't capture 'this' by reference");
 }
 
-static struct midpar_LambdaCapture *
-parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_LambdaCapture *
+parse_lambda_capture(struct midast_Node *parent, midlex_TokenIter start,
                      midlex_TokenIter *out_end,
-                     struct midpar_Allocators *allocs,
+                     struct midast_Allocators *allocs,
                      struct mid_DiagVec *diags)
 {
     *out_end = start + 1;
 
     if (start->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
-        struct midpar_LambdaCapture *capture =
+        struct midast_LambdaCapture *capture =
             create_lambda_capture_node(parent, start, allocs);
         capture->name = start->ident;
         return capture;
     } else if (start->type == MIDLEX_TOKENTYPE_THIS) {
-        struct midpar_LambdaCapture *capture =
+        struct midast_LambdaCapture *capture =
             create_lambda_capture_node(parent, start, allocs);
         capture->is_this = true;
         return capture;
@@ -500,7 +487,7 @@ parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
             return create_err_lambda_capture_node(parent, start, allocs);
         }
 
-        struct midpar_LambdaCapture *capture =
+        struct midast_LambdaCapture *capture =
             create_lambda_capture_node(parent, start, allocs);
         capture->name = ident->ident;
         capture->by_ref = true;
@@ -518,17 +505,17 @@ parse_lambda_capture(struct midpar_ASTNode *parent, midlex_TokenIter start,
     }
 }
 
-static enum midpar_LambdaCaptureDefault
+static enum midast_LambdaCaptureDefault
 parse_lambda_capture_default(midlex_TokenIter start, midlex_TokenIter *out_end)
 {
-    enum midpar_LambdaCaptureDefault cap_def;
+    enum midast_LambdaCaptureDefault cap_def;
     if (start->type == MIDLEX_TOKENTYPE_BITWISE_AND) {
-        cap_def = MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_REF;
+        cap_def = MIDAST_LAMBDA_CAPTURE_DEFAULT_BY_REF;
     } else if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
-        cap_def = MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_VALUE;
+        cap_def = MIDAST_LAMBDA_CAPTURE_DEFAULT_BY_VALUE;
     } else {
         *out_end = start;
-        return MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE;
+        return MIDAST_LAMBDA_CAPTURE_DEFAULT_NONE;
     }
 
     midlex_TokenIter next = start + 1;
@@ -540,22 +527,22 @@ parse_lambda_capture_default(midlex_TokenIter start, midlex_TokenIter *out_end)
         return cap_def;
     } else {
         *out_end = start;
-        return MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE;
+        return MIDAST_LAMBDA_CAPTURE_DEFAULT_NONE;
     }
 }
 
-static void parse_lambda_capture_list(struct midpar_ExprLambda *lambda,
+static void parse_lambda_capture_list(struct midast_ExprLambda *lambda,
                                       midlex_TokenIter l_sqbracket,
                                       midlex_TokenIter *out_r_sqbracket,
-                                      struct midpar_Allocators *allocs,
+                                      struct midast_Allocators *allocs,
                                       struct mid_DiagVec *diags)
 {
     midlex_TokenIter i = l_sqbracket + 1;
     lambda->cap_default = parse_lambda_capture_default(i, &i);
 
     for (; i->type != MIDLEX_TOKENTYPE_R_SQBRACKET; ++i) {
-        struct midpar_LambdaCapture *cap =
-            parse_lambda_capture(MIDPAR_GET_NODE(lambda), i, &i, allocs, diags);
+        struct midast_LambdaCapture *cap =
+            parse_lambda_capture(MIDAST_GET_NODE(lambda), i, &i, allocs, diags);
         midgen_dynpush(&lambda->captures, cap);
 
         if (i->type == MIDLEX_TOKENTYPE_R_SQBRACKET) {
@@ -577,14 +564,14 @@ static void parse_lambda_capture_list(struct midpar_ExprLambda *lambda,
 }
 
 static void
-parse_lambda_body(struct midpar_ExprLambda *lambda, midlex_TokenIter l_curly,
+parse_lambda_body(struct midast_ExprLambda *lambda, midlex_TokenIter l_curly,
                   midlex_TokenIter *out_r_curly, struct midsema_Scope *scope,
-                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                  struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     midlex_TokenIter r_curly = midpar_find_twin_curly(l_curly, nullptr);
     if (!r_curly) {
         midgen_dynpush(diags, middiag_expected_token_err("'}'", r_curly));
-        MIDPAR_GET_ERR(lambda) = true;
+        MIDAST_GET_ERR(lambda) = true;
         *out_r_curly = l_curly;
         return;
     }
@@ -594,17 +581,17 @@ parse_lambda_body(struct midpar_ExprLambda *lambda, midlex_TokenIter l_curly,
     midsema_setup_lambda_def_scope(lambda, scope, allocs);
 
     for (midlex_TokenIter i = l_curly + 1; i < r_curly;) {
-        midpar_parse_node(&lambda->body, i, &i, MIDPAR_GET_NODE(lambda),
+        midpar_parse_node(&lambda->body, i, &i, MIDAST_GET_NODE(lambda),
                           lambda->body_scope, (struct midpar_ParseNodeFlags){},
                           allocs, diags);
     }
 }
 
-static void parse_lambda_trailing_ret(struct midpar_ExprLambda *lambda,
+static void parse_lambda_trailing_ret(struct midast_ExprLambda *lambda,
                                       midlex_TokenIter start,
                                       midlex_TokenIter *out_end,
                                       struct midsema_Scope *scope,
-                                      struct midpar_Allocators *allocs,
+                                      struct midast_Allocators *allocs,
                                       struct mid_DiagVec *diags)
 {
     if (start->type != MIDLEX_TOKENTYPE_PTR_MEMB_SEL) {
@@ -618,10 +605,10 @@ static void parse_lambda_trailing_ret(struct midpar_ExprLambda *lambda,
                                     allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_lambda(struct midast_Node *parent, midlex_TokenIter start,
              midlex_TokenIter *out_end, struct midsema_Scope *scope,
-             struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+             struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     assert(start->type == MIDLEX_TOKENTYPE_L_SQBRACKET);
 
@@ -632,11 +619,11 @@ parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
     //      &identifier,
     //      this,
 
-    struct midpar_Expr *lambda = create_expr_node(parent, start, allocs);
-    lambda->type = MIDPAR_EXPRTYPE_LAMBDA;
+    struct midast_Expr *lambda = create_expr_node(parent, start, allocs);
+    lambda->kind = MIDAST_EXPR_LAMBDA;
 
-    struct midpar_ASTNode *lambda_node = MIDPAR_GET_NODE(lambda);
-    struct midpar_ExprLambda *info = &lambda->info.lambda;
+    struct midast_Node *lambda_node = MIDAST_GET_NODE(lambda);
+    struct midast_ExprLambda *info = &lambda->info.lambda;
 
     midlex_TokenIter r_sqbracket;
     parse_lambda_capture_list(info, start, &r_sqbracket, allocs, diags);
@@ -663,7 +650,7 @@ parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
 
     if (l_curly->type != MIDLEX_TOKENTYPE_L_CURLY) {
         midgen_dynpush(diags, middiag_expected_token_err("'{'", l_curly - 1));
-        MIDPAR_GET_ERR(lambda) = true;
+        MIDAST_GET_ERR(lambda) = true;
         *out_end = l_curly;
         return lambda;
     }
@@ -676,10 +663,10 @@ parse_lambda(struct midpar_ASTNode *parent, midlex_TokenIter start,
 }
 
 // out_end          - can not be NULL.
-static struct midpar_Expr *
-parse_primary(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_primary(struct midast_Node *parent, midlex_TokenIter start,
               midlex_TokenIter *out_end, struct midsema_Scope *scope,
-              struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+              struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     *out_end = start + 1;
 
@@ -706,11 +693,11 @@ parse_primary(struct midpar_ASTNode *parent, midlex_TokenIter start,
 }
 
 // memb_sel_kind            - can refer to either ".", "->", ".*" or "->*"
-static struct midpar_Expr *
-parse_memb_sel(struct midpar_ASTNode *parent, struct midpar_Expr *lhs,
+static struct midast_Expr *
+parse_memb_sel(struct midast_Node *parent, struct midast_Expr *lhs,
                midlex_TokenIter rhs_start, midlex_TokenIter *out_end,
-               enum midpar_ExprType memb_sel_kind,
-               struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+               enum midast_ExprKind memb_sel_kind,
+               struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     midlex_TokenIter op = rhs_start - 1;
     *out_end = rhs_start + 1;
@@ -721,47 +708,47 @@ parse_memb_sel(struct midpar_ASTNode *parent, struct midpar_Expr *lhs,
         return create_err_expr_node(parent, op, allocs);
     }
 
-    struct midpar_Expr *rhs = ident_tok_to_expr(parent, rhs_start, allocs);
+    struct midast_Expr *rhs = ident_tok_to_expr(parent, rhs_start, allocs);
     return create_bin_op(parent, op, memb_sel_kind, lhs, rhs, allocs);
 }
 
-static enum midpar_ExprType memb_sel_tok_to_expr_type(enum midlex_TokenType tok)
+static enum midast_ExprKind memb_sel_tok_to_expr_type(enum midlex_TokenType tok)
 {
     if (tok == MIDLEX_TOKENTYPE_MEMB_SEL)
-        return MIDPAR_EXPRTYPE_MEMB_SEL;
+        return MIDAST_EXPR_MEMB_SEL;
     else if (tok == MIDLEX_TOKENTYPE_PTR_MEMB_SEL)
-        return MIDPAR_EXPRTYPE_PTR_MEMB_SEL;
+        return MIDAST_EXPR_PTR_MEMB_SEL;
     else if (tok == MIDLEX_TOKENTYPE_PTR_TO_MEMB_SEL)
-        return MIDPAR_EXPRTYPE_PTR_TO_MEMB_SEL;
+        return MIDAST_EXPR_PTR_TO_MEMB_SEL;
     else if (tok == MIDLEX_TOKENTYPE_PTR_TO_PTR_MEMB_SEL)
-        return MIDPAR_EXPRTYPE_PTR_TO_PTR_MEMB_SEL;
+        return MIDAST_EXPR_PTR_TO_PTR_MEMB_SEL;
 
     MID_CRASH("not a memb sel token");
 }
 
-static struct midpar_Expr *
-parse_func_call(struct midpar_ASTNode *parent, struct midpar_Expr *lhs,
+static struct midast_Expr *
+parse_func_call(struct midast_Node *parent, struct midast_Expr *lhs,
                 midlex_TokenIter lparen, midlex_TokenIter *out_end,
-                struct midsema_Scope *scope, struct midpar_Allocators *allocs,
+                struct midsema_Scope *scope, struct midast_Allocators *allocs,
                 struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *call = create_expr_node(parent, lparen, allocs);
-    *call = (struct midpar_Expr){.info.call.callee = lhs,
-                                 .type = MIDPAR_EXPRTYPE_FUNC_CALL};
-    MIDPAR_GET_PARENT(lhs) = MIDPAR_GET_NODE(call);
+    struct midast_Expr *call = create_expr_node(parent, lparen, allocs);
+    *call = (struct midast_Expr){.info.call.callee = lhs,
+                                 .kind = MIDAST_EXPR_FUNC_CALL};
+    MIDAST_GET_PARENT(lhs) = MIDAST_GET_NODE(call);
 
-    parse_expr_list_args(MIDPAR_GET_NODE(call), &call->info.call.args, lparen,
+    parse_expr_list_args(MIDAST_GET_NODE(call), &call->info.call.args, lparen,
                          out_end, scope, allocs, diags);
     return call;
 }
 
-static struct midpar_Expr *
-parse_array_subscr(struct midpar_ASTNode *parent, struct midpar_Expr *lhs,
+static struct midast_Expr *
+parse_array_subscr(struct midast_Node *parent, struct midast_Expr *lhs,
                    midlex_TokenIter l_bracket, midlex_TokenIter *out_end,
                    struct midsema_Scope *scope,
-                   struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                   struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *rhs = parse_expr_impl(parent, l_bracket + 1, out_end,
+    struct midast_Expr *rhs = parse_expr_impl(parent, l_bracket + 1, out_end,
                                               false, scope, allocs, diags);
 
     if ((*out_end)->type != MIDLEX_TOKENTYPE_R_SQBRACKET) {
@@ -770,8 +757,8 @@ parse_array_subscr(struct midpar_ASTNode *parent, struct midpar_Expr *lhs,
         ++*(out_end);
     }
 
-    return create_bin_op(parent, l_bracket, MIDPAR_EXPRTYPE_ARRAY_SUBSCR, lhs,
-                         rhs, allocs);
+    return create_bin_op(parent, l_bracket, MIDAST_EXPR_ARRAY_SUBSCR, lhs, rhs,
+                         allocs);
 }
 
 static bool is_valid_post_unary(enum midlex_TokenType tok)
@@ -783,12 +770,12 @@ static bool is_valid_post_unary(enum midlex_TokenType tok)
            tok == MIDLEX_TOKENTYPE_L_SQBRACKET;
 }
 
-static struct midpar_Expr *
-parse_post_unary(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_post_unary(struct midast_Node *parent, midlex_TokenIter start,
                  midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                 struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                 struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *expr =
+    struct midast_Expr *expr =
         parse_primary(parent, start, out_end, scope, allocs, diags);
 
     while (is_valid_post_unary((*out_end)->type)) {
@@ -796,10 +783,10 @@ parse_post_unary(struct midpar_ASTNode *parent, midlex_TokenIter start,
 
         if (type == MIDLEX_TOKENTYPE_INC)
             expr = create_unary_op(parent, (*out_end)++,
-                                   MIDPAR_EXPRTYPE_POSTFIX_INC, expr, allocs);
+                                   MIDAST_EXPR_POSTFIX_INC, expr, allocs);
         else if (type == MIDLEX_TOKENTYPE_DEC)
             expr = create_unary_op(parent, (*out_end)++,
-                                   MIDPAR_EXPRTYPE_POSTFIX_DEC, expr, allocs);
+                                   MIDAST_EXPR_POSTFIX_DEC, expr, allocs);
         else if (type == MIDLEX_TOKENTYPE_MEMB_SEL ||
                  type == MIDLEX_TOKENTYPE_PTR_MEMB_SEL)
             expr =
@@ -818,52 +805,52 @@ parse_post_unary(struct midpar_ASTNode *parent, midlex_TokenIter start,
     return expr;
 }
 
-static struct midpar_Expr *
-parse_pre_unary(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_pre_unary(struct midast_Node *parent, midlex_TokenIter start,
                 midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    enum midpar_ExprType op_type = MIDPAR_EXPRTYPE_INVALID;
+    enum midast_ExprKind op_type = MIDAST_EXPR_INVALID;
 
     if (start->type == MIDLEX_TOKENTYPE_INC)
-        op_type = MIDPAR_EXPRTYPE_PREFIX_INC;
+        op_type = MIDAST_EXPR_PREFIX_INC;
     else if (start->type == MIDLEX_TOKENTYPE_DEC)
-        op_type = MIDPAR_EXPRTYPE_PREFIX_DEC;
+        op_type = MIDAST_EXPR_PREFIX_DEC;
     else if (start->type == MIDLEX_TOKENTYPE_ADD)
-        op_type = MIDPAR_EXPRTYPE_UNARY_PLUS;
+        op_type = MIDAST_EXPR_UNARY_PLUS;
     else if (start->type == MIDLEX_TOKENTYPE_SUB)
-        op_type = MIDPAR_EXPRTYPE_UNARY_MINUS;
+        op_type = MIDAST_EXPR_UNARY_MINUS;
     else if (start->type == MIDLEX_TOKENTYPE_LOGICAL_NOT)
-        op_type = MIDPAR_EXPRTYPE_LOGICAL_NOT;
+        op_type = MIDAST_EXPR_LOGICAL_NOT;
     else if (start->type == MIDLEX_TOKENTYPE_BITWISE_NOT)
-        op_type = MIDPAR_EXPRTYPE_BITWISE_NOT;
+        op_type = MIDAST_EXPR_BITWISE_NOT;
     else if (start->type == MIDLEX_TOKENTYPE_MUL)
-        op_type = MIDPAR_EXPRTYPE_DEREF;
+        op_type = MIDAST_EXPR_DEREF;
     else if (start->type == MIDLEX_TOKENTYPE_BITWISE_AND)
-        op_type = MIDPAR_EXPRTYPE_REF;
+        op_type = MIDAST_EXPR_REF;
     else if (start->type == MIDLEX_TOKENTYPE_SIZEOF)
-        op_type = MIDPAR_EXPRTYPE_SIZEOF;
+        op_type = MIDAST_EXPR_SIZEOF;
     else if (start->type == MIDLEX_TOKENTYPE_NEW)
-        op_type = MIDPAR_EXPRTYPE_NEW;
+        op_type = MIDAST_EXPR_NEW;
     else if (start->type == MIDLEX_TOKENTYPE_DELETE)
-        op_type = MIDPAR_EXPRTYPE_DELETE;
+        op_type = MIDAST_EXPR_DELETE;
 
-    struct midpar_Expr *child =
-        op_type == MIDPAR_EXPRTYPE_INVALID
+    struct midast_Expr *child =
+        op_type == MIDAST_EXPR_INVALID
             ? parse_post_unary(parent, start, out_end, scope, allocs, diags)
             : parse_pre_unary(parent, start + 1, out_end, scope, allocs, diags);
 
-    if (op_type == MIDPAR_EXPRTYPE_INVALID)
+    if (op_type == MIDAST_EXPR_INVALID)
         return child;
     else
         return create_unary_op(parent, start, op_type, child, allocs);
 }
 
-typedef struct midpar_Expr *(*BinOpLayer)(struct midpar_ASTNode *parent,
+typedef struct midast_Expr *(*BinOpLayer)(struct midast_Node *parent,
                                           midlex_TokenIter start,
                                           midlex_TokenIter *out_end,
                                           struct midsema_Scope *,
-                                          struct midpar_Allocators *,
+                                          struct midast_Allocators *,
                                           struct mid_DiagVec *);
 
 static bool is_tok_type_in_arr(enum midlex_TokenType type,
@@ -877,10 +864,10 @@ static bool is_tok_type_in_arr(enum midlex_TokenType type,
     return false;
 }
 
-static enum midpar_ExprType
+static enum midast_ExprKind
 translate_tok_type(enum midlex_TokenType type,
                    const enum midlex_TokenType *toks,
-                   const enum midpar_ExprType *translations, mid_isize n)
+                   const enum midast_ExprKind *translations, mid_isize n)
 {
     for (mid_isize i = 0; i < n; ++i) {
         if (type == toks[i])
@@ -892,23 +879,23 @@ translate_tok_type(enum midlex_TokenType type,
 
 // for grammar layers consisting of binary operators with left to right
 // associativity
-static struct midpar_Expr *
-parse_lr_bin_op_layer(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_lr_bin_op_layer(struct midast_Node *parent, midlex_TokenIter start,
                       midlex_TokenIter *out_end, BinOpLayer next,
                       const enum midlex_TokenType *valid_toks,
-                      const enum midpar_ExprType *translations, int n_valids,
+                      const enum midast_ExprKind *translations, int n_valids,
                       struct midsema_Scope *scope,
-                      struct midpar_Allocators *allocs,
+                      struct midast_Allocators *allocs,
                       struct mid_DiagVec *diags)
 {
     midlex_TokenIter cur = start;
-    struct midpar_Expr *lhs = next(parent, cur, &cur, scope, allocs, diags);
+    struct midast_Expr *lhs = next(parent, cur, &cur, scope, allocs, diags);
 
     while (is_tok_type_in_arr(cur->type, valid_toks, n_valids)) {
         midlex_TokenIter op = cur++;
-        struct midpar_Expr *rhs = next(parent, cur, &cur, scope, allocs, diags);
+        struct midast_Expr *rhs = next(parent, cur, &cur, scope, allocs, diags);
 
-        enum midpar_ExprType type =
+        enum midast_ExprKind type =
             translate_tok_type(op->type, valid_toks, translations, n_valids);
         lhs = create_bin_op(parent, op, type, lhs, rhs, allocs);
     }
@@ -917,152 +904,149 @@ parse_lr_bin_op_layer(struct midpar_ASTNode *parent, midlex_TokenIter start,
     return lhs;
 }
 
-static struct midpar_Expr *
-parse_factor(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_factor(struct midast_Node *parent, midlex_TokenIter start,
              midlex_TokenIter *out_end, struct midsema_Scope *scope,
-             struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+             struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {
         MIDLEX_TOKENTYPE_MUL, MIDLEX_TOKENTYPE_DIV, MIDLEX_TOKENTYPE_MOD};
-    enum midpar_ExprType translations[] = {
-        MIDPAR_EXPRTYPE_MUL, MIDPAR_EXPRTYPE_DIV, MIDPAR_EXPRTYPE_MOD};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_MUL, MIDAST_EXPR_DIV,
+                                           MIDAST_EXPR_MOD};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_pre_unary,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_term(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_term(struct midast_Node *parent, midlex_TokenIter start,
            midlex_TokenIter *out_end, struct midsema_Scope *scope,
-           struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+           struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_ADD,
                                           MIDLEX_TOKENTYPE_SUB};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_ADD,
-                                           MIDPAR_EXPRTYPE_SUB};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_ADD, MIDAST_EXPR_SUB};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_factor,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_shift(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_shift(struct midast_Node *parent, midlex_TokenIter start,
             midlex_TokenIter *out_end, struct midsema_Scope *scope,
-            struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+            struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_LEFT_SHIFT,
                                           MIDLEX_TOKENTYPE_RIGHT_SHIFT};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_LEFT_SHIFT,
-                                           MIDPAR_EXPRTYPE_RIGHT_SHIFT};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_LEFT_SHIFT,
+                                           MIDAST_EXPR_RIGHT_SHIFT};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_term, valid_toks,
                                  translations, MID_ARRLEN(valid_toks), scope,
                                  allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_comparison(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_comparison(struct midast_Node *parent, midlex_TokenIter start,
                  midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                 struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                 struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {
         MIDLEX_TOKENTYPE_LT, MIDLEX_TOKENTYPE_LTEQ, MIDLEX_TOKENTYPE_GT,
         MIDLEX_TOKENTYPE_GTEQ};
-    enum midpar_ExprType translations[] = {
-        MIDPAR_EXPRTYPE_LT, MIDPAR_EXPRTYPE_LTEQ, MIDPAR_EXPRTYPE_GT,
-        MIDPAR_EXPRTYPE_GTEQ};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_LT, MIDAST_EXPR_LTEQ,
+                                           MIDAST_EXPR_GT, MIDAST_EXPR_GTEQ};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_shift,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_equality(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_equality(struct midast_Node *parent, midlex_TokenIter start,
                midlex_TokenIter *out_end, struct midsema_Scope *scope,
-               struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+               struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_EQ,
                                           MIDLEX_TOKENTYPE_NEQ};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_EQ,
-                                           MIDPAR_EXPRTYPE_NEQ};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_EQ, MIDAST_EXPR_NEQ};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_comparison,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_bitwise_and(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_bitwise_and(struct midast_Node *parent, midlex_TokenIter start,
                   midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                  struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_BITWISE_AND};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_BITWISE_AND};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_BITWISE_AND};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_equality,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_bitwise_xor(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_bitwise_xor(struct midast_Node *parent, midlex_TokenIter start,
                   midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                  struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_BITWISE_XOR};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_BITWISE_XOR};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_BITWISE_XOR};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_bitwise_and,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_bitwise_or(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_bitwise_or(struct midast_Node *parent, midlex_TokenIter start,
                  midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                 struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                 struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_BITWISE_OR};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_BITWISE_OR};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_BITWISE_OR};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_bitwise_xor,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_logical_and(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_logical_and(struct midast_Node *parent, midlex_TokenIter start,
                   midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                  struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_LOGICAL_AND};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_LOGICAL_AND};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_LOGICAL_AND};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_bitwise_or,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_logical_or(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_logical_or(struct midast_Node *parent, midlex_TokenIter start,
                  midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                 struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                 struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_LOGICAL_OR};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_LOGICAL_OR};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_LOGICAL_OR};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_logical_and,
                                  valid_toks, translations,
                                  MID_ARRLEN(valid_toks), scope, allocs, diags);
 }
 
-static struct midpar_Expr *
-parse_assignment(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_assignment(struct midast_Node *parent, midlex_TokenIter start,
                  midlex_TokenIter *out_end, struct midsema_Scope *scope,
-                 struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                 struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {
         MIDLEX_TOKENTYPE_ASSIGN,
@@ -1079,38 +1063,38 @@ parse_assignment(struct midpar_ASTNode *parent, midlex_TokenIter start,
         MIDLEX_TOKENTYPE_CONDITIONAL,
     };
 
-    enum midpar_ExprType translations[] = {
-        MIDPAR_EXPRTYPE_ASSIGN,
-        MIDPAR_EXPRTYPE_ADD_ASSIGN,
-        MIDPAR_EXPRTYPE_SUB_ASSIGN,
-        MIDPAR_EXPRTYPE_MUL_ASSIGN,
-        MIDPAR_EXPRTYPE_DIV_ASSIGN,
-        MIDPAR_EXPRTYPE_MOD_ASSIGN,
-        MIDPAR_EXPRTYPE_LEFT_SHIFT_ASSIGN,
-        MIDPAR_EXPRTYPE_RIGHT_SHIFT_ASSIGN,
-        MIDPAR_EXPRTYPE_AND_ASSIGN,
-        MIDPAR_EXPRTYPE_XOR_ASSIGN,
-        MIDPAR_EXPRTYPE_OR_ASSIGN,
-        MIDPAR_EXPRTYPE_CONDITIONAL,
+    enum midast_ExprKind translations[] = {
+        MIDAST_EXPR_ASSIGN,
+        MIDAST_EXPR_ADD_ASSIGN,
+        MIDAST_EXPR_SUB_ASSIGN,
+        MIDAST_EXPR_MUL_ASSIGN,
+        MIDAST_EXPR_DIV_ASSIGN,
+        MIDAST_EXPR_MOD_ASSIGN,
+        MIDAST_EXPR_LEFT_SHIFT_ASSIGN,
+        MIDAST_EXPR_RIGHT_SHIFT_ASSIGN,
+        MIDAST_EXPR_AND_ASSIGN,
+        MIDAST_EXPR_XOR_ASSIGN,
+        MIDAST_EXPR_OR_ASSIGN,
+        MIDAST_EXPR_CONDITIONAL,
     };
 
     mid_isize n_valids = MID_ARRLEN(valid_toks);
 
     midlex_TokenIter cur = start;
-    struct midpar_Expr *lhs =
+    struct midast_Expr *lhs =
         parse_logical_or(parent, cur, &cur, scope, allocs, diags);
 
     if (is_tok_type_in_arr(cur->type, valid_toks, n_valids)) {
         midlex_TokenIter op = cur++;
 
-        struct midpar_Expr *rhs =
+        struct midast_Expr *rhs =
             parse_assignment(parent, cur, &cur, scope, allocs, diags);
 
-        enum midpar_ExprType type =
+        enum midast_ExprKind type =
             translate_tok_type(op->type, valid_toks, translations, n_valids);
 
-        if (type == MIDPAR_EXPRTYPE_CONDITIONAL) {
-            struct midpar_Expr *e3;
+        if (type == MIDAST_EXPR_CONDITIONAL) {
+            struct midast_Expr *e3;
             if (cur->type != MIDLEX_TOKENTYPE_COLON) {
                 e3 = create_err_expr_node(parent, cur, allocs);
                 midgen_dynpush(diags, middiag_expected_token_err("':'", cur));
@@ -1128,13 +1112,13 @@ parse_assignment(struct midpar_ASTNode *parent, midlex_TokenIter start,
     return lhs;
 }
 
-static struct midpar_Expr *
-parse_comma(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_comma(struct midast_Node *parent, midlex_TokenIter start,
             midlex_TokenIter *out_end, struct midsema_Scope *scope,
-            struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+            struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     enum midlex_TokenType valid_toks[] = {MIDLEX_TOKENTYPE_COMMA};
-    enum midpar_ExprType translations[] = {MIDPAR_EXPRTYPE_COMMA};
+    enum midast_ExprKind translations[] = {MIDAST_EXPR_COMMA};
 
     return parse_lr_bin_op_layer(parent, start, out_end, parse_assignment,
                                  valid_toks, translations,
@@ -1143,10 +1127,10 @@ parse_comma(struct midpar_ASTNode *parent, midlex_TokenIter start,
 
 // doesnt do any type checking
 // out_end              - can be NULL
-static struct midpar_Expr *
-parse_expr_impl(struct midpar_ASTNode *parent, midlex_TokenIter start,
+static struct midast_Expr *
+parse_expr_impl(struct midast_Node *parent, midlex_TokenIter start,
                 midlex_TokenIter *out_end, bool skip_comma_layer,
-                struct midsema_Scope *scope, struct midpar_Allocators *allocs,
+                struct midsema_Scope *scope, struct midast_Allocators *allocs,
                 struct mid_DiagVec *diags)
 {
     midlex_TokenIter extra_out_end;
@@ -1162,27 +1146,27 @@ parse_expr_impl(struct midpar_ASTNode *parent, midlex_TokenIter start,
         return parse_comma(parent, start, out_end, scope, allocs, diags);
 }
 
-struct midpar_Expr *midpar_parse_assign_expr(struct midpar_ASTNode *parent,
+struct midast_Expr *midpar_parse_assign_expr(struct midast_Node *parent,
                                              midlex_TokenIter start,
                                              midlex_TokenIter *out_end,
                                              struct midsema_Scope *scope,
-                                             struct midpar_Allocators *allocs,
+                                             struct midast_Allocators *allocs,
                                              struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *ret =
+    struct midast_Expr *ret =
         parse_expr_impl(parent, start, out_end, true, scope, allocs, diags);
     midsema_typecheck_expr(ret, scope, allocs, diags);
     return ret;
 }
 
-struct midpar_Expr *midpar_parse_full_expr(struct midpar_ASTNode *parent,
+struct midast_Expr *midpar_parse_full_expr(struct midast_Node *parent,
                                            midlex_TokenIter start,
                                            midlex_TokenIter *out_end,
                                            struct midsema_Scope *scope,
-                                           struct midpar_Allocators *allocs,
+                                           struct midast_Allocators *allocs,
                                            struct mid_DiagVec *diags)
 {
-    struct midpar_Expr *ret =
+    struct midast_Expr *ret =
         parse_expr_impl(parent, start, out_end, false, scope, allocs, diags);
     midsema_typecheck_expr(ret, scope, allocs, diags);
     return ret;
@@ -1221,233 +1205,18 @@ midlex_TokenIter midpar_skip_expr(midlex_TokenIter start,
     return i;
 }
 
-static void deinit_lambda(struct midpar_ExprLambda *lambda)
-{
-    midgen_dyndeinit(&lambda->body);
-    midgen_dyndeinit(&lambda->params);
-    midgen_dyndeinit(&lambda->ret_stmts);
-    midgen_dyndeinit(&lambda->captures);
-    midgen_dyndeinit(&lambda->implicit_caps);
-    midpar_type_deinit(&lambda->this_type);
-    midpar_type_deinit(&lambda->ret);
-}
-
-void midpar_expr_deinit(struct midpar_Expr *expr)
-{
-    if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
-        midgen_dyndeinit(&expr->info.call.args);
-    else if (expr->type == MIDPAR_EXPRTYPE_LAMBDA)
-        deinit_lambda(&expr->info.lambda);
-    else if (midsema_expr_uses_args(expr->type))
-        midgen_dyndeinit(&expr->info.args);
-
-    midlit_value_deinit(&expr->info.val);
-    midpar_type_deinit(&expr->ret);
-}
-
-static struct midpar_Expr *alloc_expr_node(struct midpar_Allocators *allocs)
-{
-    struct midpar_ASTNode *node;
-    midgen_bumpmalloc(&allocs->ast, &node);
-    return &node->expr;
-}
-
-struct midpar_ExprPVec midpar_copy_expr_vec(struct midpar_ASTNode *dest_parent,
-                                            const struct midpar_ExprPVec *src,
-                                            struct midsema_Scope *dest_scope,
-                                            struct midpar_Allocators *allocs,
-                                            struct mid_DiagVec *diags)
-{
-    struct midpar_ExprPVec dest = {};
-    midgen_dynreserve(&dest, src->len);
-
-    for (mid_isize i = 0; i < src->len; ++i) {
-        struct midpar_Expr *expr =
-            create_expr_node(dest_parent, nullptr, allocs);
-        midpar_copy_node(MIDPAR_GET_NODE(expr), MIDPAR_GET_NODE(src->arr[i]),
-                         dest_parent, dest_scope, allocs, diags);
-
-        midgen_dynpush(&dest, expr);
-    }
-
-    return dest;
-}
-
-static void copy_lambda_captures(struct midpar_ExprLambda *dest,
-                                 const struct midpar_ExprLambda *src,
-                                 struct midsema_Scope *dest_scope,
-                                 struct midpar_Allocators *allocs,
-                                 struct mid_DiagVec *diags)
-{
-    struct midpar_ASTNodePVec src_param_nodes = {
-        .arr = (struct midpar_ASTNode **)src->captures.arr,
-        .len = src->captures.len,
-        .cap = src->captures.cap,
-    };
-
-    struct midpar_ASTNodePVec param_nodes = midpar_copy_nodepvec(
-        &src_param_nodes, MIDPAR_GET_NODE(dest), dest_scope, allocs, diags);
-
-    dest->captures = (struct midpar_LambdaCapturePVec){
-        .arr = (struct midpar_LambdaCapture **)param_nodes.arr,
-        .len = src->captures.len,
-        .cap = src->captures.cap,
-    };
-}
-
-static void copy_lambda(struct midpar_ExprLambda *dest,
-                        const struct midpar_ExprLambda *src,
-                        struct midsema_Scope *dest_scope,
-                        struct midpar_Allocators *allocs,
-                        struct mid_DiagVec *diags)
-{
-    *dest = *src;
-
-    dest->captures = (struct midpar_LambdaCapturePVec){};
-    dest->implicit_caps = (struct midsema_IdentPtrVec){};
-    dest->ret_stmts = (struct midpar_ReturnPVec){};
-
-    dest->param_scope =
-        midsema_create_scope(dest_scope, MIDPAR_GET_NODE(dest), allocs,
-                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
-    dest->body_scope =
-        midsema_create_scope(dest_scope, MIDPAR_GET_NODE(dest), allocs,
-                             MIDSEMA_SCOPETYPE_FUNC_PARAMS);
-    midgen_dynpush(&dest_scope->childs, dest->param_scope);
-    midgen_dynpush(&dest_scope->childs, dest->body_scope);
-
-    dest->ret = midpar_copy_type(&src->ret);
-    dest->this_type = midpar_copy_type(&src->this_type);
-
-    copy_lambda_captures(dest, src, dest_scope, allocs, diags);
-
-    struct midpar_ASTNodePVec param_nodes = midpar_copy_nodepvec(
-        (struct midpar_ASTNodePVec *)&src->params, MIDPAR_GET_PARENT(dest),
-        dest->param_scope, allocs, diags);
-    dest->params = (struct midpar_VarDeclInstPVec){
-        .arr = (struct midpar_VarDeclInst **)param_nodes.arr,
-        .len = param_nodes.len,
-        .cap = param_nodes.cap};
-
-    dest->body = midpar_copy_nodepvec(&src->body, MIDPAR_GET_NODE(dest),
-                                      dest->body_scope, allocs, diags);
-}
-
-void midpar_copy_expr(struct midpar_Expr *dest, const struct midpar_Expr *src,
-                      struct midsema_Scope *dest_scope,
-                      struct midpar_Allocators *allocs,
-                      struct mid_DiagVec *diags)
-{
-    *dest = *src;
-    MIDPAR_GET_START(dest) = MIDPAR_GET_START(src);
-    dest->ret = midpar_copy_type(&src->ret);
-
-    struct midpar_ASTNode *dest_node = MIDPAR_GET_NODE(dest);
-
-    if (midsema_is_unaryop(src->type)) {
-        dest->info.child = alloc_expr_node(allocs);
-        midpar_copy_node(MIDPAR_GET_NODE(dest->info.child),
-                         MIDPAR_GET_NODE(src->info.child), dest_node,
-                         dest_scope, allocs, diags);
-    } else if (midsema_is_binop(src->type)) {
-        dest->info.bin.lhs = alloc_expr_node(allocs);
-        dest->info.bin.rhs = alloc_expr_node(allocs);
-        midpar_copy_node(MIDPAR_GET_NODE(dest->info.bin.lhs),
-                         MIDPAR_GET_NODE(src->info.bin.lhs), dest_node,
-                         dest_scope, allocs, diags);
-        midpar_copy_node(MIDPAR_GET_NODE(dest->info.bin.rhs),
-                         MIDPAR_GET_NODE(src->info.bin.rhs), dest_node,
-                         dest_scope, allocs, diags);
-    } else if (midsema_is_ternaryop(src->type)) {
-        for (int i = 0; i < MID_SARRLEN(src->info.tri.args); ++i) {
-            dest->info.tri.args[i] = alloc_expr_node(allocs);
-            midpar_copy_node(MIDPAR_GET_NODE(dest->info.tri.args[i]),
-                             MIDPAR_GET_NODE(src->info.tri.args[i]), dest_node,
-                             dest_scope, allocs, diags);
-        }
-    } else if (midsema_expr_uses_args(src->type)) {
-        dest->info.args = midpar_copy_expr_vec(dest_node, &src->info.args,
-                                               dest_scope, allocs, diags);
-    } else if (src->type == MIDPAR_EXPRTYPE_FUNC_CALL) {
-        dest->info.call.callee = alloc_expr_node(allocs);
-        midpar_copy_node(MIDPAR_GET_NODE(dest->info.call.callee),
-                         MIDPAR_GET_NODE(src->info.call.callee), dest_node,
-                         dest_scope, allocs, diags);
-        dest->info.call.args = midpar_copy_expr_vec(
-            dest_node, &src->info.call.args, dest_scope, allocs, diags);
-    } else if (src->type == MIDPAR_EXPRTYPE_LAMBDA) {
-        copy_lambda(&dest->info.lambda, &src->info.lambda, dest_scope, allocs,
-                    diags);
-    } else if (midsema_expr_uses_val(src->type)) {
-        dest->info.val = midlit_copy_value(&src->info.val);
-    }
-
-    midsema_typecheck_expr(dest, dest_scope, allocs, diags);
-}
-
-void midpar_copy_lambda_capture(struct midpar_LambdaCapture *dest,
-                                const struct midpar_LambdaCapture *src)
-{
-    *dest = *src;
-    dest->ident = (struct midsema_IdentPtr){};
-}
-
-void midpar_copy_expr_stmt(struct midpar_ExprStmt *dest,
-                           const struct midpar_ExprStmt *src,
-                           struct midsema_Scope *dest_scope,
-                           struct midpar_Allocators *allocs,
-                           struct mid_DiagVec *diags)
-{
-    *dest = *src;
-
-    if (src->expr_tree) {
-        dest->expr_tree = alloc_expr_node(allocs);
-        midpar_copy_expr(dest->expr_tree, src->expr_tree, dest_scope, allocs,
-                         diags);
-    }
-}
-
-void midpar_parse_expr_stmt(struct midpar_ExprStmt *self,
+void midpar_parse_expr_stmt(struct midast_ExprStmt *self,
                             midlex_TokenIter start, midlex_TokenIter *out_end,
                             struct midsema_Scope *scope,
-                            struct midpar_Allocators *allocs,
+                            struct midast_Allocators *allocs,
                             struct mid_DiagVec *diags)
 {
-    *self = (struct midpar_ExprStmt){};
+    *self = (struct midast_ExprStmt){};
 
     if (start->type != MIDLEX_TOKENTYPE_SEMICOLON) {
-        self->expr_tree = midpar_parse_full_expr(MIDPAR_GET_NODE(self), start,
+        self->expr_tree = midpar_parse_full_expr(MIDAST_GET_NODE(self), start,
                                                  out_end, scope, allocs, diags);
     } else if (out_end) {
         *out_end = start;
-    }
-}
-
-const char *midpar_expr_value_type_to_str(enum midpar_ExprValueType val_cat)
-{
-    switch (val_cat) {
-    case MIDPAR_EXPRVALUE_PRVALUE:
-        return "PRVALUE";
-
-    case MIDPAR_EXPRVALUE_LVALUE:
-        return "LVALUE";
-
-    case MIDPAR_EXPRVALUE_XVALUE:
-        return "XVALUE";
-    }
-}
-
-const char *
-midpar_lambda_capture_default_to_str(enum midpar_LambdaCaptureDefault type)
-{
-    switch (type) {
-    case MIDPAR_LAMBDA_CAPTURE_DEFAULT_NONE:
-        return "NONE";
-
-    case MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_VALUE:
-        return "BY_VALUE";
-
-    case MIDPAR_LAMBDA_CAPTURE_DEFAULT_BY_REF:
-        return "BY_REFERENCE";
     }
 }

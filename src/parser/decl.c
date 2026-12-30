@@ -1,10 +1,10 @@
 #include "parser/decl.h"
+#include "ast/allocator.h"
+#include "ast/ast.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
-#include "parser/allocator.h"
-#include "parser/ast.h"
 #include "parser/find_twin.h"
 #include "parser/scope.h"
 #include "parser/type.h"
@@ -78,7 +78,7 @@ static bool functional_cast_contains_comma(midlex_TokenIter lparen,
 
 static bool is_definitely_functional_cast(midlex_TokenIter start,
                                           struct midsema_Scope *scope,
-                                          struct midpar_Allocators *allocs,
+                                          struct midast_Allocators *allocs,
                                           struct mid_DiagVec *diags)
 {
     assert(midpar_valid_type_start(start, scope));
@@ -86,7 +86,7 @@ static bool is_definitely_functional_cast(midlex_TokenIter start,
     bool ret = false;
 
     midlex_TokenIter lparen;
-    struct midpar_Type base =
+    struct midast_Type base =
         midpar_parse_type_base(start, &lparen, scope, allocs, diags);
 
     if (lparen->type == MIDLEX_TOKENTYPE_L_CURLY) {
@@ -124,7 +124,7 @@ static bool is_definitely_functional_cast(midlex_TokenIter start,
     }
 
 end:
-    midpar_type_deinit(&base);
+    midast_type_deinit(&base);
     return ret;
 }
 
@@ -135,7 +135,7 @@ end:
 static enum DeclKind param_decl_kind(midlex_TokenIter start,
                                      midlex_TokenIter *out_end,
                                      struct midsema_Scope *scope,
-                                     struct midpar_Allocators *allocs,
+                                     struct midast_Allocators *allocs,
                                      struct mid_DiagVec *diags)
 {
     if (is_definitely_functional_cast(start, scope, allocs, diags))
@@ -143,36 +143,36 @@ static enum DeclKind param_decl_kind(midlex_TokenIter start,
 
     assert(midpar_valid_type_start(start, scope));
 
-    struct midpar_ASTNode var_node = {.type = MIDPAR_ASTNODETYPE_VAR_DECL_INST,
-                                      .start = start};
+    struct midast_Node var_node = {.kind = MIDAST_NODE_VAR_DECL,
+                                   .start = start};
     // skip_init is true cuz the actual initializer isn't important, all that
     // really matters is whether or not there is one. it also avoids allocating
     // an expr tree to hold the initializer.
     midlex_TokenIter end;
-    midpar_parse_param_decl(&var_node.var_inst, start, &end, false, scope,
+    midpar_parse_param_decl(&var_node.var_decl, start, &end, false, scope,
                             allocs, diags);
     if (out_end)
         *out_end = end;
 
-    struct midpar_VarDeclInst *var = &var_node.var_inst;
+    struct midast_VarDecl *var = &var_node.var_decl;
 
     bool has_init = !var->uses_init_list && var->init.start;
 
     bool has_dquals =
-        memcmp(&var->type.dquals.arr[0], &(struct midpar_TypeDataQual){},
+        memcmp(&var->type.dquals.arr[0], &(struct midast_TypeDataQual){},
                sizeof(var->type.dquals.arr[0])) != 0;
 
     bool ambiguous = !has_init && midsema_typespec_is_named(var->type.spec) &&
                      midsema_n_indir(&var->type) == 0 && !var->type.lv_ref &&
                      !var->type.rv_ref && !has_dquals;
 
-    midpar_ast_node_deinit(&var_node);
+    midast_node_deinit(&var_node);
     return ambiguous ? DECL_KIND_AMBIGUOUS : DECL_KIND_FUNC;
 }
 
 static enum DeclKind params_decl_kind(midlex_TokenIter lparen,
                                       struct midsema_Scope *scope,
-                                      struct midpar_Allocators *allocs,
+                                      struct midast_Allocators *allocs,
                                       struct mid_DiagVec *diags)
 {
     midlex_TokenIter rparen = midpar_find_twin_paren(lparen, nullptr);
@@ -237,7 +237,7 @@ bool is_name_ambig(midlex_TokenIter name_start, struct midsema_Scope *scope,
 
 static bool decl_is_func_impl(midlex_TokenIter start,
                               struct midsema_Scope *scope,
-                              struct midpar_Allocators *allocs,
+                              struct midast_Allocators *allocs,
                               struct mid_DiagVec *diags, bool *out_mvp)
 {
     assert(midpar_valid_type_start(start, scope));
@@ -247,7 +247,7 @@ static bool decl_is_func_impl(midlex_TokenIter start,
 
     midlex_TokenIter type_end;
     midlex_TokenIter name_start;
-    struct midpar_Type type = midpar_parse_type(
+    struct midast_Type type = midpar_parse_type(
         start, &type_end, scope, &name_start, false, allocs, diags);
 
     struct midsema_Scope *res_scope;
@@ -279,12 +279,12 @@ static bool decl_is_func_impl(midlex_TokenIter start,
 end:
     if (out_mvp)
         *out_mvp = mvp;
-    midpar_type_deinit(&type);
+    midast_type_deinit(&type);
     return ret;
 }
 
 bool midpar_decl_is_func(midlex_TokenIter start, struct midsema_Scope *scope,
-                         struct midpar_Allocators *allocs, bool *out_mvp)
+                         struct midast_Allocators *allocs, bool *out_mvp)
 {
     assert(midpar_valid_type_start(start, scope));
 

@@ -1,16 +1,13 @@
 #include "parser/type.h"
 #include "apint.h"
+#include "ast/allocator.h"
 #include "diag.h"
 #include "generics/dynarray.h"
-#include "ints.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
 #include "literal.h"
 #include "macros.h"
 #include "mid_alloc.h"
-#include "parser/allocator.h"
-#include "parser/ast.h"
-#include "parser/class.h"
 #include "parser/expr.h"
 #include "parser/find_twin.h"
 #include "parser/scope.h"
@@ -20,7 +17,6 @@
 #include "sema/scope.h"
 #include "sema/template.h"
 #include "sema/type.h"
-#include "types.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -40,22 +36,6 @@ static bool tok_is_namespace_name(const struct midsema_Scope *scope,
 {
     return tok->type == MIDLEX_TOKENTYPE_IDENTIFIER &&
            midsema_is_namespace_name(scope, tok->ident);
-}
-
-void midpar_type_deinit(struct midpar_Type *self)
-{
-    if (self->spec == MIDPAR_TYPESPEC_FPTR) {
-        midgen_dyndeinit(&self->fptr->params, midpar_type_deinit);
-        midpar_type_deinit(&self->fptr->ret);
-        free(self->fptr);
-    } else if (self->spec == MIDPAR_TYPESPEC_ARRAY) {
-        if (self->array->len_expr)
-            midpar_expr_deinit(self->array->len_expr);
-        midpar_type_deinit(&self->array->elem);
-        free(self->array);
-    }
-
-    midgen_dyndeinit(&self->dquals);
 }
 
 static bool is_ptr_tok(enum midlex_TokenType type)
@@ -95,31 +75,31 @@ static struct mid_Diag bad_qual_err(const char *type_name,
                                  type_name);
 }
 
-static enum midpar_TypeSpec make_spec_signed(enum midpar_TypeSpec spec,
+static enum midast_TypeSpec make_spec_signed(enum midast_TypeSpec spec,
                                              const struct midlex_Token *tok,
                                              struct mid_DiagVec *diags)
 {
     switch (spec) {
-    case MIDPAR_TYPESPEC_CHAR:
-    case MIDPAR_TYPESPEC_SCHAR:
-    case MIDPAR_TYPESPEC_UCHAR:
-        return MIDPAR_TYPESPEC_SCHAR;
+    case MIDAST_TYPESPEC_CHAR:
+    case MIDAST_TYPESPEC_SCHAR:
+    case MIDAST_TYPESPEC_UCHAR:
+        return MIDAST_TYPESPEC_SCHAR;
 
-    case MIDPAR_TYPESPEC_SHORT:
-    case MIDPAR_TYPESPEC_USHORT:
-        return MIDPAR_TYPESPEC_SHORT;
+    case MIDAST_TYPESPEC_SHORT:
+    case MIDAST_TYPESPEC_USHORT:
+        return MIDAST_TYPESPEC_SHORT;
 
-    case MIDPAR_TYPESPEC_INT:
-    case MIDPAR_TYPESPEC_UINT:
-        return MIDPAR_TYPESPEC_INT;
+    case MIDAST_TYPESPEC_INT:
+    case MIDAST_TYPESPEC_UINT:
+        return MIDAST_TYPESPEC_INT;
 
-    case MIDPAR_TYPESPEC_LONG:
-    case MIDPAR_TYPESPEC_ULONG:
-        return MIDPAR_TYPESPEC_LONG;
+    case MIDAST_TYPESPEC_LONG:
+    case MIDAST_TYPESPEC_ULONG:
+        return MIDAST_TYPESPEC_LONG;
 
-    case MIDPAR_TYPESPEC_LONGLONG:
-    case MIDPAR_TYPESPEC_ULONGLONG:
-        return MIDPAR_TYPESPEC_LONGLONG;
+    case MIDAST_TYPESPEC_LONGLONG:
+    case MIDAST_TYPESPEC_ULONGLONG:
+        return MIDAST_TYPESPEC_LONGLONG;
 
     default:
         midgen_dynpush(diags,
@@ -128,31 +108,31 @@ static enum midpar_TypeSpec make_spec_signed(enum midpar_TypeSpec spec,
     }
 }
 
-static enum midpar_TypeSpec make_spec_unsigned(enum midpar_TypeSpec spec,
+static enum midast_TypeSpec make_spec_unsigned(enum midast_TypeSpec spec,
                                                const struct midlex_Token *tok,
                                                struct mid_DiagVec *diags)
 {
     switch (spec) {
-    case MIDPAR_TYPESPEC_CHAR:
-    case MIDPAR_TYPESPEC_SCHAR:
-    case MIDPAR_TYPESPEC_UCHAR:
-        return MIDPAR_TYPESPEC_UCHAR;
+    case MIDAST_TYPESPEC_CHAR:
+    case MIDAST_TYPESPEC_SCHAR:
+    case MIDAST_TYPESPEC_UCHAR:
+        return MIDAST_TYPESPEC_UCHAR;
 
-    case MIDPAR_TYPESPEC_SHORT:
-    case MIDPAR_TYPESPEC_USHORT:
-        return MIDPAR_TYPESPEC_USHORT;
+    case MIDAST_TYPESPEC_SHORT:
+    case MIDAST_TYPESPEC_USHORT:
+        return MIDAST_TYPESPEC_USHORT;
 
-    case MIDPAR_TYPESPEC_INT:
-    case MIDPAR_TYPESPEC_UINT:
-        return MIDPAR_TYPESPEC_UINT;
+    case MIDAST_TYPESPEC_INT:
+    case MIDAST_TYPESPEC_UINT:
+        return MIDAST_TYPESPEC_UINT;
 
-    case MIDPAR_TYPESPEC_LONG:
-    case MIDPAR_TYPESPEC_ULONG:
-        return MIDPAR_TYPESPEC_ULONG;
+    case MIDAST_TYPESPEC_LONG:
+    case MIDAST_TYPESPEC_ULONG:
+        return MIDAST_TYPESPEC_ULONG;
 
-    case MIDPAR_TYPESPEC_LONGLONG:
-    case MIDPAR_TYPESPEC_ULONGLONG:
-        return MIDPAR_TYPESPEC_ULONGLONG;
+    case MIDAST_TYPESPEC_LONGLONG:
+    case MIDAST_TYPESPEC_ULONGLONG:
+        return MIDAST_TYPESPEC_ULONGLONG;
 
     default:
         midgen_dynpush(diags,
@@ -161,15 +141,15 @@ static enum midpar_TypeSpec make_spec_unsigned(enum midpar_TypeSpec spec,
     }
 }
 
-static enum midpar_TypeSpec make_spec_short(enum midpar_TypeSpec spec,
+static enum midast_TypeSpec make_spec_short(enum midast_TypeSpec spec,
                                             const struct midlex_Token *tok,
                                             struct mid_DiagVec *diags)
 {
     switch (spec) {
-    case MIDPAR_TYPESPEC_INT:
-        return MIDPAR_TYPESPEC_SHORT;
-    case MIDPAR_TYPESPEC_UINT:
-        return MIDPAR_TYPESPEC_USHORT;
+    case MIDAST_TYPESPEC_INT:
+        return MIDAST_TYPESPEC_SHORT;
+    case MIDAST_TYPESPEC_UINT:
+        return MIDAST_TYPESPEC_USHORT;
 
     default:
         midgen_dynpush(diags, bad_qual_err("short", tok));
@@ -177,17 +157,17 @@ static enum midpar_TypeSpec make_spec_short(enum midpar_TypeSpec spec,
     }
 }
 
-static enum midpar_TypeSpec make_spec_long(enum midpar_TypeSpec spec,
+static enum midast_TypeSpec make_spec_long(enum midast_TypeSpec spec,
                                            const struct midlex_Token *tok,
                                            struct mid_DiagVec *diags)
 {
     switch (spec) {
-    case MIDPAR_TYPESPEC_INT:
-        return MIDPAR_TYPESPEC_LONG;
-    case MIDPAR_TYPESPEC_UINT:
-        return MIDPAR_TYPESPEC_ULONG;
-    case MIDPAR_TYPESPEC_DOUBLE:
-        return MIDPAR_TYPESPEC_LONGDOUBLE;
+    case MIDAST_TYPESPEC_INT:
+        return MIDAST_TYPESPEC_LONG;
+    case MIDAST_TYPESPEC_UINT:
+        return MIDAST_TYPESPEC_ULONG;
+    case MIDAST_TYPESPEC_DOUBLE:
+        return MIDAST_TYPESPEC_LONGDOUBLE;
 
     default:
         midgen_dynpush(diags, bad_qual_err("long", tok));
@@ -195,15 +175,15 @@ static enum midpar_TypeSpec make_spec_long(enum midpar_TypeSpec spec,
     }
 }
 
-static enum midpar_TypeSpec make_spec_longlong(enum midpar_TypeSpec spec,
+static enum midast_TypeSpec make_spec_longlong(enum midast_TypeSpec spec,
                                                const struct midlex_Token *tok,
                                                struct mid_DiagVec *diags)
 {
     switch (spec) {
-    case MIDPAR_TYPESPEC_INT:
-        return MIDPAR_TYPESPEC_LONGLONG;
-    case MIDPAR_TYPESPEC_UINT:
-        return MIDPAR_TYPESPEC_ULONGLONG;
+    case MIDAST_TYPESPEC_INT:
+        return MIDAST_TYPESPEC_LONGLONG;
+    case MIDAST_TYPESPEC_UINT:
+        return MIDAST_TYPESPEC_ULONGLONG;
 
     default:
         midgen_dynpush(diags, bad_qual_err("long long", tok));
@@ -211,7 +191,7 @@ static enum midpar_TypeSpec make_spec_longlong(enum midpar_TypeSpec spec,
     }
 }
 
-void midpar_set_squal_flag(struct midpar_TypeStorQual *qual,
+void midpar_set_squal_flag(struct midast_TypeStorQual *qual,
                            const struct midlex_Token *tok,
                            struct mid_DiagVec *diags)
 {
@@ -245,7 +225,7 @@ void midpar_set_squal_flag(struct midpar_TypeStorQual *qual,
     }
 }
 
-void midpar_set_dqual_flag(struct midpar_TypeDataQual *qual,
+void midpar_set_dqual_flag(struct midast_TypeDataQual *qual,
                            const struct midlex_Token *tok,
                            struct mid_DiagVec *diags)
 {
@@ -268,8 +248,8 @@ void midpar_set_dqual_flag(struct midpar_TypeDataQual *qual,
 }
 
 midlex_TokenIter midpar_parse_quals(midlex_TokenIter start,
-                                    struct midpar_TypeStorQual *squals,
-                                    struct midpar_TypeDataQual *dquals,
+                                    struct midast_TypeStorQual *squals,
+                                    struct midast_TypeDataQual *dquals,
                                     struct mid_DiagVec *diags)
 {
     midlex_TokenIter i;
@@ -283,17 +263,83 @@ midlex_TokenIter midpar_parse_quals(midlex_TokenIter start,
     return i;
 }
 
-static struct midpar_Type type_name_type(midlex_TokenIter ident_end,
+static struct midast_Type toktype_to_type(enum midlex_TokenType type)
+{
+    struct midast_Type ret = {};
+    midgen_dynpush(&ret.dquals, (struct midast_TypeDataQual){});
+
+    switch (type) {
+    case MIDLEX_TOKENTYPE_VOID:
+        ret.spec = MIDAST_TYPESPEC_VOID;
+        break;
+
+    case MIDLEX_TOKENTYPE_CHAR:
+        ret.spec = MIDAST_TYPESPEC_CHAR;
+        break;
+
+    case MIDLEX_TOKENTYPE_WCHAR:
+        ret.spec = MIDAST_TYPESPEC_WCHAR;
+        break;
+
+    case MIDLEX_TOKENTYPE_CHAR16:
+        ret.spec = MIDAST_TYPESPEC_CHAR16;
+        break;
+
+    case MIDLEX_TOKENTYPE_CHAR32:
+        ret.spec = MIDAST_TYPESPEC_CHAR32;
+        break;
+
+    case MIDLEX_TOKENTYPE_INT:
+        ret.spec = MIDAST_TYPESPEC_INT;
+        break;
+
+    case MIDLEX_TOKENTYPE_FLOAT:
+        ret.spec = MIDAST_TYPESPEC_FLOAT;
+        break;
+
+    case MIDLEX_TOKENTYPE_DOUBLE:
+        ret.spec = MIDAST_TYPESPEC_DOUBLE;
+        break;
+
+    case MIDLEX_TOKENTYPE_BOOL:
+        ret.spec = MIDAST_TYPESPEC_BOOL;
+        break;
+
+    case MIDLEX_TOKENTYPE_STRUCT:
+    case MIDLEX_TOKENTYPE_CLASS:
+        ret.spec = MIDAST_TYPESPEC_STRUCT;
+        break;
+
+    case MIDLEX_TOKENTYPE_UNION:
+        ret.spec = MIDAST_TYPESPEC_UNION;
+        break;
+
+    case MIDLEX_TOKENTYPE_ENUM:
+        ret.spec = MIDAST_TYPESPEC_ENUM;
+        break;
+
+    case MIDLEX_TOKENTYPE_AUTO:
+        ret.spec = MIDAST_TYPESPEC_AUTO;
+        break;
+
+    default:
+        MID_CRASH("can only convert POD type spec tokens to midast_Type");
+    }
+
+    return ret;
+}
+
+static struct midast_Type type_name_type(midlex_TokenIter ident_end,
                                          midlex_TokenIter *out_end,
                                          const struct midsema_Ident *ident,
-                                         struct midpar_Allocators *allocs,
+                                         struct midast_Allocators *allocs,
                                          struct mid_DiagVec *diags)
 {
     if (!midsema_ident_is_tmplt(ident->type)) {
         if (out_end)
             *out_end = ident_end;
 
-        struct midpar_Type ret;
+        struct midast_Type ret;
         assert(midsema_get_ident_type(ident, &ret));
         return ret;
     }
@@ -305,29 +351,29 @@ static struct midpar_Type type_name_type(midlex_TokenIter ident_end,
     // toks[start]
     auto l_angle = ident_end;
     midlex_TokenIter r_angle;
-    struct midpar_TmpltArgVec args = midpar_parse_tmplt_args(
+    struct midast_TmpltArgVec args = midpar_parse_tmplt_args(
         l_angle, &r_angle, ident->parent, allocs, diags);
     if (out_end)
         *out_end = r_angle + 1;
 
     auto tmplt = ident->decl->parent;
-    struct midpar_Type ret =
+    struct midast_Type ret =
         midsema_instantiate_class_tmplt(tmplt, &args, allocs, diags);
 
-    midgen_dyndeinit(&args, midpar_tmplt_arg_deinit);
+    midgen_dyndeinit(&args, midast_tmplt_arg_deinit);
     return ret;
 }
 
 // parses the type specifier and its preceding qualifiers
 // static const int *const &x
 // ^^^^^^^^^^^^^^^^
-struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
+struct midast_Type midpar_parse_type_base(midlex_TokenIter start,
                                           midlex_TokenIter *out_end,
                                           struct midsema_Scope *scope,
-                                          struct midpar_Allocators *allocs,
+                                          struct midast_Allocators *allocs,
                                           struct mid_DiagVec *diags)
 {
-    struct midpar_Type ret = {};
+    struct midast_Type ret = {};
 
     auto i = start;
 
@@ -340,8 +386,8 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
     midlex_TokenIter is_long = NULL;
     midlex_TokenIter is_longlong = NULL;
 
-    struct midpar_TypeDataQual dquals = {};
-    struct midpar_TypeStorQual squals = {};
+    struct midast_TypeDataQual dquals = {};
+    struct midast_TypeStorQual squals = {};
 
     bool spec_is_typedef = false;
     bool missing_spec = true;
@@ -388,7 +434,7 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
                 const struct midsema_Ident *ident =
                     midpar_parse_scope_res(i, &i, scope, diags);
                 if (!ident)
-                    ret = midpar_create_unknown_type();
+                    ret = midast_create_unknown_type();
                 else
                     ret = type_name_type(i, &i, ident, allocs, diags);
                 --i;
@@ -398,14 +444,14 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
                 if (!ident) {
                     midgen_dynpush(diags,
                                    middiag_ident_undeclared_err(i->ident, i));
-                    ret = midpar_create_unknown_type();
+                    ret = midast_create_unknown_type();
                 } else {
                     ++i;
                     ret = type_name_type(i, &i, ident, allocs, diags);
                     --i;
                 }
             } else {
-                ret = midpar_toktype_to_type(i->type);
+                ret = toktype_to_type(i->type);
             }
             spec_is_typedef = ret.squals.is_typedef;
         } else {
@@ -421,11 +467,11 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
     // short, long and long long don't need a type spec
     if ((is_short || is_long || is_longlong) && missing_spec) {
         missing_spec = false;
-        ret.spec = MIDPAR_TYPESPEC_INT;
+        ret.spec = MIDAST_TYPESPEC_INT;
     } else if (missing_spec) {
         midgen_dynpush(diags,
                        middiag_expected_token_err("type specifier", start));
-        ret.spec = MIDPAR_TYPESPEC_UNKNOWN;
+        ret.spec = MIDAST_TYPESPEC_UNKNOWN;
     }
 
     if (is_signed)
@@ -448,7 +494,7 @@ struct midpar_Type midpar_parse_type_base(midlex_TokenIter start,
     return ret;
 }
 
-static void set_array_len(struct midpar_TypeArray *arr,
+static void set_array_len(struct midast_TypeArray *arr,
                           const struct midsema_Scope *scope,
                           struct mid_DiagVec *diags)
 {
@@ -461,12 +507,12 @@ static void set_array_len(struct midpar_TypeArray *arr,
     if (!midsema_type_is_integral(&arr->len_expr->ret))
         midgen_dynpush(diags,
                        middiag_create_simple(
-                           MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(arr->len_expr),
+                           MIDDIAG_TYPE_ERROR, MIDAST_GET_START(arr->len_expr),
                            "the length of an array must be integral"));
     else if (!arr->len_expr->constant)
         midgen_dynpush(
             diags, middiag_create_simple(
-                       MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(arr->len_expr),
+                       MIDDIAG_TYPE_ERROR, MIDAST_GET_START(arr->len_expr),
                        "the length of an array must be a constant expression"));
     else {
         bool failed;
@@ -478,58 +524,33 @@ static void set_array_len(struct midpar_TypeArray *arr,
             midint_is_negative(&midlit_v(&val)->i))
             midgen_dynpush(
                 diags, middiag_create_simple(
-                           MIDDIAG_TYPE_ERROR, MIDPAR_GET_START(arr->len_expr),
+                           MIDDIAG_TYPE_ERROR, MIDAST_GET_START(arr->len_expr),
                            "the length of an array can't be negative"));
         else
             arr->len = midint_to_uint(&midlit_v(&val)->i);
     }
 }
 
-struct midpar_TypeFPtr midpar_copy_fptr_type(const struct midpar_TypeFPtr *fptr)
-{
-    struct midpar_TypeFPtr ret = {.variadic = fptr->variadic};
-    ret.ret = midpar_copy_type(&fptr->ret);
-
-    for (mid_isize i = 0; i < fptr->params.len; ++i)
-        midgen_dynpush(&ret.params, midpar_copy_type(&fptr->params.arr[i]));
-
-    return ret;
-}
-
-struct midpar_TypeArray
-midpar_copy_array_type(const struct midpar_TypeArray *arr)
-{
-    struct midpar_TypeArray ret = {};
-    ret.elem = midpar_copy_type(&arr->elem);
-    ret.len = arr->len;
-    if (arr->len_expr) {
-        // FIXME: implement copying the len expr
-        //        maybe make a separate deep copy function taking an allocator?
-        // *ret.len_expr = midpar_copy_expr(arr->len_expr);
-    }
-    return ret;
-}
-
 static void parse_decl_part_loop(midlex_TokenIter start,
                                  midlex_TokenIter *out_end,
                                  midlex_TokenIter *out_declname,
-                                 struct midpar_Type *res, bool in_expr,
+                                 struct midast_Type *res, bool in_expr,
                                  struct midsema_Scope *scope,
-                                 struct midpar_Allocators *allocs,
+                                 struct midast_Allocators *allocs,
                                  struct mid_DiagVec *diags);
 
 static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
                        midlex_TokenIter *out_end,
-                       midlex_TokenIter *out_declname, struct midpar_Type *res,
+                       midlex_TokenIter *out_declname, struct midast_Type *res,
                        struct midsema_Scope *scope,
-                       struct midpar_Allocators *allocs,
+                       struct midast_Allocators *allocs,
                        struct mid_DiagVec *diags);
 
 static void parse_array_brackets(midlex_TokenIter lbracket,
                                  midlex_TokenIter *out_end,
-                                 struct midpar_Type *res,
+                                 struct midast_Type *res,
                                  struct midsema_Scope *scope,
-                                 struct midpar_Allocators *allocs,
+                                 struct midast_Allocators *allocs,
                                  struct mid_DiagVec *diags)
 {
     midlex_TokenIter rbracket = lbracket + 1;
@@ -548,10 +569,10 @@ static void parse_array_brackets(midlex_TokenIter lbracket,
 }
 
 // shallow-copies elem
-static struct midpar_Type create_array(struct midpar_Type *elem)
+static struct midast_Type create_array(struct midast_Type *elem)
 {
-    struct midpar_Type type =
-        midpar_create_simple_type(MIDPAR_TYPESPEC_ARRAY, 0);
+    struct midast_Type type =
+        midast_create_simple_type(MIDAST_TYPESPEC_ARRAY, 0);
 
     type.array = mid_calloc(1, sizeof(*type.array));
     type.array->elem = *elem;
@@ -563,10 +584,10 @@ static struct midpar_Type create_array(struct midpar_Type *elem)
 }
 
 // shallow-copies elem
-static struct midpar_Type create_fptr(struct midpar_Type *ret)
+static struct midast_Type create_fptr(struct midast_Type *ret)
 {
-    struct midpar_Type type =
-        midpar_create_simple_type(MIDPAR_TYPESPEC_FPTR, 0);
+    struct midast_Type type =
+        midast_create_simple_type(MIDAST_TYPESPEC_FPTR, 0);
 
     type.fptr = mid_calloc(1, sizeof(*type.fptr));
     type.fptr->ret = *ret;
@@ -575,7 +596,7 @@ static struct midpar_Type create_fptr(struct midpar_Type *ret)
 }
 
 static struct mid_Diag
-array_of_incomplete_type_err(const struct midpar_Type *elem,
+array_of_incomplete_type_err(const struct midast_Type *elem,
                              const struct midlex_Token *tok)
 {
     char *elem_str = midsema_type_to_str(elem, nullptr);
@@ -587,11 +608,11 @@ array_of_incomplete_type_err(const struct midpar_Type *elem,
     return ret;
 }
 
-static struct midpar_Type *get_next_type(const struct midpar_Type *type)
+static struct midast_Type *get_next_type(const struct midast_Type *type)
 {
-    if (type->spec == MIDPAR_TYPESPEC_ARRAY)
+    if (type->spec == MIDAST_TYPESPEC_ARRAY)
         return &type->array->elem;
-    else if (type->spec == MIDPAR_TYPESPEC_FPTR)
+    else if (type->spec == MIDAST_TYPESPEC_FPTR)
         return &type->fptr->ret;
 
     MID_CRASH("cant get next type");
@@ -599,13 +620,13 @@ static struct midpar_Type *get_next_type(const struct midpar_Type *type)
 
 static void parse_trailing_fptrs_arrays(midlex_TokenIter start,
                                         midlex_TokenIter *out_end,
-                                        struct midpar_Type *res,
+                                        struct midast_Type *res,
                                         struct midsema_Scope *scope,
-                                        struct midpar_Allocators *allocs,
+                                        struct midast_Allocators *allocs,
                                         struct mid_DiagVec *diags)
 {
     midlex_TokenIter cur = start;
-    struct midpar_Type *cur_type = get_next_type(res);
+    struct midast_Type *cur_type = get_next_type(res);
 
     while (cur->type == MIDLEX_TOKENTYPE_L_SQBRACKET ||
            cur->type == MIDLEX_TOKENTYPE_L_PAREN) {
@@ -639,9 +660,9 @@ static void parse_trailing_fptrs_arrays(midlex_TokenIter start,
 //           lparen  lbracket    out_end - 1
 static void parse_array(midlex_TokenIter lparen, midlex_TokenIter lbracket,
                         midlex_TokenIter *out_end,
-                        midlex_TokenIter *out_declname, struct midpar_Type *res,
+                        midlex_TokenIter *out_declname, struct midast_Type *res,
                         struct midsema_Scope *scope,
-                        struct midpar_Allocators *allocs,
+                        struct midast_Allocators *allocs,
                         struct mid_DiagVec *diags)
 {
     *res = create_array(res);
@@ -667,8 +688,8 @@ static struct mid_Diag expected_param_err(const struct midlex_Token *tok)
 
 static void
 parse_fptr_params(midlex_TokenIter param_lparen, midlex_TokenIter *out_end,
-                  struct midpar_Type *res, struct midsema_Scope *scope,
-                  struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                  struct midast_Type *res, struct midsema_Scope *scope,
+                  struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     midlex_TokenIter param_rparen =
         midpar_find_twin_paren(param_lparen, nullptr);
@@ -719,9 +740,9 @@ parse_fptr_params(midlex_TokenIter param_lparen, midlex_TokenIter *out_end,
 //           lparen     param_lparen    out_end - 1
 static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
                        midlex_TokenIter *out_end,
-                       midlex_TokenIter *out_declname, struct midpar_Type *res,
+                       midlex_TokenIter *out_declname, struct midast_Type *res,
                        struct midsema_Scope *scope,
-                       struct midpar_Allocators *allocs,
+                       struct midast_Allocators *allocs,
                        struct mid_DiagVec *diags)
 {
     *res = create_fptr(res);
@@ -740,13 +761,13 @@ static void parse_fptr(midlex_TokenIter lparen, midlex_TokenIter param_lparen,
 }
 
 static void parse_type_ptrs(midlex_TokenIter start, midlex_TokenIter *out_end,
-                            struct midpar_Type *res, struct mid_DiagVec *diags)
+                            struct midast_Type *res, struct mid_DiagVec *diags)
 {
     midlex_TokenIter i = start;
     while (is_ptr_tok(i->type)) {
         // function ptrs will already have that first level of indirection
-        if (i != start || res->spec != MIDPAR_TYPESPEC_FPTR)
-            midgen_dyninsert(&res->dquals, 0, (struct midpar_TypeDataQual){});
+        if (i != start || res->spec != MIDAST_TYPESPEC_FPTR)
+            midgen_dyninsert(&res->dquals, 0, (struct midast_TypeDataQual){});
         ++i;
 
         for (; midlex_is_typedataqual(i->type); ++i) {
@@ -773,9 +794,9 @@ static void parse_type_ptrs(midlex_TokenIter start, midlex_TokenIter *out_end,
 static void parse_decl_part_loop(midlex_TokenIter start,
                                  midlex_TokenIter *out_end,
                                  midlex_TokenIter *out_declname,
-                                 struct midpar_Type *res, bool in_expr,
+                                 struct midast_Type *res, bool in_expr,
                                  struct midsema_Scope *scope,
-                                 struct midpar_Allocators *allocs,
+                                 struct midast_Allocators *allocs,
                                  struct mid_DiagVec *diags)
 {
     midlex_TokenIter i;
@@ -822,15 +843,15 @@ static void parse_decl_part_loop(midlex_TokenIter start,
     }
 }
 
-static struct midpar_Type
+static struct midast_Type
 parse_decl_part(midlex_TokenIter start, midlex_TokenIter *out_end,
-                midlex_TokenIter *out_declname, const struct midpar_Type *base,
+                midlex_TokenIter *out_declname, const struct midast_Type *base,
                 bool in_expr, struct midsema_Scope *scope,
-                struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+                struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    struct midpar_Type res = midpar_copy_type(base);
-    struct midpar_TypeStorQual squals = res.squals;
-    res.squals = (struct midpar_TypeStorQual){};
+    struct midast_Type res = midast_copy_type(base);
+    struct midast_TypeStorQual squals = res.squals;
+    res.squals = (struct midast_TypeStorQual){};
 
     if (out_declname)
         *out_declname = nullptr;
@@ -843,17 +864,17 @@ parse_decl_part(midlex_TokenIter start, midlex_TokenIter *out_end,
     return res;
 }
 
-static struct midpar_Type parse_type_no_base_impl(
+static struct midast_Type parse_type_no_base_impl(
     midlex_TokenIter start, midlex_TokenIter *out_end,
-    const struct midpar_Type *base, struct midsema_Scope *scope,
+    const struct midast_Type *base, struct midsema_Scope *scope,
     midlex_TokenIter *out_declname, bool is_type_id, bool in_expr,
-    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+    struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     if (in_expr)
         assert(is_type_id);
 
     midlex_TokenIter declname;
-    struct midpar_Type type = parse_decl_part(start, out_end, &declname, base,
+    struct midast_Type type = parse_decl_part(start, out_end, &declname, base,
                                               in_expr, scope, allocs, diags);
 
     if (declname && is_type_id)
@@ -867,149 +888,48 @@ static struct midpar_Type parse_type_no_base_impl(
     return type;
 }
 
-struct midpar_Type
+struct midast_Type
 midpar_parse_type(midlex_TokenIter start, midlex_TokenIter *out_end,
                   struct midsema_Scope *scope, midlex_TokenIter *out_declname,
-                  bool is_type_id, struct midpar_Allocators *allocs,
+                  bool is_type_id, struct midast_Allocators *allocs,
                   struct mid_DiagVec *diags)
 {
     midlex_TokenIter i;
-    struct midpar_Type base =
+    struct midast_Type base =
         midpar_parse_type_base(start, &i, scope, allocs, diags);
 
-    struct midpar_Type ret = midpar_parse_type_no_base(
+    struct midast_Type ret = midpar_parse_type_no_base(
         i, out_end, &base, scope, out_declname, is_type_id, allocs, diags);
 
-    midpar_type_deinit(&base);
+    midast_type_deinit(&base);
     return ret;
 }
 
-struct midpar_Type midpar_parse_type_in_expr(midlex_TokenIter start,
+struct midast_Type midpar_parse_type_in_expr(midlex_TokenIter start,
                                              midlex_TokenIter *out_end,
                                              struct midsema_Scope *scope,
-                                             struct midpar_Allocators *allocs,
+                                             struct midast_Allocators *allocs,
                                              struct mid_DiagVec *diags)
 {
     midlex_TokenIter i;
-    struct midpar_Type base =
+    struct midast_Type base =
         midpar_parse_type_base(start, &i, scope, allocs, diags);
 
-    struct midpar_Type ret = parse_type_no_base_impl(
+    struct midast_Type ret = parse_type_no_base_impl(
         i, out_end, &base, scope, nullptr, true, true, allocs, diags);
 
-    midpar_type_deinit(&base);
+    midast_type_deinit(&base);
     return ret;
 }
 
-struct midpar_Type midpar_parse_type_no_base(
+struct midast_Type midpar_parse_type_no_base(
     midlex_TokenIter start, midlex_TokenIter *out_end,
-    const struct midpar_Type *base, struct midsema_Scope *scope,
+    const struct midast_Type *base, struct midsema_Scope *scope,
     midlex_TokenIter *out_declname, bool is_type_id,
-    struct midpar_Allocators *allocs, struct mid_DiagVec *diags)
+    struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
     return parse_type_no_base_impl(start, out_end, base, scope, out_declname,
                                    is_type_id, false, allocs, diags);
-}
-
-struct midpar_Type midpar_copy_type(const struct midpar_Type *type)
-{
-    struct midpar_Type ret = {
-        .squals = type->squals,
-        .lv_ref = type->lv_ref,
-        .rv_ref = type->rv_ref,
-    };
-
-    for (mid_isize i = 0; i < type->dquals.len; ++i)
-        midgen_dynpush(&ret.dquals, type->dquals.arr[i]);
-
-    midpar_copy_type_base(&ret, type);
-    return ret;
-}
-
-void midpar_copy_type_base(struct midpar_Type *dest,
-                           const struct midpar_Type *src)
-{
-    dest->spec = src->spec;
-
-    if (src->spec == MIDPAR_TYPESPEC_FPTR) {
-        dest->fptr = mid_malloc(sizeof(*dest->fptr));
-
-        *dest->fptr = midpar_copy_fptr_type(src->fptr);
-    } else if (src->spec == MIDPAR_TYPESPEC_ARRAY) {
-        dest->array = mid_malloc(sizeof(*dest->array));
-
-        *dest->array = midpar_copy_array_type(src->array);
-    } else if (midsema_typespec_is_named(src->spec)) {
-        dest->named = src->named;
-    } else if (src->spec == MIDPAR_TYPESPEC_FUNC) {
-        dest->func = src->func;
-    }
-}
-
-struct midpar_Type midpar_toktype_to_type(enum midlex_TokenType type)
-{
-    struct midpar_Type ret = {};
-    midgen_dynpush(&ret.dquals, (struct midpar_TypeDataQual){});
-
-    switch (type) {
-    case MIDLEX_TOKENTYPE_VOID:
-        ret.spec = MIDPAR_TYPESPEC_VOID;
-        break;
-
-    case MIDLEX_TOKENTYPE_CHAR:
-        ret.spec = MIDPAR_TYPESPEC_CHAR;
-        break;
-
-    case MIDLEX_TOKENTYPE_WCHAR:
-        ret.spec = MIDPAR_TYPESPEC_WCHAR;
-        break;
-
-    case MIDLEX_TOKENTYPE_CHAR16:
-        ret.spec = MIDPAR_TYPESPEC_CHAR16;
-        break;
-
-    case MIDLEX_TOKENTYPE_CHAR32:
-        ret.spec = MIDPAR_TYPESPEC_CHAR32;
-        break;
-
-    case MIDLEX_TOKENTYPE_INT:
-        ret.spec = MIDPAR_TYPESPEC_INT;
-        break;
-
-    case MIDLEX_TOKENTYPE_FLOAT:
-        ret.spec = MIDPAR_TYPESPEC_FLOAT;
-        break;
-
-    case MIDLEX_TOKENTYPE_DOUBLE:
-        ret.spec = MIDPAR_TYPESPEC_DOUBLE;
-        break;
-
-    case MIDLEX_TOKENTYPE_BOOL:
-        ret.spec = MIDPAR_TYPESPEC_BOOL;
-        break;
-
-    case MIDLEX_TOKENTYPE_STRUCT:
-    case MIDLEX_TOKENTYPE_CLASS:
-        ret.spec = MIDPAR_TYPESPEC_STRUCT;
-        break;
-
-    case MIDLEX_TOKENTYPE_UNION:
-        ret.spec = MIDPAR_TYPESPEC_UNION;
-        break;
-
-    case MIDLEX_TOKENTYPE_ENUM:
-        ret.spec = MIDPAR_TYPESPEC_ENUM;
-        break;
-
-    case MIDLEX_TOKENTYPE_AUTO:
-        ret.spec = MIDPAR_TYPESPEC_AUTO;
-        break;
-
-    default:
-        MID_CRASH("can only convert POD type spec tokens to midpar_Type");
-    }
-
-    return ret;
 }
 
 bool midpar_valid_type_start(midlex_TokenIter tok,
@@ -1034,90 +954,4 @@ bool midpar_valid_type_start(midlex_TokenIter tok,
     } else {
         return midlex_is_typespec(tok->type);
     }
-}
-
-enum midpar_TypeSpec midpar_uint_type_of_width(int32_t bytes)
-{
-    if (midtype_char_size == bytes)
-        return MIDPAR_TYPESPEC_UCHAR;
-    else if (midtype_short_size == bytes)
-        return MIDPAR_TYPESPEC_USHORT;
-    else if (midtype_int_size == bytes)
-        return MIDPAR_TYPESPEC_UINT;
-    else if (midtype_long_size == bytes)
-        return MIDPAR_TYPESPEC_ULONG;
-    else if (midtype_longlong_size == bytes)
-        return MIDPAR_TYPESPEC_ULONGLONG;
-    else
-        return MIDPAR_TYPESPEC_INVALID;
-}
-
-enum midpar_TypeSpec midpar_sint_type_of_width(int32_t bytes)
-{
-    if (midtype_char_size == bytes)
-        return MIDPAR_TYPESPEC_SCHAR;
-    else if (midtype_short_size == bytes)
-        return MIDPAR_TYPESPEC_SHORT;
-    else if (midtype_int_size == bytes)
-        return MIDPAR_TYPESPEC_INT;
-    else if (midtype_long_size == bytes)
-        return MIDPAR_TYPESPEC_LONG;
-    else if (midtype_longlong_size == bytes)
-        return MIDPAR_TYPESPEC_LONGLONG;
-    else
-        return MIDPAR_TYPESPEC_INVALID;
-}
-
-struct midpar_Type midpar_create_func_type(struct midsema_Scope *scope,
-                                           const char *name)
-{
-    struct midpar_Type ret = {};
-    ret.spec = MIDPAR_TYPESPEC_FUNC;
-    ret.func.scope = scope;
-    ret.func.name = name;
-
-    midgen_dynpush(&ret.dquals, ((struct midpar_TypeDataQual){}));
-
-    return ret;
-}
-
-struct midpar_Type midpar_create_named_type(struct midsema_IdentPtr ident,
-                                            enum midpar_TypeSpec spec)
-{
-    struct midpar_Type ret = {.spec = spec};
-    ret.named = ident;
-
-    midgen_dynpush(&ret.dquals, ((struct midpar_TypeDataQual){}));
-
-    return ret;
-}
-
-struct midpar_Type midpar_create_class_type(const struct midpar_Class *class_)
-{
-    enum midpar_TypeSpec spec = class_->type == MIDPAR_CLASSTYPE_UNION
-                                    ? MIDPAR_TYPESPEC_UNION
-                                    : MIDPAR_TYPESPEC_STRUCT;
-
-    return midpar_create_named_type(class_->ident, spec);
-}
-
-struct midpar_Type midpar_create_templated_type(struct midsema_IdentPtr ident)
-{
-    return midpar_create_named_type(ident, MIDPAR_TYPESPEC_TEMPLATED);
-}
-
-struct midpar_Type midpar_create_simple_type(enum midpar_TypeSpec spec,
-                                             int n_indir)
-{
-    struct midpar_Type ret = {.spec = spec};
-
-    for (int i = 0; i < n_indir + 1; ++i)
-        midgen_dynpush(&ret.dquals, ((struct midpar_TypeDataQual){}));
-
-    return ret;
-}
-
-struct midpar_Type midpar_create_unknown_type()
-{
-    return midpar_create_simple_type(MIDPAR_TYPESPEC_UNKNOWN, 0);
 }

@@ -135,7 +135,6 @@ struct midast_Node;
 struct midast_Class;
 
 void midast_type_deinit(struct midast_Type *self);
-struct midast_Type midast_toktype_to_type(enum midlex_TokenType type);
 struct midast_Type midast_copy_type(const struct midast_Type *src);
 // copies the type spec and associated info of src while leaving the rest of
 // dest untouched.
@@ -145,11 +144,11 @@ struct midast_TypeFPtr
 midast_copy_fptr_type(const struct midast_TypeFPtr *type);
 struct midast_TypeArray
 midast_copy_array_type(const struct midast_TypeArray *type);
-// can the token be the start of a type?
-bool midast_valid_type_start(midlex_TokenIter tok,
-                             const struct midsema_Scope *scope);
-// the integral type specifier able to hold exactly the given number of bytes
+// the unsigned integer type specifier able to hold exactly the given number of
+// bytes
 enum midast_TypeSpec midast_uint_type_of_width(int32_t bytes);
+// the signed integer type specifier able to hold exactly the given number of
+// bytes
 enum midast_TypeSpec midast_sint_type_of_width(int32_t bytes);
 struct midast_Type midast_create_func_type(struct midsema_Scope *scope,
                                            const char *name);

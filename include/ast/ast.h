@@ -1,6 +1,14 @@
 #pragma once
 
 #include "ast/allocator.h"
+#include "ast/ast_vec.h"
+#include "ast/class.h"
+#include "ast/enum.h"
+#include "ast/expr.h"
+#include "ast/func_decl.h"
+#include "ast/namespace.h"
+#include "ast/template.h"
+#include "ast/var_decl.h"
 #include "diag.h"
 #include "lexer/token.h"
 
@@ -13,7 +21,7 @@ enum midast_NodeKind {
     MIDAST_NODE_EXPR,
     MIDAST_NODE_EXPR_STMT,
     MIDAST_NODE_LAMBDA_CAPTURE,
-    MIDAST_NODE_VAR_DECL_INST,
+    MIDAST_NODE_VAR_DECL,
     MIDAST_NODE_FUNC_DECL,
     MIDAST_NODE_CTOR_MEMB_INIT,
     MIDAST_NODE_CLASS,
@@ -282,11 +290,11 @@ MIDAST_GET_NODE(const midast_TmpltTmpltParam *p)
 }
 #endif
 
-#define MIDAST_GET_PARENT(node) (MIDPAR_GET_NODE(node)->parent)
-#define MIDAST_GET_START(node) (MIDPAR_GET_NODE(node)->start)
-#define MIDAST_GET_TYPE(node) (MIDPAR_GET_NODE(node)->type)
-#define MIDAST_GET_ERR(node) (MIDPAR_GET_NODE(node)->err)
-#define MIDAST_GET_IS_IMPLICIT(node) (MIDPAR_GET_NODE(node)->is_implicit)
+#define MIDAST_GET_PARENT(node) (MIDAST_GET_NODE(node)->parent)
+#define MIDAST_GET_START(node) (MIDAST_GET_NODE(node)->start)
+#define MIDAST_GET_KIND(node) (MIDAST_GET_NODE(node)->kind)
+#define MIDAST_GET_ERR(node) (MIDAST_GET_NODE(node)->err)
+#define MIDAST_GET_IS_IMPLICIT(node) (MIDAST_GET_NODE(node)->is_implicit)
 
 bool midast_node_is_templated(const struct midast_Node *self);
 

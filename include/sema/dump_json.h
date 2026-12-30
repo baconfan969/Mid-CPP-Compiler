@@ -1,13 +1,13 @@
 #pragma once
 
-#include "parser/ast.h"
+#include "ast/ast.h"
 #include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void midsema_dump_json(const struct midpar_AST *ast, FILE *out);
+void midsema_dump_json(const struct midast_AST *ast, FILE *out);
 
 #ifdef __cplusplus
 }

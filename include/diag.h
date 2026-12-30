@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-struct midpar_FuncDecl;
+struct midast_FuncDecl;
 
 // gcc / clang style warning flags
 enum middiag_WarnFlag {
@@ -68,7 +68,7 @@ struct mid_Diag middiag_ident_redefined_err(const char *name,
                                             const struct midlex_Token *tok);
 struct mid_Diag middiag_ident_undeclared_err(const char *name,
                                              const struct midlex_Token *tok);
-// access                           - corresponds to midpar_ClassAccess
+// access                           - corresponds to midast_ClassAccess
 struct mid_Diag middiag_field_not_visible_err(int access,
                                               const struct midlex_Token *tok);
 
@@ -80,7 +80,7 @@ struct mid_Diag middiag_ident_defined_here_note(const char *name,
 struct mid_Diag
 middiag_field_declared_here_note(const struct midlex_Token *tok);
 struct mid_Diag
-middiag_using_this_func_note(const struct midpar_FuncDecl *func);
+middiag_using_this_func_note(const struct midast_FuncDecl *func);
 
 #ifdef __cplusplus
 }

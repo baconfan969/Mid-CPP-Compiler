@@ -133,7 +133,7 @@ static void log_symbols(const struct midsymb_Table *symtbl)
         printf("symtbl[%" MID_PRIisz "] = '%s'\n", i, symtbl->arr[i]);
 }
 
-static void log_ast(const char *path, const struct midpar_AST *ast)
+static void log_ast(const char *path, const struct midast_AST *ast)
 {
     FILE *f = fopen(path, "w");
     if (!f) {
@@ -163,7 +163,7 @@ int main(int argc, char **argv)
 
     char *src = nullptr;
     struct midlex_Tokenize lex = {};
-    struct midpar_AST ast = {};
+    struct midast_AST ast = {};
 
     if (!midcmd_get_args()->src) {
         fprintf(stderr, "expected an input file\n");
@@ -200,13 +200,13 @@ int main(int argc, char **argv)
     midllvm_codegen(&root);
     */
 
-    midpar_ast_deinit(&ast);
+    midast_ast_deinit(&ast);
     midlex_tokenize_deinit(&lex);
     free(src);
     return 0;
 
 failed:
-    midpar_ast_deinit(&ast);
+    midast_ast_deinit(&ast);
     midlex_tokenize_deinit(&lex);
     free(src);
     return 1;

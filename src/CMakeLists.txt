@@ -5,6 +5,19 @@ project(mcppc)
 add_library(mcppc-lib
     apfloat.c
     apint.c
+    ast/allocator.c
+    ast/ast.c
+    ast/ast_vec.c
+    ast/class.c
+    ast/enum.c
+    ast/expr.c
+    ast/expr_kind.c
+    ast/func_decl.c
+    ast/namespace.c
+    ast/return.c
+    ast/template.c
+    ast/type.c
+    ast/var_decl.c
     cgllvm/allocator.c
     cgllvm/codegen.c
     cgllvm/ident.c
@@ -18,15 +31,11 @@ add_library(mcppc-lib
     lexer/token_type.c
     lexer/tokenize.c
     literal.c
-    parser/allocator.c
     parser/ast.c
     parser/ast_log.c
-    parser/astvec.c
     parser/class.c
     parser/decl.c
-    parser/enum.c
     parser/expr.c
-    parser/expr_type.c
     parser/find_twin.c
     parser/func_decl.c
     parser/namespace.c

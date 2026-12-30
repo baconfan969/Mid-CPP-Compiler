@@ -1,8 +1,8 @@
 #pragma once
 
+#include "ast/allocator.h"
 #include "generics/dynarray.h"
 #include "ints.h"
-#include "parser/allocator.h"
 #include <assert.h>
 
 #ifdef __cplusplus
@@ -30,11 +30,11 @@ bool midsema_ident_is_tmplt_name(enum midsema_IdentType type);
 
 struct midsema_IdentFuncInfo {
     struct midsema_Scope *def_scope;
-    struct midpar_VarDeclInst **default_args; // one element for each parameter,
-                                              // NULL for parameters without a
-                                              // default argument.
-                                              // points to the inst of the param
-                                              // that defines its default value.
+    struct midast_VarDecl **default_args; // one element for each parameter,
+                                          // NULL for parameters without a
+                                          // default argument.
+                                          // points to the inst of the param
+                                          // that defines its default value.
 };
 
 void midsema_ident_func_info_deinit(struct midsema_IdentFuncInfo *self);
@@ -51,8 +51,8 @@ struct midsema_Ident {
 
     const char *name;
     struct midsema_Scope *parent;
-    struct midpar_ASTNode *decl;
-    struct midpar_ASTNode *def;
+    struct midast_Node *decl;
+    struct midast_Node *def;
     enum midsema_IdentType type;
 };
 midgen_dynarray_struct_named(midsema_IdentVec, struct midsema_Ident);
@@ -67,7 +67,7 @@ bool midsema_ident_is_tmplt(enum midsema_IdentType type);
 struct midsema_Ident midsema_copy_ident(const struct midsema_Ident *src,
                                         struct midsema_Scope *dest_parent,
                                         bool copy_scopes,
-                                        struct midpar_Allocators *allocs);
+                                        struct midast_Allocators *allocs);
 
 mid_isize midsema_ident_idx(const struct midsema_Ident *self);
 

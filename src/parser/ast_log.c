@@ -1,16 +1,16 @@
 #include "parser/ast_log.h"
+#include "ast/ast.h"
+#include "ast/class.h"
+#include "ast/expr.h"
+#include "ast/expr_kind.h"
+#include "ast/func_decl.h"
+#include "ast/namespace.h"
+#include "ast/template.h"
+#include "ast/type.h"
+#include "ast/var_decl.h"
 #include "ints.h"
 #include "literal.h"
 #include "macros.h"
-#include "parser/ast.h"
-#include "parser/class.h"
-#include "parser/expr.h"
-#include "parser/expr_type.h"
-#include "parser/func_decl.h"
-#include "parser/namespace.h"
-#include "parser/template.h"
-#include "parser/type.h"
-#include "parser/var_decl.h"
 #include "position.h"
 #include "sema/expr.h"
 #include "sema/ident.h"
@@ -39,91 +39,91 @@ static void log_w_indent(FILE *out, int indent, const char *fmt, ...)
     va_end(args);
 }
 
-static void log_expr(const struct midpar_Expr *expr, FILE *out);
+static void log_expr(const struct midast_Expr *expr, FILE *out);
 
-static void log_lit_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_lit_expr(const struct midast_Expr *expr, FILE *out)
 {
-    switch (expr->type) {
-    case MIDPAR_EXPRTYPE_CHAR_LIT:
-    case MIDPAR_EXPRTYPE_STRING_LIT:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+    switch (expr->kind) {
+    case MIDAST_EXPR_CHAR_LIT:
+    case MIDAST_EXPR_STRING_LIT:
+        midlit_fprint(out, &expr->info.val);
         break;
 
-    case MIDPAR_EXPRTYPE_WCHAR_LIT:
-    case MIDPAR_EXPRTYPE_WSTRING_LIT:
+    case MIDAST_EXPR_WCHAR_LIT:
+    case MIDAST_EXPR_WSTRING_LIT:
         fputc('L', out);
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+        midlit_fprint(out, &expr->info.val);
         break;
 
-    case MIDPAR_EXPRTYPE_CHAR16_LIT:
-    case MIDPAR_EXPRTYPE_STRING16_LIT:
+    case MIDAST_EXPR_CHAR16_LIT:
+    case MIDAST_EXPR_STRING16_LIT:
         fputc('u', out);
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+        midlit_fprint(out, &expr->info.val);
         break;
 
-    case MIDPAR_EXPRTYPE_CHAR32_LIT:
-    case MIDPAR_EXPRTYPE_STRING32_LIT:
+    case MIDAST_EXPR_CHAR32_LIT:
+    case MIDAST_EXPR_STRING32_LIT:
         fputc('U', out);
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+        midlit_fprint(out, &expr->info.val);
         break;
 
-    case MIDPAR_EXPRTYPE_UINT_LIT:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+    case MIDAST_EXPR_UINT_LIT:
+        midlit_fprint(out, &expr->info.val);
         fprintf(out, "u");
         break;
 
-    case MIDPAR_EXPRTYPE_LONG_LIT:
-    case MIDPAR_EXPRTYPE_LONGDOUBLE_LIT:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+    case MIDAST_EXPR_LONG_LIT:
+    case MIDAST_EXPR_LONGDOUBLE_LIT:
+        midlit_fprint(out, &expr->info.val);
         fprintf(out, "l");
         break;
 
-    case MIDPAR_EXPRTYPE_ULONG_LIT:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+    case MIDAST_EXPR_ULONG_LIT:
+        midlit_fprint(out, &expr->info.val);
         fprintf(out, "ul");
         break;
 
-    case MIDPAR_EXPRTYPE_LONGLONG_LIT:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+    case MIDAST_EXPR_LONGLONG_LIT:
+        midlit_fprint(out, &expr->info.val);
         fprintf(out, "ll");
         break;
 
-    case MIDPAR_EXPRTYPE_ULONGLONG_LIT:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+    case MIDAST_EXPR_ULONGLONG_LIT:
+        midlit_fprint(out, &expr->info.val);
         fprintf(out, "ull");
         break;
 
-    case MIDPAR_EXPRTYPE_FLOAT_LIT:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+    case MIDAST_EXPR_FLOAT_LIT:
+        midlit_fprint(out, &expr->info.val);
         fprintf(out, "f");
         break;
 
     default:
-        midlit_fprint_expr_type(out, midlit_v(&expr->info.val), expr->type);
+        midlit_fprint(out, &expr->info.val);
         break;
     }
 }
 
-static void log_ident_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_ident_expr(const struct midast_Expr *expr, FILE *out)
 {
-    assert(expr->type == MIDPAR_EXPRTYPE_IDENTIFIER);
+    assert(expr->kind == MIDAST_EXPR_IDENTIFIER);
 
     fprintf(out, "%s", expr->info.ident);
 }
 
-static void log_this_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_this_expr(const struct midast_Expr *expr, FILE *out)
 {
-    assert(expr->type == MIDPAR_EXPRTYPE_THIS);
+    assert(expr->kind == MIDAST_EXPR_THIS);
 
     fprintf(out, "this");
 }
 
-static void log_bin_scope_res(const struct midpar_Expr *expr, FILE *out)
+static void log_bin_scope_res(const struct midast_Expr *expr, FILE *out)
 {
-    const struct midpar_Expr *lhs = expr->info.bin.lhs;
-    const struct midpar_Expr *rhs = expr->info.bin.rhs;
+    const struct midast_Expr *lhs = expr->info.bin.lhs;
+    const struct midast_Expr *rhs = expr->info.bin.rhs;
 
-    if (lhs->type == MIDPAR_EXPRTYPE_IDENTIFIER)
+    if (lhs->kind == MIDAST_EXPR_IDENTIFIER)
         fprintf(out, "%s", lhs->info.ident);
     else
         log_bin_scope_res(lhs, out);
@@ -135,22 +135,22 @@ static void log_bin_scope_res(const struct midpar_Expr *expr, FILE *out)
     fprintf(out, "::%s", rhs->info.ident);
 }
 
-static void log_unary_scope_res(const struct midpar_Expr *expr, FILE *out)
+static void log_unary_scope_res(const struct midast_Expr *expr, FILE *out)
 {
-    const struct midpar_Expr *child = expr->info.child;
+    const struct midast_Expr *child = expr->info.child;
     fprintf(out, "::%s", child->info.ident);
 }
 
-static void log_scope_res_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_scope_res_expr(const struct midast_Expr *expr, FILE *out)
 {
-    if (expr->type == MIDPAR_EXPRTYPE_BIN_SCOPE_RES)
+    if (expr->kind == MIDAST_EXPR_BIN_SCOPE_RES)
         log_bin_scope_res(expr, out);
     else
         log_unary_scope_res(expr, out);
 }
 
 // doesn't include parentheses
-static void log_initializer_list(const struct midpar_ExprSpan *args, FILE *out)
+static void log_initializer_list(const struct midast_ExprSpan *args, FILE *out)
 {
     for (mid_isize i = 0; i < args->len; ++i) {
         if (i > 0)
@@ -160,14 +160,14 @@ static void log_initializer_list(const struct midpar_ExprSpan *args, FILE *out)
     }
 }
 
-static void log_func_call_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_func_call_expr(const struct midast_Expr *expr, FILE *out)
 {
-    const struct midpar_Expr *dest = expr->info.call.callee;
-    if (midsema_is_scope_res(dest->type))
+    const struct midast_Expr *dest = expr->info.call.callee;
+    if (midsema_is_scope_res(dest->kind))
         log_scope_res_expr(dest, out);
-    else if (midsema_is_memb_sel(dest->type))
+    else if (midsema_is_memb_sel(dest->kind))
         log_expr(dest, out);
-    else if (dest->ret.spec == MIDPAR_TYPESPEC_FUNC)
+    else if (dest->ret.spec == MIDAST_TYPESPEC_FUNC)
         fprintf(out, "%s", dest->ret.func.name);
     else
         log_expr(dest, out);
@@ -175,69 +175,69 @@ static void log_func_call_expr(const struct midpar_Expr *expr, FILE *out)
     fprintf(out, "#%" PRIi32 ":%" PRIi32 "(", expr->node->start->pos.line,
             expr->node->start->pos.column);
 
-    log_initializer_list(&MIDPAR_EXPRSPAN(expr->info.call.args), out);
+    log_initializer_list(&MIDAST_EXPRSPAN(expr->info.call.args), out);
 
     fprintf(out, ")");
 }
 
-static void log_generic_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_generic_expr(const struct midast_Expr *expr, FILE *out)
 {
-    fprintf(out, "_%s", midpar_exprtype_name(expr->type));
+    fprintf(out, "_%s", midast_expr_kind_to_str(expr->kind));
     if (expr->node)
         fprintf(out, "#%" PRIi32 ":%" PRIi32, expr->node->start->pos.line,
                 expr->node->start->pos.column);
-    else if (midsema_is_cast(expr->type))
+    else if (midsema_is_cast(expr->kind))
         fprintf(out, "#%s", midsema_type_conv_rank_to_str(expr->conv_rank));
 
     fprintf(out, "(");
 
-    if (midsema_is_unaryop(expr->type)) {
+    if (midsema_is_unaryop(expr->kind)) {
         log_expr(expr->info.child, out);
-    } else if (midsema_is_binop(expr->type)) {
+    } else if (midsema_is_binop(expr->kind)) {
         log_expr(expr->info.bin.lhs, out);
         fprintf(out, ", ");
         log_expr(expr->info.bin.rhs, out);
-    } else if (midsema_is_ternaryop(expr->type)) {
+    } else if (midsema_is_ternaryop(expr->kind)) {
         for (int i = 0; i < MID_SARRLEN(expr->info.tri.args); ++i) {
             if (i > 0)
                 fprintf(out, ", ");
             log_expr(expr->info.tri.args[i], out);
         }
     } else {
-        log_initializer_list(&MIDPAR_EXPRSPAN(expr->info.args), out);
+        log_initializer_list(&MIDAST_EXPRSPAN(expr->info.args), out);
     }
 
     fprintf(out, ")");
 }
 
-static void log_const_folded_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_const_folded_expr(const struct midast_Expr *expr, FILE *out)
 {
     midlit_fprint(out, &expr->info.val);
 }
 
-static void log_expr(const struct midpar_Expr *expr, FILE *out)
+static void log_expr(const struct midast_Expr *expr, FILE *out)
 {
-    if (expr->type == MIDPAR_EXPRTYPE_CONST_FOLD)
+    if (expr->kind == MIDAST_EXPR_CONST_FOLD)
         log_const_folded_expr(expr, out);
-    else if (expr->type == MIDPAR_EXPRTYPE_IDENTIFIER)
+    else if (expr->kind == MIDAST_EXPR_IDENTIFIER)
         log_ident_expr(expr, out);
-    else if (expr->type == MIDPAR_EXPRTYPE_THIS)
+    else if (expr->kind == MIDAST_EXPR_THIS)
         log_this_expr(expr, out);
-    else if (midsema_is_numlit(expr->type))
+    else if (midsema_is_numlit(expr->kind))
         log_lit_expr(expr, out);
-    else if (midsema_is_scope_res(expr->type))
+    else if (midsema_is_scope_res(expr->kind))
         log_scope_res_expr(expr, out);
-    else if (expr->type == MIDPAR_EXPRTYPE_FUNC_CALL)
+    else if (expr->kind == MIDAST_EXPR_FUNC_CALL)
         log_func_call_expr(expr, out);
     else
         log_generic_expr(expr, out);
 }
 
-static void log_func_params(const struct midpar_FuncDecl *func, FILE *out)
+static void log_func_params(const struct midast_FuncDecl *func, FILE *out)
 {
     mid_isize end = func->params.len;
     for (mid_isize i = 0; i < end; ++i) {
-        const struct midpar_VarDeclInst *param = func->params.arr[i];
+        const struct midast_VarDecl *param = func->params.arr[i];
 
         char *type = midsema_type_to_str(&param->type, param->name);
         fprintf(out, "%s", type);
@@ -251,9 +251,9 @@ static void log_func_params(const struct midpar_FuncDecl *func, FILE *out)
     }
 }
 
-static void log_tor_entry(const struct midpar_FuncDecl *func, FILE *out)
+static void log_tor_entry(const struct midast_FuncDecl *func, FILE *out)
 {
-    const char *type = midpar_func_parent(func)->node->class_.name;
+    const char *type = midast_func_parent(func)->node->class_.name;
     if (func->is_dtor)
         fprintf(out, "~%s", type);
     else
@@ -264,14 +264,14 @@ static void log_tor_entry(const struct midpar_FuncDecl *func, FILE *out)
     fprintf(out, ")");
 }
 
-static void log_generic_func_entry(const struct midpar_FuncDecl *func,
+static void log_generic_func_entry(const struct midast_FuncDecl *func,
                                    FILE *out)
 {
     char *type = midsema_type_to_str(&func->ret, func->name);
     fprintf(out, "%s", type);
 
     if (func->is_op_overload)
-        fprintf(out, "#%s", midpar_exprtype_name(func->op_overload));
+        fprintf(out, "#%s", midast_expr_kind_to_str(func->op_overload));
 
     fprintf(out, "(");
     log_func_params(func, out);
@@ -280,12 +280,12 @@ static void log_generic_func_entry(const struct midpar_FuncDecl *func,
     free(type);
 }
 
-static void log_func_entry(const struct midpar_FuncDecl *func, FILE *out,
+static void log_func_entry(const struct midast_FuncDecl *func, FILE *out,
                            int indent)
 {
     log_w_indent(out, indent, "");
 
-    if (MIDPAR_GET_IS_IMPLICIT(func))
+    if (MIDAST_GET_IS_IMPLICIT(func))
         fprintf(out, "(implicitly declared) ");
 
     if (func->quals.is_constexpr)
@@ -297,18 +297,18 @@ static void log_func_entry(const struct midpar_FuncDecl *func, FILE *out,
         log_generic_func_entry(func, out);
 }
 
-static void log_ctor_memb_init(const struct midpar_CtorMemberInit *init,
+static void log_ctor_memb_init(const struct midast_CtorMemberInit *init,
                                FILE *out)
 {
     fprintf(out, "%s%c", init->name, init->uses_curlies ? '{' : '(');
 
-    log_initializer_list(&MIDPAR_EXPRSPAN(init->args), out);
+    log_initializer_list(&MIDAST_EXPRSPAN(init->args), out);
 
     fprintf(out, "%c", init->uses_curlies ? '}' : ')');
 }
 
 static void
-log_ctor_memb_init_list(const struct midpar_CtorMemberInitPVec *inits,
+log_ctor_memb_init_list(const struct midast_CtorMemberInitPVec *inits,
                         FILE *out)
 {
     if (inits->len == 0)
@@ -323,7 +323,7 @@ log_ctor_memb_init_list(const struct midpar_CtorMemberInitPVec *inits,
     }
 }
 
-static void log_func_node(const struct midpar_FuncDecl *func, FILE *out,
+static void log_func_node(const struct midast_FuncDecl *func, FILE *out,
                           int indent)
 {
     log_func_entry(func, out, indent);
@@ -343,64 +343,64 @@ static void log_func_node(const struct midpar_FuncDecl *func, FILE *out,
     log_w_indent(out, indent, "{\n");
 
     for (mid_isize i = 0; i < func->nodes.len; ++i) {
-        const struct midpar_ASTNode *child = func->nodes.arr[i];
+        const struct midast_Node *child = func->nodes.arr[i];
         midpar_log_node(child, out, indent + 1);
     }
 
     log_w_indent(out, indent, "}\n\n");
 }
 
-static void log_var_name(const struct midpar_VarDeclInst *inst, FILE *out)
+static void log_var_name(const struct midast_VarDecl *decl, FILE *out)
 {
-    char *type = midsema_type_to_str(&inst->type, inst->name);
+    char *type = midsema_type_to_str(&decl->type, decl->name);
     fprintf(out, "%s", type);
     free(type);
 }
 
-static void log_var_inst(const struct midpar_VarDeclInst *inst, FILE *out)
+static void log_var_decl(const struct midast_VarDecl *decl, FILE *out)
 {
-    log_var_name(inst, out);
+    log_var_name(decl, out);
 
-    fprintf(out, "<%s INIT>", midsema_init_kind_to_str(inst->init_kind));
+    fprintf(out, "<%s INIT>", midsema_init_kind_to_str(decl->init_kind));
 
-    if (inst->ctor)
+    if (decl->ctor)
         fprintf(out, "#%" PRIi32 ":%" PRIi32,
-                MIDPAR_GET_START(inst->ctor)->pos.line,
-                MIDPAR_GET_START(inst->ctor)->pos.column);
+                MIDAST_GET_START(decl->ctor)->pos.line,
+                MIDAST_GET_START(decl->ctor)->pos.column);
 
-    if (inst->uses_init_list) {
-        if (inst->init_list.braced)
+    if (decl->uses_init_list) {
+        if (decl->init_list.braced)
             fprintf(out, "{");
         else
             fprintf(out, "(");
 
-        log_initializer_list(&MIDPAR_EXPRSPAN(inst->init_list.args), out);
+        log_initializer_list(&MIDAST_EXPRSPAN(decl->init_list.args), out);
 
-        if (inst->init_list.braced)
+        if (decl->init_list.braced)
             fprintf(out, "}");
         else
             fprintf(out, ")");
-    } else if (inst->init.expr) {
+    } else if (decl->init.expr) {
         fprintf(out, " = ");
-        log_expr(inst->init.expr, out);
+        log_expr(decl->init.expr, out);
     }
 
-    if (inst->constexpr_val) {
+    if (decl->constexpr_val) {
         fprintf(out, " (constexpr value: ");
-        midlit_fprint(out, inst->constexpr_val);
+        midlit_fprint(out, decl->constexpr_val);
         fprintf(out, ")");
     }
 }
 
-static void log_var_inst_node(const struct midpar_VarDeclInst *inst, FILE *out,
+static void log_var_decl_node(const struct midast_VarDecl *decl, FILE *out,
                               int indent)
 {
     log_w_indent(out, indent, "");
-    log_var_inst(inst, out);
+    log_var_decl(decl, out);
     fprintf(out, ";\n");
 }
 
-static void log_class_bases(const struct midpar_Class *class_, FILE *out)
+static void log_class_bases(const struct midast_Class *class_, FILE *out)
 {
     if (class_->bases.len > 0) {
         fprintf(out, " : ");
@@ -416,19 +416,19 @@ static void log_class_bases(const struct midpar_Class *class_, FILE *out)
     }
 }
 
-static void log_class_entry(const struct midpar_Class *class_, FILE *out,
+static void log_class_entry(const struct midast_Class *class_, FILE *out,
                             int indent)
 {
-    switch (class_->type) {
-    case MIDPAR_CLASSTYPE_CLASS:
+    switch (class_->kind) {
+    case MIDAST_CLASS_CLASS:
         log_w_indent(out, indent, "class ");
         break;
 
-    case MIDPAR_CLASSTYPE_STRUCT:
+    case MIDAST_CLASS_STRUCT:
         log_w_indent(out, indent, "struct ");
         break;
 
-    case MIDPAR_CLASSTYPE_UNION:
+    case MIDAST_CLASS_UNION:
         log_w_indent(out, indent, "union ");
         break;
     }
@@ -437,7 +437,7 @@ static void log_class_entry(const struct midpar_Class *class_, FILE *out,
     log_class_bases(class_, out);
 }
 
-static void log_class_node(const struct midpar_Class *class_, FILE *out,
+static void log_class_node(const struct midast_Class *class_, FILE *out,
                            int indent)
 {
     log_class_entry(class_, out, indent);
@@ -452,19 +452,19 @@ static void log_class_node(const struct midpar_Class *class_, FILE *out,
 
     log_w_indent(out, indent, "public:\n");
     for (mid_isize i = 0; i < class_->pub_childs.len; ++i) {
-        const struct midpar_ASTNode *child = class_->pub_childs.arr[i];
+        const struct midast_Node *child = class_->pub_childs.arr[i];
         midpar_log_node(child, out, indent + 1);
     }
 
     log_w_indent(out, indent, "private:\n");
     for (mid_isize i = 0; i < class_->priv_childs.len; ++i) {
-        const struct midpar_ASTNode *child = class_->priv_childs.arr[i];
+        const struct midast_Node *child = class_->priv_childs.arr[i];
         midpar_log_node(child, out, indent + 1);
     }
 
     log_w_indent(out, indent, "protected:\n");
     for (mid_isize i = 0; i < class_->prot_childs.len; ++i) {
-        const struct midpar_ASTNode *child = class_->prot_childs.arr[i];
+        const struct midast_Node *child = class_->prot_childs.arr[i];
         midpar_log_node(child, out, indent + 1);
     }
 
@@ -477,7 +477,7 @@ static void log_class_node(const struct midpar_Class *class_, FILE *out,
         if (i > 0)
             fprintf(out, ", ");
 
-        log_var_inst(class_->decl_list.arr[i], out);
+        log_var_decl(class_->decl_list.arr[i], out);
 
         if (i == class_->decl_list.len - 1)
             fprintf(out, ";");
@@ -486,21 +486,21 @@ static void log_class_node(const struct midpar_Class *class_, FILE *out,
     fprintf(out, "\n");
 }
 
-static void log_namespace_node(const struct midpar_Namespace *nmspace,
+static void log_namespace_node(const struct midast_Namespace *nmspace,
                                FILE *out, int indent)
 {
     log_w_indent(out, indent, "namespace %s\n", nmspace->name);
     log_w_indent(out, indent, "{\n");
 
     for (mid_isize i = 0; i < nmspace->childs.len; ++i) {
-        const struct midpar_ASTNode *child = nmspace->childs.arr[i];
+        const struct midast_Node *child = nmspace->childs.arr[i];
         midpar_log_node(child, out, indent);
     }
 
     log_w_indent(out, indent, "} // namespace %s\n\n", nmspace->name);
 }
 
-static void log_return_node(const struct midpar_Return *ret, FILE *out,
+static void log_return_node(const struct midast_Return *ret, FILE *out,
                             int indent)
 {
     log_w_indent(out, indent, "return");
@@ -513,12 +513,12 @@ static void log_return_node(const struct midpar_Return *ret, FILE *out,
     fprintf(out, ";\n\n");
 }
 
-static void log_tmplt_base(const struct midpar_Tmplt *tmplt, FILE *out);
+static void log_tmplt_base(const struct midast_Tmplt *tmplt, FILE *out);
 
-static void log_tmplt_param(const struct midpar_TmpltParam *param, FILE *out)
+static void log_tmplt_param(const struct midast_TmpltParam *param, FILE *out)
 {
     switch (param->kind) {
-    case MIDPAR_TMPLTPARAM_TYPE:
+    case MIDAST_TMPLTPARAM_TYPE:
         fprintf(out, "typename%s %s", param->type.variadic ? "..." : "",
                 param->type.name);
         if (param->type.def_arg) {
@@ -528,7 +528,7 @@ static void log_tmplt_param(const struct midpar_TmpltParam *param, FILE *out)
         }
         break;
 
-    case MIDPAR_TMPLTPARAM_NONTYPE: {
+    case MIDAST_TMPLTPARAM_NONTYPE: {
         char *type = midsema_type_to_str(&param->non_type.type, nullptr);
         fprintf(out, "%s%s %s", type, param->non_type.variadic ? "..." : "",
                 param->non_type.name);
@@ -540,7 +540,7 @@ static void log_tmplt_param(const struct midpar_TmpltParam *param, FILE *out)
         free(type);
     } break;
 
-    case MIDPAR_TMPLTPARAM_TMPLT:
+    case MIDAST_TMPLTPARAM_TMPLT:
         log_tmplt_base(param->tmplt.tmplt, out);
         fprintf(out, "%s %s\n", param->tmplt.variadic ? "..." : "",
                 param->tmplt.name);
@@ -552,7 +552,7 @@ static void log_tmplt_param(const struct midpar_TmpltParam *param, FILE *out)
     }
 }
 
-static void log_tmplt_base(const struct midpar_Tmplt *tmplt, FILE *out)
+static void log_tmplt_base(const struct midast_Tmplt *tmplt, FILE *out)
 {
     fprintf(out, "template <");
 
@@ -565,7 +565,7 @@ static void log_tmplt_base(const struct midpar_Tmplt *tmplt, FILE *out)
     fprintf(out, ">");
 }
 
-static void log_tmplt_node(const struct midpar_Tmplt *tmplt, FILE *out,
+static void log_tmplt_node(const struct midast_Tmplt *tmplt, FILE *out,
                            int indent)
 {
     log_w_indent(out, indent, "");
@@ -582,7 +582,7 @@ static void log_tmplt_node(const struct midpar_Tmplt *tmplt, FILE *out,
     }
 }
 
-static void log_expr_stmt_node(const struct midpar_ExprStmt *stmt, FILE *out,
+static void log_expr_stmt_node(const struct midast_ExprStmt *stmt, FILE *out,
                                int indent)
 {
     if (stmt->expr_tree) {
@@ -594,28 +594,28 @@ static void log_expr_stmt_node(const struct midpar_ExprStmt *stmt, FILE *out,
     }
 }
 
-void midpar_log_node(const struct midpar_ASTNode *node, FILE *out, int indent)
+void midpar_log_node(const struct midast_Node *node, FILE *out, int indent)
 {
-    if (node->type == MIDPAR_ASTNODETYPE_FUNC_DECL)
+    if (node->kind == MIDAST_NODE_FUNC_DECL)
         log_func_node(&node->func_decl, out, indent);
-    else if (node->type == MIDPAR_ASTNODETYPE_CLASS)
+    else if (node->kind == MIDAST_NODE_CLASS)
         log_class_node(&node->class_, out, indent);
-    else if (node->type == MIDPAR_ASTNODETYPE_NAMESPACE)
+    else if (node->kind == MIDAST_NODE_NAMESPACE)
         log_namespace_node(&node->nmspace, out, indent);
-    else if (node->type == MIDPAR_ASTNODETYPE_VAR_DECL_INST)
-        log_var_inst_node(&node->var_inst, out, indent);
-    else if (node->type == MIDPAR_ASTNODETYPE_RETURN)
+    else if (node->kind == MIDAST_NODE_VAR_DECL)
+        log_var_decl_node(&node->var_decl, out, indent);
+    else if (node->kind == MIDAST_NODE_RETURN)
         log_return_node(&node->ret, out, indent);
-    else if (node->type == MIDPAR_ASTNODETYPE_EXPR_STMT)
+    else if (node->kind == MIDAST_NODE_EXPR_STMT)
         log_expr_stmt_node(&node->expr_stmt, out, indent);
-    else if (node->type == MIDPAR_ASTNODETYPE_TMPLT)
+    else if (node->kind == MIDAST_NODE_TMPLT)
         log_tmplt_node(&node->tmplt, out, indent);
 }
 
-void midpar_log_ast(const struct midpar_AST *ast, FILE *out)
+void midpar_log_ast(const struct midast_AST *ast, FILE *out)
 {
     for (mid_isize i = 0; i < ast->root->root.len; ++i) {
-        const struct midpar_ASTNode *child = ast->root->root.arr[i];
+        const struct midast_Node *child = ast->root->root.arr[i];
         midpar_log_node(child, out, 0);
     }
 }

@@ -1,9 +1,9 @@
 #include "sema/class_lit.h"
+#include "ast/var_decl.h"
 #include "generics/dynarray.h"
 #include "ints.h"
 #include "literal.h"
 #include "mid_alloc.h"
-#include "parser/var_decl.h"
 #include "sema/class.h"
 #include "sema/type.h"
 #include <string.h>
@@ -15,7 +15,7 @@ void midsema_struct_lit_deinit(struct midsema_StructLit *self)
     free(self->dfields);
 }
 
-static struct midsema_StructLit alloc_struct_lit(struct midpar_Class *struct_,
+static struct midsema_StructLit alloc_struct_lit(struct midast_Class *struct_,
                                                  mid_isize n_dfields)
 {
     struct midsema_StructLit ret = {};
@@ -31,9 +31,9 @@ static struct midsema_StructLit alloc_struct_lit(struct midpar_Class *struct_,
     return ret;
 }
 
-struct midsema_StructLit midsema_alloc_struct_lit(struct midpar_Class *struct_)
+struct midsema_StructLit midsema_alloc_struct_lit(struct midast_Class *struct_)
 {
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
 
     struct midsema_StructLit ret = alloc_struct_lit(struct_, dfields.len);
@@ -61,9 +61,9 @@ midsema_copy_struct_lit(const struct midsema_StructLit *src)
 }
 
 struct midsema_StructLit
-midsema_constexpr_zero_init_struct(struct midpar_Class *struct_)
+midsema_constexpr_zero_init_struct(struct midast_Class *struct_)
 {
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
 
     struct midsema_StructLit val = alloc_struct_lit(struct_, dfields.len);
@@ -80,10 +80,9 @@ midsema_constexpr_zero_init_struct(struct midpar_Class *struct_)
 }
 
 struct midsema_UnionLit
-midsema_constexpr_zero_init_union(struct midpar_Class *union_)
+midsema_constexpr_zero_init_union(struct midast_Class *union_)
 {
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(union_);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(union_);
 
     struct midsema_UnionLit val = {.class_ = union_};
     if (dfields.len > 0) {
@@ -103,11 +102,11 @@ midsema_constexpr_zero_init_union(struct midpar_Class *union_)
 
 // default_to_zero                  - if true, any uninitialized fields will
 //                                    default to being zero initialized.
-static bool default_init_struct(struct midpar_Class *struct_,
+static bool default_init_struct(struct midast_Class *struct_,
                                 struct midsema_StructLit *out_val,
                                 bool default_to_zero)
 {
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonstatic_dfields(struct_);
 
     *out_val = alloc_struct_lit(struct_, dfields.len);
@@ -138,7 +137,7 @@ static bool default_init_struct(struct midpar_Class *struct_,
     return !failed;
 }
 
-bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
+bool midsema_constexpr_default_init_struct(struct midast_Class *struct_,
                                            struct midsema_StructLit *out_val)
 {
     return default_init_struct(struct_, out_val, false);
@@ -146,7 +145,7 @@ bool midsema_constexpr_default_init_struct(struct midpar_Class *struct_,
 
 // returns true on success, false on failure.
 // out_val        - can not be NULL
-bool midsema_constexpr_value_init_struct(struct midpar_Class *struct_,
+bool midsema_constexpr_value_init_struct(struct midast_Class *struct_,
                                          struct midsema_StructLit *out_val)
 {
     return default_init_struct(
@@ -158,7 +157,7 @@ struct midlit_Value *
 midsema_struct_lit_get_field(const struct midsema_StructLit *self,
                              const char *field)
 {
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonstatic_dfields(self->class_);
 
     mid_isize i;
@@ -177,7 +176,7 @@ midsema_struct_lit_get_field(const struct midsema_StructLit *self,
 const char *midsema_struct_lit_field_name(const struct midsema_StructLit *self,
                                           mid_isize field)
 {
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonstatic_dfields(self->class_);
     assert(field >= 0 && field < dfields.len);
 
@@ -197,7 +196,7 @@ void midsema_fprint_struct_lit_w_indent(FILE *out,
                                         const struct midsema_StructLit *self,
                                         int indent)
 {
-    struct midpar_VarDeclInstPVec dfields =
+    struct midast_VarDeclPVec dfields =
         midsema_class_nonstatic_dfields(self->class_);
 
     print_indent(out, indent);
@@ -299,14 +298,13 @@ midsema_copy_union_lit(const struct midsema_UnionLit *src)
 // default_to_zero                  - if true, the union will default to being
 //                                    zero initialized if the default ctor
 //                                    doesnt initialize it
-static bool default_init_union(struct midpar_Class *union_,
+static bool default_init_union(struct midast_Class *union_,
                                struct midsema_UnionLit *out_val,
                                bool default_to_zero)
 {
     *out_val = (struct midsema_UnionLit){.class_ = union_};
 
-    struct midpar_VarDeclInstPVec dfields =
-        midsema_class_nonstatic_dfields(union_);
+    struct midast_VarDeclPVec dfields = midsema_class_nonstatic_dfields(union_);
 
     bool failed = false;
     bool found_active_field = false;
@@ -349,13 +347,13 @@ static bool default_init_union(struct midpar_Class *union_,
     return !failed;
 }
 
-bool midsema_constexpr_default_init_union(struct midpar_Class *union_,
+bool midsema_constexpr_default_init_union(struct midast_Class *union_,
                                           struct midsema_UnionLit *out_val)
 {
     return default_init_union(union_, out_val, false);
 }
 
-bool midsema_constexpr_value_init_union(struct midpar_Class *union_,
+bool midsema_constexpr_value_init_union(struct midast_Class *union_,
                                         struct midsema_UnionLit *out_val)
 {
     return default_init_union(
