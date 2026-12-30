@@ -7,7 +7,8 @@
 extern "C" {
 #endif
 
-void midsema_dump_json(const struct midast_AST *ast, FILE *out);
+// logs in a C++-like format
+void midast_log(const struct midast_AST *ast, FILE *out);
 
 #ifdef __cplusplus
 }

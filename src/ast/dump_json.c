@@ -1,4 +1,4 @@
-#include "sema/dump_json.h"
+#include "ast/dump_json.h"
 #include "ast/ast.h"
 #include "ast/ast_vec.h"
 #include "ast/class.h"
@@ -776,7 +776,7 @@ static void dump_node(const struct midast_Node *node, int indent, FILE *out)
     }
 }
 
-void midsema_dump_json(const struct midast_AST *ast, FILE *out)
+void midast_dump_json(const struct midast_AST *ast, FILE *out)
 {
     dump_node_obj(ast->root, 0, out, true);
 }

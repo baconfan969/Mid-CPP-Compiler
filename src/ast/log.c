@@ -1,4 +1,4 @@
-#include "parser/ast_log.h"
+#include "ast/log.h"
 #include "ast/ast.h"
 #include "ast/class.h"
 #include "ast/expr.h"
@@ -21,7 +21,9 @@
 #include <stdio.h>
 #include <string.h>
 
-constexpr int indent_width = 4;
+static constexpr int indent_width = 4;
+
+static void log_node(const struct midast_Node *node, FILE *out, int indent);
 
 [[gnu::format(printf, 3, 4)]]
 static void log_w_indent(FILE *out, int indent, const char *fmt, ...)
@@ -344,7 +346,7 @@ static void log_func_node(const struct midast_FuncDecl *func, FILE *out,
 
     for (mid_isize i = 0; i < func->nodes.len; ++i) {
         const struct midast_Node *child = func->nodes.arr[i];
-        midpar_log_node(child, out, indent + 1);
+        log_node(child, out, indent + 1);
     }
 
     log_w_indent(out, indent, "}\n\n");
@@ -453,19 +455,19 @@ static void log_class_node(const struct midast_Class *class_, FILE *out,
     log_w_indent(out, indent, "public:\n");
     for (mid_isize i = 0; i < class_->pub_childs.len; ++i) {
         const struct midast_Node *child = class_->pub_childs.arr[i];
-        midpar_log_node(child, out, indent + 1);
+        log_node(child, out, indent + 1);
     }
 
     log_w_indent(out, indent, "private:\n");
     for (mid_isize i = 0; i < class_->priv_childs.len; ++i) {
         const struct midast_Node *child = class_->priv_childs.arr[i];
-        midpar_log_node(child, out, indent + 1);
+        log_node(child, out, indent + 1);
     }
 
     log_w_indent(out, indent, "protected:\n");
     for (mid_isize i = 0; i < class_->prot_childs.len; ++i) {
         const struct midast_Node *child = class_->prot_childs.arr[i];
-        midpar_log_node(child, out, indent + 1);
+        log_node(child, out, indent + 1);
     }
 
     log_w_indent(out, indent, "};\n");
@@ -494,7 +496,7 @@ static void log_namespace_node(const struct midast_Namespace *nmspace,
 
     for (mid_isize i = 0; i < nmspace->childs.len; ++i) {
         const struct midast_Node *child = nmspace->childs.arr[i];
-        midpar_log_node(child, out, indent);
+        log_node(child, out, indent);
     }
 
     log_w_indent(out, indent, "} // namespace %s\n\n", nmspace->name);
@@ -573,12 +575,12 @@ static void log_tmplt_node(const struct midast_Tmplt *tmplt, FILE *out,
     fprintf(out, "\n");
 
     if (tmplt->child)
-        midpar_log_node(tmplt->child, out, indent);
+        log_node(tmplt->child, out, indent);
 
     int next_indent = indent + 4;
     for (mid_isize i = 0; i < tmplt->insts.len; ++i) {
         log_w_indent(out, next_indent, "TEMPLATE INSTANCE:\n");
-        midpar_log_node(tmplt->insts.arr[i].inst, out, next_indent);
+        log_node(tmplt->insts.arr[i].inst, out, next_indent);
     }
 }
 
@@ -594,7 +596,7 @@ static void log_expr_stmt_node(const struct midast_ExprStmt *stmt, FILE *out,
     }
 }
 
-void midpar_log_node(const struct midast_Node *node, FILE *out, int indent)
+static void log_node(const struct midast_Node *node, FILE *out, int indent)
 {
     if (node->kind == MIDAST_NODE_FUNC_DECL)
         log_func_node(&node->func_decl, out, indent);
@@ -612,10 +614,10 @@ void midpar_log_node(const struct midast_Node *node, FILE *out, int indent)
         log_tmplt_node(&node->tmplt, out, indent);
 }
 
-void midpar_log_ast(const struct midast_AST *ast, FILE *out)
+void midast_log(const struct midast_AST *ast, FILE *out)
 {
     for (mid_isize i = 0; i < ast->root->root.len; ++i) {
         const struct midast_Node *child = ast->root->root.arr[i];
-        midpar_log_node(child, out, 0);
+        log_node(child, out, 0);
     }
 }

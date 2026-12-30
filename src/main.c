@@ -2,6 +2,8 @@
 // #include "cgllvm/name_mangle.h"
 #include "apfloat.h"
 #include "apint.h"
+#include "ast/dump_json.h"
+#include "ast/log.h"
 #include "cmd.h"
 #include "diag.h"
 #include "ints.h"
@@ -10,9 +12,7 @@
 #include "literal.h"
 #include "mid_alloc.h"
 #include "parser/ast.h"
-#include "parser/ast_log.h"
 #include "position.h"
-#include "sema/dump_json.h"
 #include "symbol.h"
 #include "types.h"
 #include <assert.h>
@@ -141,7 +141,7 @@ static void log_ast(const char *path, const struct midast_AST *ast)
         return;
     }
 
-    midpar_log_ast(ast, f);
+    midast_log(ast, f);
 
     fclose(f);
 }
@@ -191,7 +191,7 @@ int main(int argc, char **argv)
     if (midcmd_get_args()->ast_out)
         log_ast(midcmd_get_args()->ast_out, &ast);
     if (midcmd_get_args()->dump_ast)
-        midsema_dump_json(&ast, stdout);
+        midast_dump_json(&ast, stdout);
 
     /*
     test_mangling(&scope);

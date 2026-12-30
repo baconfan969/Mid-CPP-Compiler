@@ -9,10 +9,12 @@ add_library(mcppc-lib
     ast/ast.c
     ast/ast_vec.c
     ast/class.c
+    ast/dump_json.c
     ast/enum.c
     ast/expr.c
     ast/expr_kind.c
     ast/func_decl.c
+    ast/log.c
     ast/namespace.c
     ast/return.c
     ast/template.c
@@ -32,7 +34,6 @@ add_library(mcppc-lib
     lexer/tokenize.c
     literal.c
     parser/ast.c
-    parser/ast_log.c
     parser/class.c
     parser/decl.c
     parser/expr.c
@@ -47,7 +48,6 @@ add_library(mcppc-lib
     position.c
     sema/class.c
     sema/class_lit.c
-    sema/dump_json.c
     sema/expr.c
     sema/expr_eval.c
     sema/func.c
