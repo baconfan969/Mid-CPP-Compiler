@@ -13,6 +13,7 @@
 #include "parser/func_decl.h"
 #include "parser/namespace.h"
 #include "parser/return.h"
+#include "parser/scope.h"
 #include "parser/template.h"
 #include "parser/type.h"
 #include "parser/var_decl.h"
@@ -41,6 +42,9 @@ static midlex_TokenIter skip_typequals(midlex_TokenIter start)
 static bool is_ctor_start(midlex_TokenIter start,
                           const struct midast_Node *parent)
 {
+    if (midpar_is_scope_res(start))
+        start = midpar_skip_scope_res(start);
+
     if (start->type != MIDLEX_TOKENTYPE_IDENTIFIER)
         return false;
     if ((start + 1)->type != MIDLEX_TOKENTYPE_L_PAREN)
@@ -50,9 +54,20 @@ static bool is_ctor_start(midlex_TokenIter start,
     return !strcmp(start->ident, parent->class_.name);
 }
 
-static bool is_dtor_start(const struct midlex_Token *tok)
+static bool is_dtor_start(midlex_TokenIter start)
 {
-    return tok->type == MIDLEX_TOKENTYPE_BITWISE_NOT; // '~'
+    if (midpar_is_scope_res(start))
+        start = midpar_skip_scope_res(start);
+
+    return start->type == MIDLEX_TOKENTYPE_BITWISE_NOT; // '~'
+}
+
+static bool is_type_cast_overload_start(midlex_TokenIter start)
+{
+    if (midpar_is_scope_res(start))
+        start = midpar_skip_scope_res(start);
+
+    return start->type == MIDLEX_TOKENTYPE_OPERATOR;
 }
 
 static struct midast_Node *alloc_node(const struct midlex_Token *start,
@@ -93,17 +108,23 @@ void midpar_parse_node(struct midast_NodePVec *out, midlex_TokenIter start,
         node = alloc_node(start, parent, MIDAST_NODE_CLASS, allocs);
         end = midpar_parse_class(&node->class_, scope, start, flags.skip_def,
                                  allocs, diags);
-    } else if (flags.is_field && is_ctor_start(check_type, parent)) {
+    } else if (is_ctor_start(check_type, parent)) {
         LOG_NODE(printf("CTOR NODE\n"));
         node = alloc_node(start, parent, MIDAST_NODE_FUNC_DECL, allocs);
         end = midpar_parse_tor(&node->func_decl, start, scope, flags.skip_def,
                                allocs, diags);
         check_semi = !node->func_decl.has_def;
-    } else if (flags.is_field && is_dtor_start(check_type)) {
+    } else if (is_dtor_start(check_type)) {
         LOG_NODE(printf("DTOR NODE\n"));
         node = alloc_node(start, parent, MIDAST_NODE_FUNC_DECL, allocs);
         end = midpar_parse_tor(&node->func_decl, start, scope, flags.skip_def,
                                allocs, diags);
+        check_semi = !node->func_decl.has_def;
+    } else if (is_type_cast_overload_start(check_type)) {
+        LOG_NODE(printf("TYPE CAST OVERLOAD NODE\n"));
+        node = alloc_node(start, parent, MIDAST_NODE_FUNC_DECL, allocs);
+        end = midpar_parse_type_cast_overload(&node->func_decl, start, scope,
+                                              flags.skip_def, allocs, diags);
         check_semi = !node->func_decl.has_def;
     } else if (check_type->type == MIDLEX_TOKENTYPE_NAMESPACE) {
         LOG_NODE(printf("NAMESPACE NODE\n"));

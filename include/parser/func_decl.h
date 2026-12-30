@@ -3,7 +3,6 @@
 #include "ast/allocator.h"
 #include "ast/ast_vec.h"
 #include "ast/type.h"
-#include "ast/var_decl.h"
 #include "diag.h"
 #include "lexer/token.h"
 
@@ -36,6 +35,10 @@ midlex_TokenIter midpar_parse_tor(struct midast_FuncDecl *self,
                                   struct midsema_Scope *scope, bool skip_def,
                                   struct midast_Allocators *allocs,
                                   struct mid_DiagVec *diags);
+midlex_TokenIter midpar_parse_type_cast_overload(
+    struct midast_FuncDecl *self, midlex_TokenIter start,
+    struct midsema_Scope *scope, bool skip_def,
+    struct midast_Allocators *allocs, struct mid_DiagVec *diags);
 
 // returns the idx of the closing curly bracket or semicolon marking the end
 // of the function

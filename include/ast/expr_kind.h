@@ -120,6 +120,7 @@ enum midast_ExprKind {
 
     MIDAST_EXPR_FUNCTIONAL_CAST,
     MIDAST_EXPR_IMPLICIT_CTOR_CALL,
+    MIDAST_EXPR_TYPE_CAST_OVERLOAD,
 
     // can only appear in ctor memb init lists. stores the field in question in
     // node and stores the class's definition in info.extra_node.

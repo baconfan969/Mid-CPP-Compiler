@@ -37,6 +37,7 @@ bool midsema_func_is_copy_assign(const struct midast_FuncDecl *self);
 bool midsema_func_is_move_assign(const struct midast_FuncDecl *self);
 // one of the 6 special member functions
 bool midsema_func_is_special_memb_func(const struct midast_FuncDecl *self);
+bool midsema_func_is_type_cast_overload(const struct midast_FuncDecl *self);
 // ctors dont count
 bool midsema_func_takes_implicit_this(const struct midast_FuncDecl *self);
 struct midast_Type

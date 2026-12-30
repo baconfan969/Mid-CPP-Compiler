@@ -66,7 +66,10 @@ struct midast_FuncDecl {
     midlex_TokenIter def_start; // points to the left curly '{'
     int32_t ident_idx; // index of the identifier holding the function overload
                        // in the parent scope. -1 if there is no identifier
-    enum midast_ExprKind op_overload; // the operator that got overloaded
+    enum midast_ExprKind op_overload; // the operator that got overloaded.
+                                      // in the case of type cast overloads
+                                      // this field is set to
+                                      // MIDAST_EXPR_TYPE_CAST_OVERLOAD
     bool is_op_overload;
     bool has_def; // does this node hold the definition of the func?
     bool default_body_generated; // used by functions with with "= default;".

@@ -228,6 +228,9 @@ const char *midast_expr_kind_to_str(enum midast_ExprKind type)
     case MIDAST_EXPR_FUNCTIONAL_CAST:
         return "FUNCTIONAL_CAST";
 
+    case MIDAST_EXPR_TYPE_CAST_OVERLOAD:
+        return "TYPE_CAST_OVERLOAD";
+
     case MIDAST_EXPR_POSTFIX_INC:
         return "POSTFIX_INC";
 

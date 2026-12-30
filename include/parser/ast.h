@@ -16,6 +16,8 @@ struct midpar_ParseNodeFlags {
                    // parent is assumed to be the parent class.
 };
 
+// FIXME: prolly best to eventually make separate functions for parsing nodes
+//        in functions and classes.
 // out                      - every node that got parsed (there may be more
 //                            than one) gets appended.
 // skip_def                 - if true and the node has a

@@ -3556,7 +3556,7 @@ static void typecheck_return_to_type(struct midast_Return *self,
     }
 
     bool failed = false;
-    if (!midsema_type_is_ref(dest)) {
+    if (midsema_type_is_ref(dest)) {
         failed = !midsema_apply_implicit_ref_bind(
             dest, self->expr, dest->lv_ref, true, scope, allocs, diags);
     } else {

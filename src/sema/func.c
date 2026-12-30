@@ -376,3 +376,9 @@ bool midsema_func_is_out_of_line(const struct midast_FuncDecl *self)
 {
     return self->has_qualified_name;
 }
+
+bool midsema_func_is_type_cast_overload(const struct midast_FuncDecl *self)
+{
+    return self->is_op_overload &&
+           self->op_overload == MIDAST_EXPR_TYPE_CAST_OVERLOAD;
+}
