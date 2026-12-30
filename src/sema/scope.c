@@ -219,6 +219,9 @@ static struct midast_Class *get_this_class_from_func(
     struct midast_TypeDataQual *out_dquals, struct mid_DiagVec *diags)
 {
     const struct midast_FuncDecl *func = &func_scope->node->func_decl;
+    for (int i = 0; i < diags->len; ++i)
+        middiag_print(&diags->arr[i]);
+
     if (MIDAST_GET_ERR(func) || !midsema_func_is_method(func) ||
         func->ret.squals.is_static) {
         if (diags)
@@ -226,8 +229,7 @@ static struct midast_Class *get_this_class_from_func(
         return nullptr;
     }
 
-    assert(midast_func_parent(func)->type == MIDSEMA_SCOPETYPE_CLASS);
-    struct midast_Class *class_ = &midast_func_parent(func)->node->class_;
+    struct midast_Class *class_ = midsema_get_method_class(func);
 
     if (class_->is_closure)
         return get_this_class_from_closure(class_, out_dquals);
@@ -491,12 +493,18 @@ static bool are_func_decls_same(const struct midast_FuncDecl *a,
         return false;
     else if (a->is_op_overload && a->op_overload != b->op_overload)
         return false;
-    else if (!a->is_op_overload && strcmp(a->name, b->name))
+    else if (a->is_tor != b->is_tor)
+        return false;
+    else if (a->is_dtor != b->is_dtor)
         return false;
     else if (a->quals.is_const != b->quals.is_const ||
              a->quals.is_volatile != b->quals.is_volatile ||
              a->quals.lv_ref != b->quals.lv_ref ||
              a->quals.rv_ref != b->quals.rv_ref)
+        return false;
+
+    bool check_names = !a->is_op_overload && !a->is_tor;
+    if (check_names && strcmp(a->name, b->name))
         return false;
 
     return are_params_same(a, b);
@@ -505,10 +513,14 @@ static bool are_func_decls_same(const struct midast_FuncDecl *a,
 static bool are_idents_equiv(const struct midsema_Ident *a,
                              const struct midsema_Ident *b)
 {
-    if (!a->name || !b->name)
-        return false;
+    if (a->type == MIDSEMA_IDENTTYPE_FUNC &&
+        b->type == MIDSEMA_IDENTTYPE_FUNC) {
+        return are_func_decls_same(&a->decl->func_decl, &b->decl->func_decl);
+    }
 
-    if (strcmp(a->name, b->name))
+    if (!a->name != !b->name)
+        return false;
+    else if (a->name && strcmp(a->name, b->name))
         return false;
 
     if (a->type == MIDSEMA_IDENTTYPE_FUNC &&
@@ -543,16 +555,17 @@ find_ident_shallow(const struct midsema_Scope *scope,
                    const struct midsema_Ident *search)
 {
     for (mid_isize i = 0; i < scope->idents.len; ++i) {
-        auto ident = &scope->idents.arr[i];
+        struct midsema_Ident *ident = &scope->idents.arr[i];
         if (are_idents_equiv(ident, search))
             return ident;
     }
 
-    auto tmplt_ident = find_ident_in_child_tmplt_scopes(scope, search);
+    struct midsema_Ident *tmplt_ident =
+        find_ident_in_child_tmplt_scopes(scope, search);
     if (tmplt_ident)
         return tmplt_ident;
 
-    return NULL;
+    return nullptr;
 }
 
 struct midsema_Ident *midsema_add_ident(struct midsema_Scope *scope,
@@ -606,6 +619,67 @@ const char *midsema_scope_name(const struct midsema_Scope *scope)
     return name;
 }
 
+static void
+func_redeclaration_type_mismatch_err(const struct midast_FuncDecl *func,
+                                     const struct midast_FuncDecl *old,
+                                     struct mid_DiagVec *diags)
+{
+    const struct midlex_Token *tok = MIDAST_GET_START(func);
+
+    if (midsema_func_is_ctor(func)) {
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, tok,
+                                  "conflicting types for this constructor"));
+    } else if (midsema_func_is_dtor(func)) {
+        midgen_dynpush(diags, middiag_create_simple(
+                                  MIDDIAG_TYPE_ERROR, tok,
+                                  "conflicting types for this destructor"));
+    } else if (func->is_op_overload) {
+        midgen_dynpush(diags,
+                       middiag_create_simple(
+                           MIDDIAG_TYPE_ERROR, tok,
+                           "conflicting types for this operator overload"));
+    } else {
+        assert(func->name);
+        midgen_dynpush(
+            diags, middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                         "conflicting types for function '%s'",
+                                         func->name));
+    }
+
+    midgen_dynpush(diags, middiag_create_simple(
+                              MIDDIAG_TYPE_NOTE, MIDAST_GET_START(old),
+                              "the function was previously declared here"));
+}
+
+static struct mid_Diag
+out_of_line_func_no_previous_declaration(const struct midast_FuncDecl *func)
+{
+    const struct midlex_Token *tok = MIDAST_GET_START(func);
+
+    if (midsema_func_is_ctor(func)) {
+        return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                     "out-of-line constructor declaration "
+                                     "doesn't match any previous declarations");
+    } else if (midsema_func_is_dtor(func)) {
+        return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                     "out-of-line destructor declaration "
+                                     "doesn't match any previous declarations");
+    } else if (func->is_op_overload) {
+        return middiag_create_simple(
+            MIDDIAG_TYPE_ERROR, tok,
+            "out-of-line operator overload declaration "
+            "doesn't match any previous declarations");
+    } else {
+        assert(func->name);
+        return middiag_create_simple(
+            MIDDIAG_TYPE_ERROR, tok,
+            "out-of-line declaration of the function '%s' doesn't match nay "
+            "previous declarations",
+            func->name);
+    }
+}
+
 void midsema_add_func_to_scope(struct midsema_Scope *scope,
                                struct midast_FuncDecl *func, bool is_definition,
                                struct mid_DiagVec *diags)
@@ -622,12 +696,20 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
                    .type = type});
 
     if (old) {
+        if (diags &&
+            !midsema_funcs_have_same_type(func, &old->decl->func_decl)) {
+            func_redeclaration_type_mismatch_err(func, &old->decl->func_decl,
+                                                 diags);
+        }
+
         if (is_definition && old->def) {
-            midgen_dynpush(diags, middiag_ident_redefined_err(
-                                      func->name, MIDAST_GET_START(func)));
-            midgen_dynpush(diags, middiag_ident_defined_here_note(
-                                      func->name, old->def->start));
-        } else {
+            if (diags) {
+                midgen_dynpush(diags, middiag_ident_redefined_err(
+                                          func->name, MIDAST_GET_START(func)));
+                midgen_dynpush(diags, middiag_ident_defined_here_note(
+                                          func->name, old->def->start));
+            }
+        } else if (is_definition) {
             old->def = MIDAST_GET_NODE(func);
         }
         // if old isnt in the same scope as func then we're screwed
@@ -635,9 +717,10 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
         func->ident_idx = old - scope->idents.arr;
     } else {
         // qualified names have to refer to an existing identifier
-        if (func->has_qualified_name && diags)
-            midgen_dynpush(diags, middiag_ident_undeclared_err(
-                                      func->name, MIDAST_GET_START(func)));
+        if (func->has_qualified_name && diags) {
+            midgen_dynpush(diags,
+                           out_of_line_func_no_previous_declaration(func));
+        }
         func->ident_idx = scope->idents.len - 1;
 
         struct midsema_Ident *new = &scope->idents.arr[func->ident_idx];

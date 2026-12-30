@@ -51,6 +51,9 @@ enum midast_ExprValueCat
 midsema_func_ret_val_cat(const struct midast_FuncDecl *self);
 void midsema_register_default_args(struct midast_FuncDecl *self,
                                    struct mid_DiagVec *diags);
+bool midsema_funcs_have_same_type(const struct midast_FuncDecl *a,
+                                  const struct midast_FuncDecl *b);
+bool midsema_func_is_out_of_line(const struct midast_FuncDecl *self);
 
 #ifdef __cplusplus
 }

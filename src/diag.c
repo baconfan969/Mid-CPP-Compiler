@@ -1,6 +1,7 @@
 #include "diag.h"
 #include "ast/ast.h"
 #include "ast/class.h"
+#include "ast/func_decl.h"
 #include "cmd.h"
 #include "ints.h"
 #include "lexer/token.h"
@@ -185,6 +186,81 @@ struct mid_Diag middiag_using_this_func_note(const struct midast_FuncDecl *func)
         .msg = midcmd_fmt_to_str("using %s declared here", kind),
         .type = MIDDIAG_TYPE_NOTE,
     };
+}
+
+// creates a "function <something>" diagnostic
+// msg                      - the type of thing we're noting happened here,
+//                            for example: "declared here" or "redeclared".
+// prefix                   - optional, prefixes the message with another str.
+static struct mid_Diag func_diag(enum middiag_Type type,
+                                 const struct midast_FuncDecl *func,
+                                 const char *prefix, const char *msg)
+{
+    const struct midlex_Token *tok = MIDAST_GET_START(func);
+
+    if (midsema_func_is_copy_ctor(func)) {
+        if (prefix)
+            return middiag_create_simple(type, tok, "%s copy constructor %s",
+                                         prefix, msg);
+        else
+            return middiag_create_simple(type, tok, "copy constructor %s", msg);
+    } else if (midsema_func_is_move_ctor(func)) {
+        if (prefix)
+            return middiag_create_simple(type, tok, "%s move constructor %s",
+                                         prefix, msg);
+        else
+            return middiag_create_simple(type, tok, "move constructor %s", msg);
+    } else if (midsema_func_is_ctor(func)) {
+        if (prefix)
+            return middiag_create_simple(type, tok, "%s constructor %s", prefix,
+                                         msg);
+        else
+            return middiag_create_simple(type, tok, "constructor %s", msg);
+    } else if (midsema_func_is_dtor(func)) {
+        if (prefix)
+            return middiag_create_simple(type, tok, "%s destructor %s", prefix,
+                                         msg);
+        else
+            return middiag_create_simple(type, tok, "destructor %s", msg);
+    } else if (func->is_op_overload) {
+        if (prefix)
+            return middiag_create_simple(type, tok, "%s operator overload %s",
+                                         prefix, msg);
+        else
+            return middiag_create_simple(type, tok, "operator overload %s",
+                                         msg);
+    } else {
+        if (prefix)
+            return middiag_create_simple(type, tok, "%s function '%s' %s",
+                                         prefix, func->name, msg);
+        else
+            return middiag_create_simple(type, tok, "function '%s' %s",
+                                         func->name, msg);
+    }
+}
+
+struct mid_Diag
+middiag_func_declared_here_note(const struct midast_FuncDecl *func)
+{
+    return func_diag(MIDDIAG_TYPE_NOTE, func, nullptr, "declared here");
+}
+
+struct mid_Diag
+middiag_func_defined_here_note(const struct midast_FuncDecl *func)
+{
+    return func_diag(MIDDIAG_TYPE_NOTE, func, nullptr, "defined here");
+}
+
+struct mid_Diag middiag_func_redefined_err(const struct midast_FuncDecl *func)
+{
+    return func_diag(MIDDIAG_TYPE_ERROR, func, nullptr, "redefined");
+}
+
+struct mid_Diag
+middiag_implicitly_decl_func_redefined_err(const struct midast_FuncDecl *func)
+{
+    return func_diag(MIDDIAG_TYPE_ERROR, func, "implicitly declared",
+                     "redefined");
 }
 
 const char *middiag_warn_flag_to_str(enum middiag_WarnFlag flag)

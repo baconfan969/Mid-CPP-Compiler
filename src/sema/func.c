@@ -9,6 +9,7 @@
 #include "ints.h"
 #include "sema/class.h"
 #include "sema/ident.h"
+#include "sema/scope.h"
 #include "sema/type.h"
 #include "sema/typecheck.h"
 
@@ -73,7 +74,9 @@ midsema_func_decl_constexpr_suitability(const struct midast_FuncDecl *self)
 
 bool midsema_func_is_method(const struct midast_FuncDecl *self)
 {
-    return midast_func_parent(self)->type == MIDSEMA_SCOPETYPE_CLASS;
+    // in case the func has been declared out-of-line, we check its identifier's
+    // parent instead of the scope it itself is placed in.
+    return midast_func_ident(self)->parent->type == MIDSEMA_SCOPETYPE_CLASS;
 }
 
 bool midsema_func_is_ctor(const struct midast_FuncDecl *self)
@@ -264,7 +267,9 @@ midsema_get_func_definition(const struct midast_FuncDecl *self)
 struct midast_Class *
 midsema_get_method_class(const struct midast_FuncDecl *self)
 {
-    struct midsema_Scope *parent = midast_func_parent(self);
+    // check the identifier's parent instead of the declaration's parent in case
+    // the func has been redeclared out-of-line
+    struct midsema_Scope *parent = midast_func_ident(self)->parent;
     assert(parent->node->kind == MIDAST_NODE_CLASS);
 
     return &parent->node->class_;
@@ -336,4 +341,38 @@ void midsema_register_default_args(struct midast_FuncDecl *self,
                                   self->name));
         MIDAST_GET_ERR(self) = true;
     }
+}
+
+bool midsema_funcs_have_same_type(const struct midast_FuncDecl *a,
+                                  const struct midast_FuncDecl *b)
+{
+    if (a->quals.is_constexpr != b->quals.is_constexpr)
+        return false;
+    if (a->variadic != b->variadic)
+        return false;
+    if (a->quals.is_const != b->quals.is_const)
+        return false;
+    if (a->quals.is_volatile != b->quals.is_volatile)
+        return false;
+    if (a->quals.lv_ref != b->quals.lv_ref)
+        return false;
+    if (a->quals.rv_ref != b->quals.rv_ref)
+        return false;
+    if (a->params.len != b->params.len)
+        return false;
+
+    if (!midsema_types_are_same(&a->ret, &b->ret))
+        return false;
+
+    for (mid_isize i = 0; i < a->params.len; ++i) {
+        if (!midsema_types_are_same(&a->ret, &b->ret))
+            return false;
+    }
+
+    return true;
+}
+
+bool midsema_func_is_out_of_line(const struct midast_FuncDecl *self)
+{
+    return self->has_qualified_name;
 }

@@ -1,6 +1,7 @@
 #include "parser/type.h"
 #include "apint.h"
 #include "ast/allocator.h"
+#include "ast/type.h"
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "lexer/token.h"
@@ -380,17 +381,19 @@ struct midast_Type midpar_parse_type_base(midlex_TokenIter start,
     // this could definitely be written way better
 
     // point to the token holding the modifier
-    midlex_TokenIter is_signed = NULL;
-    midlex_TokenIter is_unsigned = NULL;
-    midlex_TokenIter is_short = NULL;
-    midlex_TokenIter is_long = NULL;
-    midlex_TokenIter is_longlong = NULL;
+    midlex_TokenIter is_signed = nullptr;
+    midlex_TokenIter is_unsigned = nullptr;
+    midlex_TokenIter is_short = nullptr;
+    midlex_TokenIter is_long = nullptr;
+    midlex_TokenIter is_longlong = nullptr;
 
     struct midast_TypeDataQual dquals = {};
     struct midast_TypeStorQual squals = {};
 
     bool spec_is_typedef = false;
     bool missing_spec = true;
+
+    // FIXME: organize this better
 
     for (; midlex_is_typequal(i->type) || midlex_is_funcqual(i->type) ||
            midlex_is_typemod(i->type) || tok_is_type_spec(scope, i) ||
@@ -431,12 +434,18 @@ struct midast_Type midpar_parse_type_base(midlex_TokenIter start,
         } else if (missing_spec) {
             missing_spec = false;
             if (midpar_is_scope_res(i)) {
-                const struct midsema_Ident *ident =
+                struct midpar_ScopeResResult scope_res =
                     midpar_parse_scope_res(i, &i, scope, diags);
-                if (!ident)
+
+                if (scope_res.failed) {
                     ret = midast_create_unknown_type();
-                else
-                    ret = type_name_type(i, &i, ident, allocs, diags);
+                } else if (scope_res.is_operator) {
+                    midgen_dynpush(
+                        diags, middiag_expected_token_err("identifier", i - 1));
+                    ret = midast_create_unknown_type();
+                } else {
+                    ret = type_name_type(i, &i, scope_res.ident, allocs, diags);
+                }
                 --i;
             } else if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
                 const struct midsema_Ident *ident =
@@ -824,6 +833,7 @@ static void parse_decl_part_loop(midlex_TokenIter start,
         }
     } else {
         if (i->type == MIDLEX_TOKENTYPE_IDENTIFIER ||
+            i->type == MIDLEX_TOKENTYPE_OPERATOR ||
             i->type == MIDLEX_TOKENTYPE_SCOPE_RES) {
             if (out_declname)
                 *out_declname = i;
@@ -940,15 +950,13 @@ bool midpar_valid_type_start(midlex_TokenIter tok,
         return true;
 
     if (midpar_is_scope_res(tok)) {
-        struct mid_DiagVec tmp = {};
         midlex_TokenIter ident_end;
-        const struct midsema_Ident *ident =
-            midpar_parse_scope_res(tok, &ident_end, scope, &tmp);
-        midgen_dyndeinit(&tmp);
+        struct midpar_ScopeResResult scope_res =
+            midpar_parse_scope_res(tok, &ident_end, scope, nullptr);
 
-        if (!ident)
+        if (scope_res.failed || scope_res.is_operator)
             return false;
-        return midsema_ident_is_type_name(ident->type);
+        return midsema_ident_is_type_name(scope_res.ident->type);
     } else if (tok->type == MIDLEX_TOKENTYPE_IDENTIFIER) {
         return midsema_is_type_name(scope, tok->ident);
     } else {

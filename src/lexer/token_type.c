@@ -390,6 +390,9 @@ const char *midlex_tok_type_to_str(enum midlex_TokenType type)
     case MIDLEX_TOKENTYPE_EXPLICIT:
         return "EXPLICIT";
 
+    case MIDLEX_TOKENTYPE_OPERATOR:
+        return "OPERATOR";
+
     case MIDLEX_TOKENTYPE_TEMPLATE:
         return "TEMPLATE";
 

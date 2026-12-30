@@ -310,13 +310,12 @@ static bool valid_this_arg(const struct midast_FuncDecl *func,
 {
     assert(midsema_func_takes_implicit_this(func));
 
-    if (arg->ret.spec != MIDAST_TYPESPEC_STRUCT &&
-        arg->ret.spec != MIDAST_TYPESPEC_UNION)
+    if (!midsema_type_is_class(&arg->ret))
         return false;
-    if (midsema_n_indir(&arg->ret) > 0)
-        return false;
-    if (midsema_deref_identptr(&func->ret.named)->class_info.def_scope !=
-        midast_func_parent(func))
+    // since func should already be in the class's definition we can just
+    // compare the ptr to func's class to the arg's class's definition
+    if (&midsema_deref_identptr(&arg->ret.named)->def->class_ !=
+        midsema_get_method_class(func))
         return false;
     if (arg->ret.dquals.arr[0].is_const && !func->quals.is_const)
         return false;

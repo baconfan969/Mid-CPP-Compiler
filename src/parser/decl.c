@@ -191,48 +191,35 @@ static enum DeclKind params_decl_kind(midlex_TokenIter lparen,
     return DECL_KIND_AMBIGUOUS;
 }
 
-// out_is_func              - if the name is unambiguous, this is set to true if
-//                            the decl is a func and false if its a var.
-//                            otherwise its unitialized.
-bool is_name_ambig(midlex_TokenIter name_start, struct midsema_Scope *scope,
-                   struct midsema_Scope **out_res_scope, bool *out_is_func,
-                   struct mid_DiagVec *diags)
+enum DeclKind name_decl_kind(midlex_TokenIter name_start,
+                             struct midsema_Scope *scope,
+                             struct midsema_Scope **out_res_scope,
+                             struct mid_DiagVec *diags)
 {
     if (out_res_scope)
         *out_res_scope = scope;
 
-    if (name_start && midpar_is_scope_res(name_start)) {
-        const struct midsema_Ident *ident =
+    if (!name_start) {
+        // a function must have a name
+        return DECL_KIND_VAR;
+    } else if (name_start->type == MIDLEX_TOKENTYPE_OPERATOR) {
+        return DECL_KIND_FUNC;
+    } else if (name_start && midpar_is_scope_res(name_start)) {
+        struct midpar_ScopeResResult res =
             midpar_parse_scope_res(name_start, nullptr, scope, diags);
-        if (!ident) {
-            if (out_is_func)
-                *out_is_func = false;
-            return false;
-        }
+        if (res.failed)
+            return DECL_KIND_AMBIGUOUS;
+
+        if (res.is_operator)
+            return DECL_KIND_FUNC;
 
         if (out_res_scope)
-            *out_res_scope = ident->parent;
-
-        if (!strcmp(ident->name, "operator")) {
-            if (out_is_func)
-                *out_is_func = true;
-            return false;
-        }
-    } else if (name_start) {
-        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
-        if (!strcmp(name_start->ident, "operator")) {
-            if (out_is_func)
-                *out_is_func = true;
-            return false;
-        }
+            *out_res_scope = res.ident->parent;
+        return DECL_KIND_AMBIGUOUS;
     } else {
-        // a function must have a name
-        if (out_is_func)
-            *out_is_func = false;
-        return false;
+        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
+        return DECL_KIND_AMBIGUOUS;
     }
-
-    return true;
 }
 
 static bool decl_is_func_impl(midlex_TokenIter start,
@@ -251,8 +238,12 @@ static bool decl_is_func_impl(midlex_TokenIter start,
         start, &type_end, scope, &name_start, false, allocs, diags);
 
     struct midsema_Scope *res_scope;
-    if (!is_name_ambig(name_start, scope, &res_scope, &ret, diags))
+    enum DeclKind name_decl =
+        name_decl_kind(name_start, scope, &res_scope, diags);
+    if (name_decl != DECL_KIND_AMBIGUOUS) {
+        ret = name_decl == DECL_KIND_FUNC;
         goto end;
+    }
 
     if (type_end->type != MIDLEX_TOKENTYPE_L_PAREN) {
         ret = false;

@@ -1,6 +1,7 @@
 #include "parser/var_decl.h"
 #include "ast/allocator.h"
 #include "ast/ast_vec.h"
+#include "ast/var_decl.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -167,6 +168,42 @@ static bool var_is_initialized(const struct midast_VarDecl *var)
     return var->uses_init_list || var->init.expr;
 }
 
+static void parse_var_qual_name(struct midast_VarDecl *self,
+                                midlex_TokenIter name_start,
+                                struct midsema_Scope *scope,
+                                struct mid_DiagVec *diags)
+{
+    midlex_TokenIter res_end;
+    struct midpar_ScopeResResult res =
+        midpar_parse_scope_res(name_start, &res_end, scope, diags);
+
+    if (res.failed) {
+        return;
+    } else if (res.is_operator) {
+        midgen_dynpush(diags,
+                       middiag_expected_token_err("identifier", res_end));
+        return;
+    }
+
+    self->ident = midsema_create_identptr(res.ident);
+    self->name = res.ident->name;
+
+    // FIXME: do proper checks to determine if declaring the variable is legal
+
+    if (!ident_matches_type(res.ident, &self->type)) {
+        midgen_dynpush(
+            diags, var_redeclared_w_type_mismatch_err(
+                       res.ident->name, &self->type, MIDAST_GET_START(self)));
+        midgen_dynpush(diags, middiag_ident_declared_here_note(
+                                  res.ident->name, res.ident->decl->start));
+    } else if (res.ident && var_is_initialized(&res.ident->def->var_decl)) {
+        midgen_dynpush(diags, middiag_ident_redefined_err(
+                                  self->name, MIDAST_GET_START(self)));
+        midgen_dynpush(diags, middiag_ident_declared_here_note(
+                                  res.ident->name, res.ident->decl->start));
+    }
+}
+
 // returns whether or not the identifier is qualified
 static bool parse_var_name(struct midast_VarDecl *self,
                            midlex_TokenIter name_start, bool add_to_scope,
@@ -175,28 +212,15 @@ static bool parse_var_name(struct midast_VarDecl *self,
 {
     bool qualified = false;
 
-    if (name_start && midpar_is_scope_res(name_start)) {
+    if (!name_start) {
+        self->name = nullptr;
+        if (add_to_scope)
+            assert(!midsema_add_var_to_scope(self, scope));
+    } else if (midpar_is_scope_res(name_start)) {
         qualified = true;
 
-        struct midsema_Ident *ident =
-            midpar_parse_scope_res(name_start, nullptr, scope, diags);
-        self->ident = midsema_create_identptr(ident);
-        if (ident)
-            self->name = ident->name;
-
-        if (ident && !ident_matches_type(ident, &self->type)) {
-            midgen_dynpush(
-                diags, var_redeclared_w_type_mismatch_err(
-                           ident->name, &self->type, MIDAST_GET_START(self)));
-            midgen_dynpush(diags, middiag_ident_declared_here_note(
-                                      ident->name, ident->decl->start));
-        } else if (ident && var_is_initialized(&ident->def->var_decl)) {
-            midgen_dynpush(diags, middiag_ident_redefined_err(
-                                      self->name, MIDAST_GET_START(self)));
-            midgen_dynpush(diags, middiag_ident_declared_here_note(
-                                      ident->name, ident->decl->start));
-        }
-    } else if (name_start) {
+        parse_var_qual_name(self, name_start, scope, diags);
+    } else {
         assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
 
         self->name = name_start->ident;
@@ -207,10 +231,6 @@ static bool parse_var_name(struct midast_VarDecl *self,
             midgen_dynpush(diags, middiag_ident_declared_here_note(
                                       self->name, prev->decl->start));
         }
-    } else {
-        self->name = nullptr;
-        if (add_to_scope)
-            assert(!midsema_add_var_to_scope(self, scope));
     }
 
     if (midsema_type_is_void(&self->type) && self->name) {

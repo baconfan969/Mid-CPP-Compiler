@@ -26,12 +26,12 @@ struct midcmd_Args {
     struct midcmd_FPUArgs fpu;
 
     const char *src;
-    const char *ast_out;
     const char *asm_out;
 
     bool log_tokens;
     bool log_symbols;
-    bool dump_ast;
+    bool log_ast;       // if true, dump the ast using midast_log
+    bool dump_ast_json; // if true, dump the ast using midast_dump_json
 
     int max_constexpr_recursion;
     int32_t max_constexpr_steps;

@@ -23,17 +23,18 @@ static void print_help_menu(void)
     printf("\t-W, -Wno\t\tEnable or disable warnings respectively\n");
     printf("\t-std=<version>, --std=<version>\t\tWhich ISO C++ version to "
            "target. Currently the only supported target is ISO C++11\n");
-    printf("\t--ast <file>\t\tLog the AST of the compilation unit to a file in "
-           "an easy to read format\n");
+    printf("\t--ast\t\tLog the contents of the AST in an easily readable "
+           "format\n");
     printf("\t-ast-dump\t\tDump the contents of the AST in JSON\n");
     printf("\t--log-tokens\t\tLog a list of every token in the compilation "
            "unit\n");
     printf("\t--log-symbols\t\tLog a list of every symbol in the compilation "
            "unit\n");
     printf("\t-fset-rounding-mode=<mode>\t\tTells the compiler to assume a "
-           "specific rounding mode. Valid modes are nearest-ties-even, "
-           "nearest-ties-away, down, up and towards-zero. By default the "
-           "compiler assumes nearest-ties-even is selected\n");
+           "specific rounding mode. Valid modes are \"nearest-ties-even\", "
+           "\"nearest-ties-away\", \"down\", \"up\" and \"towards-zero\". By "
+           "default the "
+           "compiler assumes \"nearest-ties-even\" is selected\n");
     printf("\t-fconstexpr-depth=<num>\t\tMaximum allowed recursion depth "
            "within a constant expression\n");
     printf("\t-fconstexpr-steps=<num>\t\tMaximum allowed number of evaluation "
@@ -273,13 +274,13 @@ void midcmd_init_args(int argc, const char *const *argv)
         else if (!strcmp(argv[i], "-pedantic"))
             enable_warning_flag(&cmd_args, MIDDIAG_WARN_PEDANTIC_GENERIC);
         else if (!strcmp(argv[i], "--ast"))
-            cmd_args.ast_out = argv[++i];
+            cmd_args.log_ast = true;
         else if (!strcmp(argv[i], "--log-tokens"))
             cmd_args.log_tokens = true;
         else if (!strcmp(argv[i], "--log-symbols"))
             cmd_args.log_symbols = true;
         else if (!strcmp(argv[i], "-ast-dump"))
-            cmd_args.dump_ast = true;
+            cmd_args.dump_ast_json = true;
         else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help"))
             help = true;
         else if (read_arg_with_eq(&cmd_args, argv[i]))

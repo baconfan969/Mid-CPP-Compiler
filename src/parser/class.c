@@ -110,13 +110,18 @@ static midlex_TokenIter parse_class_entry(struct midast_Class *self,
     midlex_TokenIter end = name_start + 1;
 
     if (midpar_is_scope_res(name_start)) {
-        self->ident = midsema_create_identptr(
-            midpar_parse_scope_res(name_start, &end, parent_scope, diags));
+        struct midpar_ScopeResResult scope_res =
+            midpar_parse_scope_res(name_start, &end, parent_scope, diags);
 
-        if (!midsema_is_identptr_null(&self->ident))
-            self->name = midsema_deref_identptr(&self->ident)->name;
-        else
+        if (scope_res.failed) {
             add_class_to_scope(parent_scope, self);
+        } else if (scope_res.is_operator) {
+            midgen_dynpush(diags,
+                           middiag_expected_token_err("identifier", end));
+            add_class_to_scope(parent_scope, self);
+        } else {
+            self->ident = midsema_create_identptr(scope_res.ident);
+        }
     } else {
         assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
 

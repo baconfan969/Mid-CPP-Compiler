@@ -1,5 +1,6 @@
 #include "parser/func_decl.h"
 #include "ast/allocator.h"
+#include "ast/ast.h"
 #include "ast/ast_vec.h"
 #include "ast/expr_kind.h"
 #include "diag.h"
@@ -8,7 +9,6 @@
 #include "ints.h"
 #include "lexer/token.h"
 #include "lexer/token_type.h"
-#include "macros.h"
 #include "parser/ast.h"
 #include "parser/expr.h"
 #include "parser/find_twin.h"
@@ -277,22 +277,6 @@ parse_trailing_func_quals(midlex_TokenIter start,
     return i;
 }
 
-static void add_func_def(struct midast_FuncDecl *func,
-                         struct mid_DiagVec *diags)
-{
-    struct midsema_Ident *ident = midast_func_ident(func);
-    if (!ident)
-        return;
-
-    if (ident->def) {
-        midgen_dynpush(diags, middiag_ident_redefined_err(
-                                  func->name, MIDAST_GET_START(func)));
-        midgen_dynpush(diags, middiag_ident_defined_here_note(
-                                  func->name, ident->def->start));
-    }
-    ident->def = MIDAST_GET_NODE(func);
-}
-
 // definition specifiers are one of the following:
 //      = default, = delete, = 0
 // self                         - optional
@@ -335,7 +319,6 @@ midlex_TokenIter midpar_parse_func_body(struct midast_FuncDecl *self,
                                         struct midast_Allocators *allocs,
                                         struct mid_DiagVec *diags)
 {
-    add_func_def(self, diags);
     struct midsema_Scope *def = midsema_setup_func_def_scope(self, allocs);
 
     if (start->type == MIDLEX_TOKENTYPE_ASSIGN) {
@@ -544,6 +527,16 @@ static enum midast_ExprKind parse_operator_overload(midlex_TokenIter op,
     }
 }
 
+static void make_op_overload(struct midast_FuncDecl *self, midlex_TokenIter op,
+                             midlex_TokenIter *out_end,
+                             struct mid_DiagVec *diags)
+{
+    self->is_op_overload = true;
+    self->op_overload = parse_operator_overload(op, out_end, diags);
+    if (self->op_overload == MIDAST_EXPR_INVALID)
+        MIDAST_GET_ERR(self) = true;
+}
+
 // out_res_scope                - gets set to the scope the function is in
 static midlex_TokenIter parse_func_type(struct midast_FuncDecl *self,
                                         midlex_TokenIter start,
@@ -560,31 +553,31 @@ static midlex_TokenIter parse_func_type(struct midast_FuncDecl *self,
     if (out_res_scope)
         *out_res_scope = parent_scope;
 
-    if (name_start && midpar_is_scope_res(name_start)) {
-        const struct midsema_Ident *ident =
-            midpar_parse_scope_res(name_start, nullptr, parent_scope, diags);
-
-        if (ident) {
-            self->name = ident->name;
-            if (out_res_scope)
-                *out_res_scope = ident->parent;
-            self->has_qualified_name = true;
-        } else {
-            MIDAST_GET_ERR(self) = true;
-        }
-    } else if (name_start) {
-        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
-        self->name = name_start->ident;
-    } else {
+    if (!name_start) {
         midgen_dynpush(diags, middiag_expected_token_err("identifier", start));
         MIDAST_GET_ERR(self) = true;
-    }
+    } else if (name_start->type == MIDLEX_TOKENTYPE_OPERATOR) {
+        make_op_overload(self, type_end, &type_end, diags);
+    } else if (midpar_is_scope_res(name_start)) {
+        struct midpar_ScopeResResult scope_res =
+            midpar_parse_scope_res(name_start, &type_end, parent_scope, diags);
 
-    if (self->name && !strcmp(self->name, "operator")) {
-        self->is_op_overload = true;
-        self->op_overload = parse_operator_overload(type_end, &type_end, diags);
-        if (self->op_overload == MIDAST_EXPR_INVALID)
+        if (scope_res.failed) {
             MIDAST_GET_ERR(self) = true;
+        } else if (scope_res.is_operator) {
+            if (out_res_scope)
+                *out_res_scope = scope_res.parent;
+            self->has_qualified_name = true;
+            make_op_overload(self, type_end, &type_end, diags);
+        } else {
+            if (out_res_scope)
+                *out_res_scope = scope_res.ident->parent;
+            self->name = scope_res.ident->name;
+            self->has_qualified_name = true;
+        }
+    } else {
+        assert(name_start->type == MIDLEX_TOKENTYPE_IDENTIFIER);
+        self->name = name_start->ident;
     }
 
     return type_end;
@@ -614,17 +607,18 @@ static midlex_TokenIter parse_tor_type(struct midast_FuncDecl *self,
     midlex_TokenIter end = start + 1;
 
     if (midpar_is_scope_res(start)) {
-        const struct midsema_Ident *ident =
+        struct midpar_ScopeResResult scope_res =
             midpar_parse_scope_res(start, &end, parent_scope, diags);
         self->has_qualified_name = true;
 
-        // FIXME: log errors instead of crashing
-        assert(ident);
-        assert(ident->type == MIDSEMA_IDENTTYPE_FUNC);
-        assert(ident->parent->type == MIDSEMA_SCOPETYPE_CLASS);
+        // we shouldn't have ever gotten here unless this is known to be a tor
+        assert(!scope_res.is_operator);
+        assert(scope_res.ident);
+        assert(scope_res.ident->type == MIDSEMA_IDENTTYPE_FUNC);
+        assert(scope_res.ident->parent->type == MIDSEMA_SCOPETYPE_CLASS);
 
-        self->is_dtor = ident->decl->func_decl.is_dtor;
-        class_ = &ident->parent->node->class_;
+        self->is_dtor = scope_res.ident->decl->func_decl.is_dtor;
+        class_ = &scope_res.ident->parent->node->class_;
     } else {
         midlex_TokenIter name = start;
         if (start->type == MIDLEX_TOKENTYPE_BITWISE_NOT) {
@@ -717,6 +711,27 @@ static void get_func_quals_from_ret(struct midast_FuncQuals *quals,
     quals->is_explicit = ret->squals.is_explicit;
 }
 
+static void add_func_def(struct midast_FuncDecl *func,
+                         struct mid_DiagVec *diags)
+{
+    struct midsema_Ident *ident = midast_func_ident(func);
+    if (!ident)
+        return;
+
+    if (ident->def) {
+        if (ident->def->is_implicit) {
+            midgen_dynpush(diags,
+                           middiag_implicitly_decl_func_redefined_err(func));
+        } else {
+            midgen_dynpush(diags, middiag_func_redefined_err(func));
+            midgen_dynpush(diags, middiag_create_simple(MIDDIAG_TYPE_NOTE,
+                                                        ident->def->start,
+                                                        "defined here"));
+        }
+    }
+    ident->def = MIDAST_GET_NODE(func);
+}
+
 midlex_TokenIter midpar_parse_func_decl(struct midast_FuncDecl *self,
                                         midlex_TokenIter start,
                                         struct midsema_Scope *parent_scope,
@@ -732,8 +747,10 @@ midlex_TokenIter midpar_parse_func_decl(struct midast_FuncDecl *self,
 
     get_func_quals_from_ret(&self->quals, &self->ret);
 
-    if (type_end->type != MIDLEX_TOKENTYPE_L_PAREN)
-        MID_CRASH("function missing left paren");
+    if (type_end->type != MIDLEX_TOKENTYPE_L_PAREN) {
+        midgen_dynpush(diags, middiag_expected_token_err("'('", type_end - 1));
+        return type_end;
+    }
 
     self->param_scope = midsema_create_scope(res, MIDAST_GET_NODE(self), allocs,
                                              MIDSEMA_SCOPETYPE_FUNC_PARAMS);
@@ -752,13 +769,17 @@ midlex_TokenIter midpar_parse_func_decl(struct midast_FuncDecl *self,
     midsema_add_func_to_scope(res, self, false, diags);
     midsema_register_default_args(self, diags);
 
+    self->has_def = valid_body_start(body_start);
+    if (self->has_def) {
+        self->def_start = body_start;
+        add_func_def(self, diags);
+    }
+
     if (!skip_def)
         midsema_typecheck_func_decl(self, diags);
 
-    if (!valid_body_start(body_start))
+    if (!self->has_def)
         return body_start;
-    self->def_start = body_start;
-    self->has_def = true;
 
     if (skip_def) {
         return skip_func_body(body_start);
@@ -781,8 +802,13 @@ midpar_parse_tor(struct midast_FuncDecl *self, midlex_TokenIter start,
     struct midast_Class *class_;
     midlex_TokenIter lparen =
         parse_tor_type(self, type_start, &class_, parent_scope, diags);
+    if (lparen->type != MIDLEX_TOKENTYPE_L_PAREN) {
+        midgen_dynpush(diags, middiag_expected_token_err("'('", lparen - 1));
+        return lparen;
+    }
 
-    auto c_scope = midsema_deref_identptr(&class_->ident)->class_info.def_scope;
+    struct midsema_Scope *c_scope =
+        midsema_deref_identptr(&class_->ident)->class_info.def_scope;
     self->param_scope = midsema_create_scope(
         c_scope, MIDAST_GET_NODE(self), allocs, MIDSEMA_SCOPETYPE_FUNC_PARAMS);
 
@@ -796,10 +822,16 @@ midpar_parse_tor(struct midast_FuncDecl *self, midlex_TokenIter start,
     midsema_add_func_to_scope(c_scope, self, false, diags);
     midsema_register_default_args(self, diags);
 
+    self->has_def = valid_body_start(body_start);
+    if (self->has_def) {
+        self->def_start = body_start;
+        add_func_def(self, diags);
+    }
+
     if (!skip_def)
         midsema_typecheck_func_decl(self, diags);
 
-    if (!valid_body_start(body_start))
+    if (!self->has_def)
         return body_start;
     self->def_start = body_start;
     self->has_def = true;

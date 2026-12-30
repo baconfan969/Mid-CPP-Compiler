@@ -133,19 +133,6 @@ static void log_symbols(const struct midsymb_Table *symtbl)
         printf("symtbl[%" MID_PRIisz "] = '%s'\n", i, symtbl->arr[i]);
 }
 
-static void log_ast(const char *path, const struct midast_AST *ast)
-{
-    FILE *f = fopen(path, "w");
-    if (!f) {
-        perror("can't open ast log file");
-        return;
-    }
-
-    midast_log(ast, f);
-
-    fclose(f);
-}
-
 static void init_modules()
 {
     midflt_init_module();
@@ -188,9 +175,9 @@ int main(int argc, char **argv)
     if (midcmd_get_args()->log_symbols)
         log_symbols(&lex.symtbl);
 
-    if (midcmd_get_args()->ast_out)
-        log_ast(midcmd_get_args()->ast_out, &ast);
-    if (midcmd_get_args()->dump_ast)
+    if (midcmd_get_args()->log_ast)
+        midast_log(&ast, stdout);
+    if (midcmd_get_args()->dump_ast_json)
         midast_dump_json(&ast, stdout);
 
     /*

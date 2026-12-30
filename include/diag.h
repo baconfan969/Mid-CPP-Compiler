@@ -68,6 +68,9 @@ struct mid_Diag middiag_ident_redefined_err(const char *name,
                                             const struct midlex_Token *tok);
 struct mid_Diag middiag_ident_undeclared_err(const char *name,
                                              const struct midlex_Token *tok);
+struct mid_Diag middiag_func_redefined_err(const struct midast_FuncDecl *func);
+struct mid_Diag
+middiag_implicitly_decl_func_redefined_err(const struct midast_FuncDecl *func);
 // access                           - corresponds to midast_ClassAccess
 struct mid_Diag middiag_field_not_visible_err(int access,
                                               const struct midlex_Token *tok);
@@ -77,6 +80,10 @@ middiag_ident_declared_here_note(const char *name,
                                  const struct midlex_Token *tok);
 struct mid_Diag middiag_ident_defined_here_note(const char *name,
                                                 const struct midlex_Token *tok);
+struct mid_Diag
+middiag_func_declared_here_note(const struct midast_FuncDecl *func);
+struct mid_Diag
+middiag_func_defined_here_note(const struct midast_FuncDecl *func);
 struct mid_Diag
 middiag_field_declared_here_note(const struct midlex_Token *tok);
 struct mid_Diag
