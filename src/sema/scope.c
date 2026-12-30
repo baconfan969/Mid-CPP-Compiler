@@ -692,8 +692,11 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
                    .type = type});
 
     if (old) {
-        if (diags &&
-            !midsema_funcs_have_same_type(func, &old->decl->func_decl)) {
+        if (old->decl->is_implicit) {
+            midgen_dynpush(diags,
+                           middiag_implicitly_decl_func_redefined_err(func));
+        } else if (diags &&
+                   !midsema_funcs_have_same_type(func, &old->decl->func_decl)) {
             func_redeclaration_type_mismatch_err(func, &old->decl->func_decl,
                                                  diags);
         }

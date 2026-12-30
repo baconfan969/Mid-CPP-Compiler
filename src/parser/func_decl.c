@@ -719,10 +719,9 @@ static void add_func_def(struct midast_FuncDecl *func,
         return;
 
     if (ident->def) {
-        if (ident->def->is_implicit) {
-            midgen_dynpush(diags,
-                           middiag_implicitly_decl_func_redefined_err(func));
-        } else {
+        // if the func is implicit an error should already have been generated
+        // when adding the func to the scope
+        if (!ident->def->is_implicit) {
             midgen_dynpush(diags, middiag_func_redefined_err(func));
             midgen_dynpush(diags, middiag_create_simple(MIDDIAG_TYPE_NOTE,
                                                         ident->def->start,

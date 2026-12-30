@@ -22,17 +22,6 @@ static struct mid_Diag bad_dtor_name_err(const char *dtor_name,
         dtor_name, class_name);
 }
 
-static struct mid_Diag no_dtor_err(const char *class_name,
-                                   const struct midlex_Token *tok)
-{
-    if (!class_name)
-        class_name = "(anonymous)";
-
-    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
-                                 "class '%s' does not have a destructor",
-                                 class_name);
-}
-
 static void push_diag(struct mid_DiagVec *diags, struct mid_Diag diag)
 {
     if (diags)
@@ -58,12 +47,29 @@ static struct midsema_Ident *find_dtor(const struct midlex_Token *ident_tok,
     }
 
     const struct midast_FuncDecl *dtor = midsema_class_dtor(class);
-    if (!dtor) {
-        push_diag(diags, no_dtor_err(class->name, ident_tok));
+    // there should always be a dtor (either an implicitly or user declared
+    // one), if not something went really wrong
+    assert(dtor);
+
+    return midsema_deref_identptr(&dtor->ident);
+}
+
+static struct midsema_Ident *find_ctor(const struct midlex_Token *ident_tok,
+                                       const struct midsema_Scope *scope)
+{
+    const struct midast_Class *class = &scope->node->class_;
+    if (!class->name || strcmp(class->name, ident_tok->ident)) {
         return nullptr;
     }
 
-    return midsema_deref_identptr(&dtor->ident);
+    struct midast_FuncDeclPVec ctors = midsema_class_ctors(class);
+    // there should always be ctors (either implicitly or user declared ones),
+    // if not something went really wrong
+    assert(ctors.len > 0);
+
+    struct midsema_Ident *ret = midsema_deref_identptr(&ctors.arr[0]->ident);
+    midgen_dyndeinit(&ctors);
+    return ret;
 }
 
 static struct midpar_ScopeResResult
@@ -189,10 +195,10 @@ bin_scope_res(midlex_TokenIter start, midlex_TokenIter *out_end,
     if (out_end)
         *out_end = ident + 1;
 
-    struct midsema_Ident *ret;
-    if (is_dtor) {
+    struct midsema_Ident *ret = find_ctor(ident, scope);
+    if (!ret && is_dtor) {
         ret = find_dtor(ident, scope, diags);
-    } else {
+    } else if (!ret) {
         ret = midsema_find_local_ident(scope, ident->ident);
         if (!ret)
             push_diag(diags, middiag_ident_undeclared_err(ident->ident, ident));
