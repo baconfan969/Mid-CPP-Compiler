@@ -63,7 +63,7 @@ static struct midsema_Ident *find_dtor(const struct midlex_Token *ident_tok,
         return nullptr;
     }
 
-    return midast_func_ident(dtor);
+    return midsema_deref_identptr(&dtor->ident);
 }
 
 static struct midpar_ScopeResResult

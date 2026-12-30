@@ -191,7 +191,7 @@ static midlex_TokenIter parse_ctor_init(struct midast_FuncDecl *self,
     midlex_TokenIter end;
     if (self) {
         struct midsema_Scope *scope =
-            midast_func_ident(self)->func_info.def_scope;
+            midsema_deref_identptr(&self->ident)->func_info.def_scope;
 
         struct midast_Node *node;
         midgen_bumpcalloc(&allocs->ast, &node);
@@ -714,7 +714,7 @@ static void get_func_quals_from_ret(struct midast_FuncQuals *quals,
 static void add_func_def(struct midast_FuncDecl *func,
                          struct mid_DiagVec *diags)
 {
-    struct midsema_Ident *ident = midast_func_ident(func);
+    struct midsema_Ident *ident = midsema_deref_identptr(&func->ident);
     if (!ident)
         return;
 
@@ -768,7 +768,7 @@ midlex_TokenIter midpar_parse_func_decl(struct midast_FuncDecl *self,
                                         struct midast_Allocators *allocs,
                                         struct mid_DiagVec *diags)
 {
-    *self = (struct midast_FuncDecl){.ident_idx = -1};
+    *self = (struct midast_FuncDecl){};
 
     struct midsema_Scope *res;
     midlex_TokenIter type_end =
@@ -805,7 +805,7 @@ midpar_parse_tor(struct midast_FuncDecl *self, midlex_TokenIter start,
                  struct midsema_Scope *parent_scope, bool skip_def,
                  struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    *self = (struct midast_FuncDecl){.ident_idx = -1, .is_tor = true};
+    *self = (struct midast_FuncDecl){.is_tor = true};
 
     midlex_TokenIter type_start = parse_func_quals(start, &self->quals, diags);
 
@@ -841,10 +841,8 @@ midlex_TokenIter midpar_parse_type_cast_overload(
     struct midsema_Scope *scope, bool skip_def,
     struct midast_Allocators *allocs, struct mid_DiagVec *diags)
 {
-    *self =
-        (struct midast_FuncDecl){.ident_idx = -1,
-                                 .is_op_overload = true,
-                                 .op_overload = MIDAST_EXPR_TYPE_CAST_OVERLOAD};
+    *self = (struct midast_FuncDecl){
+        .is_op_overload = true, .op_overload = MIDAST_EXPR_TYPE_CAST_OVERLOAD};
 
     struct midsema_Scope *res = scope;
     midlex_TokenIter type_start = start + 1;

@@ -382,3 +382,8 @@ bool midsema_func_is_type_cast_overload(const struct midast_FuncDecl *self)
     return self->is_op_overload &&
            self->op_overload == MIDAST_EXPR_TYPE_CAST_OVERLOAD;
 }
+
+bool midsema_func_is_static(const struct midast_FuncDecl *self)
+{
+    return self->ret.squals.is_static;
+}

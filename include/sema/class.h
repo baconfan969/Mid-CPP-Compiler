@@ -60,9 +60,6 @@ midsema_class_nonstatic_methods(const struct midast_Class *self);
 // returns NULL if the default ctor is ambiguous
 struct midast_FuncDecl *
 midsema_class_default_ctor(const struct midast_Class *self);
-// returns NULL if the default ctor is ambiguous
-struct midast_FuncDecl *
-midsema_class_noninherited_default_ctor(const struct midast_Class *self);
 struct midast_FuncDeclPVec midsema_class_ctors(const struct midast_Class *self);
 struct midast_FuncDeclPVec
 midsema_class_implicit_ctors(const struct midast_Class *self);
@@ -70,6 +67,8 @@ struct midast_FuncDeclPVec
 midsema_class_copy_ctors(const struct midast_Class *self);
 struct midast_FuncDeclPVec
 midsema_class_move_ctors(const struct midast_Class *self);
+struct midast_FuncDeclPVec
+midsema_class_move_and_copy_ctors(const struct midast_Class *self);
 struct midast_FuncDecl *midsema_class_dtor(const struct midast_Class *self);
 bool midsema_class_has_explicit_ctors(const struct midast_Class *self);
 bool midsema_class_has_user_provided_ctors(const struct midast_Class *self);

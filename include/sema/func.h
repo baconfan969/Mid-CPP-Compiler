@@ -44,6 +44,7 @@ struct midast_Type
 midsema_func_implicit_this_type(const struct midast_FuncDecl *self);
 bool midsema_func_is_main(const struct midast_FuncDecl *self);
 bool midsema_func_is_user_provided(const struct midast_FuncDecl *self);
+bool midsema_func_is_static(const struct midast_FuncDecl *self);
 // returns NULL if there isnt one
 struct midast_FuncDecl *
 midsema_get_func_definition(const struct midast_FuncDecl *self);

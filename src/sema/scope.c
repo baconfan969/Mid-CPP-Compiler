@@ -712,18 +712,21 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
         } else if (is_definition) {
             old->def = MIDAST_GET_NODE(func);
         }
-        // if old isnt in the same scope as func then we're screwed
-        assert(old->parent == midast_func_parent(func));
-        func->ident_idx = old - scope->idents.arr;
+
+        func->ident = midsema_create_identptr(old);
     } else {
         // qualified names have to refer to an existing identifier
         if (func->has_qualified_name && diags) {
             midgen_dynpush(diags,
                            out_of_line_func_no_previous_declaration(func));
         }
-        func->ident_idx = scope->idents.len - 1;
 
-        struct midsema_Ident *new = &scope->idents.arr[func->ident_idx];
+        func->ident = (struct midsema_IdentPtr){
+            .parent = scope,
+            .idx = scope->idents.len - 1,
+        };
+
+        struct midsema_Ident *new = midsema_deref_identptr(&func->ident);
         new->func_info.default_args =
             mid_calloc(func->params.len, sizeof(*new->func_info.default_args));
     }

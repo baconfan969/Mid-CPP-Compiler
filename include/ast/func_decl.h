@@ -8,6 +8,7 @@
 #include "diag.h"
 #include "generics/dynarray.h"
 #include "lexer/token.h"
+#include "sema/ident.h"
 #include "sema/init_kind.h"
 
 #ifdef __cplusplus
@@ -15,19 +16,19 @@ extern "C" {
 #endif
 
 struct midast_FuncQuals {
-    bool is_const;
-    bool is_volatile;
-    bool lv_ref;
-    bool rv_ref;
-    bool is_final;
-    bool is_virtual;
-    bool is_override;
-    bool is_explicit;
-    bool is_constexpr;
-    bool is_noexcept;
+    bool is_const : 1;
+    bool is_volatile : 1;
+    bool lv_ref : 1;
+    bool rv_ref : 1;
+    bool is_final : 1;
+    bool is_virtual : 1;
+    bool is_override : 1;
+    bool is_explicit : 1;
+    bool is_constexpr : 1;
+    bool is_noexcept : 1;
 
-    bool is_delete;  // void f() = delete;
-    bool is_default; // void f() = default;
+    bool is_delete : 1;  // void f() = delete;
+    bool is_default : 1; // void f() = default;
 };
 
 // represents a member intializer in a ctor
@@ -60,16 +61,15 @@ struct midast_FuncDecl {
     struct midast_VarDeclPVec params;
     struct midast_NodePVec nodes;
     struct midast_CtorMemberInitPVec memb_inits; // only used by ctors
-    struct midast_FuncQuals quals;
+    struct midsema_IdentPtr ident;
     const char *name;
     struct midsema_Scope *param_scope;
-    midlex_TokenIter def_start; // points to the left curly '{'
-    int32_t ident_idx; // index of the identifier holding the function overload
-                       // in the parent scope. -1 if there is no identifier
+    midlex_TokenIter def_start;       // points to the left curly '{'
     enum midast_ExprKind op_overload; // the operator that got overloaded.
                                       // in the case of type cast overloads
                                       // this field is set to
                                       // MIDAST_EXPR_TYPE_CAST_OVERLOAD
+    struct midast_FuncQuals quals;
     bool is_op_overload;
     bool has_def; // does this node hold the definition of the func?
     bool default_body_generated; // used by functions with with "= default;".

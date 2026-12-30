@@ -1,6 +1,7 @@
 #include "ast/func_decl.h"
 #include "ast/ast.h"
 #include "sema/func.h"
+#include "sema/ident.h"
 #include "sema/typecheck.h"
 
 void midast_ctor_member_init_deinit(struct midast_CtorMemberInit *self)
@@ -49,10 +50,12 @@ void midast_copy_func_decl(struct midast_FuncDecl *dest,
 
     struct midsema_Ident *old_ident = midsema_add_ident(dest_scope, &ident);
     if (old_ident) {
-        assert(old_ident->parent == dest_scope);
-        dest->ident_idx = old_ident - dest_scope->idents.arr;
+        dest->ident = midsema_create_identptr(old_ident);
     } else {
-        dest->ident_idx = dest_scope->idents.len - 1;
+        dest->ident = (struct midsema_IdentPtr){
+            .parent = dest_scope,
+            .idx = dest_scope->idents.len - 1,
+        };
     }
 
     dest->ret = midast_copy_type(&src->ret);
@@ -77,7 +80,7 @@ void midast_copy_func_decl(struct midast_FuncDecl *dest,
         *def_scope = (struct midsema_Scope){.parent = dest_scope,
                                             .node = MIDAST_GET_NODE(dest),
                                             .type = MIDSEMA_SCOPETYPE_FUNC};
-        midast_func_ident(dest)->func_info.def_scope = def_scope;
+        midsema_deref_identptr(&dest->ident)->func_info.def_scope = def_scope;
     }
 
     dest->nodes = midast_copy_node_vec(&src->nodes, MIDAST_GET_NODE(dest),
@@ -89,14 +92,12 @@ void midast_copy_func_decl(struct midast_FuncDecl *dest,
 
 struct midsema_Scope *midast_func_parent(const struct midast_FuncDecl *func)
 {
-    auto ret = func->param_scope->parent;
+    struct midsema_Scope *ret = func->param_scope->parent;
     assert(ret);
     return ret;
 }
 
 struct midsema_Ident *midast_func_ident(const struct midast_FuncDecl *func)
 {
-    assert(func->ident_idx != -1);
-    auto parent = midast_func_parent(func);
-    return &parent->idents.arr[func->ident_idx];
+    return midsema_deref_identptr(&func->ident);
 }

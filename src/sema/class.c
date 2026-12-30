@@ -8,6 +8,7 @@
 #include "ast/func_decl.h"
 #include "ast/type.h"
 #include "ast/var_decl.h"
+#include "ast/var_decl_vec.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -219,6 +220,7 @@ struct midast_Node *midsema_class_find_field(const struct midast_Class *self,
                                              const char *name)
 {
     // FIXME: check fields of anonymous union children
+    //        also use scopes instead of iterating over the raw nodes
 
     if (!name)
         return nullptr;
@@ -246,43 +248,85 @@ struct midast_Node *midsema_class_find_field(const struct midast_Class *self,
     return nullptr;
 }
 
-static void scope_nonstatic_dfields(const struct midsema_IdentVec *idents,
-                                    struct midast_VarDeclPVec *dfields)
+typedef bool (*VarCondition)(const struct midast_VarDecl *);
+typedef bool (*FuncCondition)(const struct midast_FuncDecl *);
+
+// used when searching for fields and deciding whether to skip or include stuff
+// like static or variant members.
+enum FieldDiscriminator {
+    FIELD_DISCRIMINATOR_DONT_CARE,
+    FIELD_DISCRIMINATOR_ONLY_TRUE,
+    FIELD_DISCRIMINATOR_ONLY_FALSE,
+};
+
+static void scope_fields(const struct midsema_IdentVec *idents,
+                         struct midast_NodePVec *fields, bool methods,
+                         enum FieldDiscriminator static_discrim,
+                         VarCondition var_cond, FuncCondition method_cond)
 {
     for (mid_isize i = 0; i < idents->len; ++i) {
-        if (idents->arr[i].type != MIDSEMA_IDENTTYPE_VAR)
+        const struct midsema_Ident *ident = &idents->arr[i];
+        if (!ident->decl)
             continue;
 
-        struct midast_VarDecl *var = &idents->arr[i].decl->var_decl;
-        if (var->flags.storage == MIDSEMA_STORAGE_DURATION_STATIC)
+        bool is_static;
+        if (ident->type == MIDSEMA_IDENTTYPE_VAR && !methods) {
+            struct midast_VarDecl *var = &ident->decl->var_decl;
+            if (var_cond && !var_cond(var))
+                continue;
+            is_static = var->flags.storage == MIDSEMA_STORAGE_DURATION_STATIC;
+        } else if (ident->type == MIDSEMA_IDENTTYPE_FUNC && methods) {
+            struct midast_FuncDecl *method = &ident->decl->func_decl;
+            if (method_cond && !method_cond(method))
+                continue;
+            is_static = midsema_func_is_static(&ident->decl->func_decl);
+        } else {
             continue;
+        }
 
-        midgen_dynpush(dfields, var);
+        if (is_static) {
+            if (static_discrim == FIELD_DISCRIMINATOR_ONLY_FALSE)
+                continue;
+        } else {
+            if (static_discrim == FIELD_DISCRIMINATOR_ONLY_TRUE)
+                continue;
+        }
+
+        midgen_dynpush(fields, ident->decl);
     }
 }
 
-// skip_variant                 - if true, any variant members are ignored.
-// only_variant                 - if true, only variant members are included.
-static void noninherited_nonstatic_dfields(const struct midast_Class *self,
-                                           struct midast_VarDeclPVec *dfields,
-                                           bool skip_variant, bool only_variant)
+// fills up fields with either func decls or var decls depending on whether
+// methods is true or false respectively.
+// static_discrim               - if set to ONLY_FALSE, all static fields are
+//                                ignored, if set to ONLY_TRUE, only static
+//                                fields are included.
+// variant_discrim              - if set to ONLY_FALSE, all variant fields are
+//                                ignored, if set to ONLY_TRUE, only variant
+//                                fields are included.
+// var_cond, func_cond          - optional, conditions the fields have to pass
+//                                to be included.
+static void noninherited_fields(const struct midast_Class *self,
+                                struct midast_NodePVec *fields, bool methods,
+                                enum FieldDiscriminator static_discrim,
+                                enum FieldDiscriminator variant_discrim,
+                                VarCondition var_cond,
+                                FuncCondition method_cond)
 {
-    // both cant be true at the same time
-    assert(!skip_variant || !only_variant);
-
     bool check_local;
     if (self->kind == MIDAST_CLASS_UNION)
-        check_local = !skip_variant;
+        check_local = variant_discrim != FIELD_DISCRIMINATOR_ONLY_FALSE;
     else
-        check_local = !only_variant;
+        check_local = variant_discrim != FIELD_DISCRIMINATOR_ONLY_TRUE;
 
     const struct midsema_Scope *scope =
         midsema_deref_identptr(&self->ident)->class_info.def_scope;
 
     if (check_local)
-        scope_nonstatic_dfields(&scope->idents, dfields);
+        scope_fields(&scope->idents, fields, methods, static_discrim, var_cond,
+                     method_cond);
 
-    if (skip_variant)
+    if (variant_discrim == FIELD_DISCRIMINATOR_ONLY_FALSE)
         return;
 
     for (mid_isize i = 0; i < scope->idents.len; ++i) {
@@ -296,29 +340,112 @@ static void noninherited_nonstatic_dfields(const struct midast_Class *self,
         if (!midsema_class_is_anonymous_union(self))
             continue;
 
-        noninherited_nonstatic_dfields(class, dfields, false, only_variant);
+        noninherited_fields(class, fields, methods, static_discrim,
+                            variant_discrim, var_cond, method_cond);
     }
+}
+
+// static_discrim               - if set to ONLY_FALSE, all static fields are
+//                                ignored, if set to ONLY_TRUE, only static
+//                                fields are included.
+// variant_discrim              - if set to ONLY_FALSE, all variant fields are
+//                                ignored, if set to ONLY_TRUE, only variant
+//                                fields are included.
+// cond                         - optional, a condition the fields have to pass
+//                                to be included.
+static void noninherited_dfields(const struct midast_Class *self,
+                                 struct midast_VarDeclPVec *dfields,
+                                 enum FieldDiscriminator static_discrim,
+                                 enum FieldDiscriminator variant_discrim,
+                                 VarCondition cond)
+{
+    struct midast_NodePVec nodes = {
+        .arr = (struct midast_Node **)dfields->arr,
+        .len = dfields->len,
+        .cap = dfields->cap,
+    };
+
+    noninherited_fields(self, &nodes, false, static_discrim, variant_discrim,
+                        cond, nullptr);
+
+    *dfields = (struct midast_VarDeclPVec){
+        .arr = (struct midast_VarDecl **)nodes.arr,
+        .len = nodes.len,
+        .cap = nodes.cap,
+    };
+}
+
+// static_discrim               - if set to ONLY_FALSE, all static fields are
+//                                ignored, if set to ONLY_TRUE, only static
+//                                fields are included.
+// cond                         - optional, a condition the fields have to pass
+//                                to be included.
+static void noninherited_methods(const struct midast_Class *self,
+                                 struct midast_FuncDeclPVec *methods,
+                                 enum FieldDiscriminator static_discrim,
+                                 FuncCondition cond)
+{
+    struct midast_NodePVec nodes = {
+        .arr = (struct midast_Node **)methods->arr,
+        .len = methods->len,
+        .cap = methods->cap,
+    };
+
+    noninherited_fields(self, &nodes, false, static_discrim,
+                        FIELD_DISCRIMINATOR_DONT_CARE, nullptr, cond);
+
+    *methods = (struct midast_FuncDeclPVec){
+        .arr = (struct midast_FuncDecl **)nodes.arr,
+        .len = nodes.len,
+        .cap = nodes.cap,
+    };
 }
 
 struct midast_VarDeclPVec
 midsema_class_noninherited_nonstatic_dfields(const struct midast_Class *self)
 {
     struct midast_VarDeclPVec dfields = {};
-    noninherited_nonstatic_dfields(self, &dfields, false, false);
+    noninherited_dfields(self, &dfields, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                         FIELD_DISCRIMINATOR_DONT_CARE, nullptr);
     return dfields;
 }
 
-// skip_variant                 - if true, any variant members are ignored.
-// only_variant                 - if true, only variant members are included.
-static void nonstatic_dfields(const struct midast_Class *self,
-                              struct midast_VarDeclPVec *dfields,
-                              bool skip_variant, bool only_variant)
+// static_discrim               - if set to ONLY_FALSE, all static fields are
+//                                ignored, if set to ONLY_TRUE, only static
+//                                fields are included.
+// variant_discrim              - if set to ONLY_FALSE, all variant fields are
+//                                ignored, if set to ONLY_TRUE, only variant
+//                                fields are included.
+// cond                         - optional, a condition the fields have to pass
+//                                to be included.
+static void get_dfields(const struct midast_Class *self,
+                        struct midast_VarDeclPVec *dfields,
+                        enum FieldDiscriminator static_discrim,
+                        enum FieldDiscriminator variant_discrim,
+                        VarCondition cond)
 {
-    noninherited_nonstatic_dfields(self, dfields, skip_variant, only_variant);
+    noninherited_dfields(self, dfields, static_discrim, variant_discrim, cond);
+
+    for (mid_isize i = 0; i < self->bases.len; ++i) {
+        get_dfields(self->bases.arr[i], dfields, static_discrim,
+                    variant_discrim, cond);
+    }
+}
+
+// static_discrim               - if set to ONLY_FALSE, all static fields are
+//                                ignored, if set to ONLY_TRUE, only static
+//                                fields are included.
+// cond                         - optional, a condition the fields have to pass
+//                                to be included.
+static void get_methods(const struct midast_Class *self,
+                        struct midast_FuncDeclPVec *methods,
+                        enum FieldDiscriminator static_discrim,
+                        FuncCondition cond)
+{
+    noninherited_methods(self, methods, static_discrim, cond);
 
     for (mid_isize i = 0; i < self->bases.len; ++i)
-        nonstatic_dfields(self->bases.arr[i], dfields, skip_variant,
-                          only_variant);
+        get_methods(self->bases.arr[i], methods, static_discrim, cond);
 }
 
 struct midast_VarDeclPVec
@@ -326,7 +453,8 @@ midsema_class_nonstatic_dfields(const struct midast_Class *self)
 {
     struct midast_VarDeclPVec dfields = {};
 
-    nonstatic_dfields(self, &dfields, false, false);
+    get_dfields(self, &dfields, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                FIELD_DISCRIMINATOR_DONT_CARE, nullptr);
 
     return dfields;
 }
@@ -336,7 +464,8 @@ midsema_class_variant_fields(const struct midast_Class *self)
 {
     struct midast_VarDeclPVec dfields = {};
 
-    nonstatic_dfields(self, &dfields, false, true);
+    get_dfields(self, &dfields, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                FIELD_DISCRIMINATOR_ONLY_TRUE, nullptr);
 
     return dfields;
 }
@@ -346,126 +475,107 @@ midsema_class_nonvariant_nonstatic_dfields(const struct midast_Class *self)
 {
     struct midast_VarDeclPVec dfields = {};
 
-    nonstatic_dfields(self, &dfields, true, false);
+    get_dfields(self, &dfields, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                FIELD_DISCRIMINATOR_ONLY_FALSE, nullptr);
 
     return dfields;
 }
 
 // returns NULL if there are multiple
 struct midast_FuncDecl *
-midsema_class_noninherited_default_ctor(const struct midast_Class *self)
-{
-    struct midast_FuncDecl *ctor = nullptr;
-
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midast_Node *child = self->childs.arr[i];
-        if (child->kind != MIDAST_NODE_FUNC_DECL)
-            continue;
-
-        struct midast_FuncDecl *func = &child->func_decl;
-        if (midsema_func_is_default_ctor(func)) {
-            // the default ctor is ambiguous
-            if (ctor && midast_func_ident(func) != midast_func_ident(ctor))
-                return nullptr;
-            // prefer the declaration that holds the definition
-            else if (!ctor || !ctor->has_def)
-                ctor = func;
-        }
-    }
-
-    return ctor;
-}
-
-struct midast_FuncDecl *
 midsema_class_default_ctor(const struct midast_Class *self)
-{
-    // FIXME: doesnt check for inherited default ctors
-    return midsema_class_noninherited_default_ctor(self);
-}
-
-static bool already_found_func(const struct midast_FuncDeclPVec *found,
-                               const struct midast_FuncDecl *func)
-{
-    const struct midsema_Ident *func_ident = midast_func_ident(func);
-
-    for (mid_isize i = 0; i < found->len; ++i) {
-        const struct midsema_Ident *found_ident =
-            midast_func_ident(found->arr[i]);
-        if (func_ident == found_ident)
-            return true;
-    }
-
-    return false;
-}
-
-// only_implicit            - if true, explicit ctors are skipped and only
-//                            implicit ones are returned.
-// condition                - optional, a function that a ctor needs to pass to
-//                            be added.
-static struct midast_FuncDeclPVec
-get_class_ctors(const struct midast_Class *self, bool only_implicit,
-                bool condition(const struct midast_FuncDecl *func))
 {
     struct midast_FuncDeclPVec ctors = {};
 
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        auto child = self->childs.arr[i];
+    noninherited_methods(self, &ctors, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                         midsema_func_is_default_ctor);
 
-        if (child->err)
-            continue;
-        if (child->kind != MIDAST_NODE_FUNC_DECL)
-            continue;
-        if (!child->func_decl.is_tor || child->func_decl.is_dtor)
-            continue;
-        if (only_implicit && child->func_decl.quals.is_explicit)
-            continue;
+    struct midast_FuncDecl *ret;
+    if (ctors.len == 1)
+        ret = ctors.arr[0];
+    else
+        ret = nullptr; // either there are no default ctors or there are several
 
-        if (condition && !condition(&child->func_decl))
-            continue;
+    midgen_dyndeinit(&ctors);
 
-        if (!already_found_func(&ctors, &child->func_decl))
-            midgen_dynpush(&ctors, &child->func_decl);
-    }
-
-    return ctors;
+    return ret;
 }
 
 struct midast_FuncDeclPVec midsema_class_ctors(const struct midast_Class *self)
 {
-    return get_class_ctors(self, false, nullptr);
+    struct midast_FuncDeclPVec ctors = {};
+
+    get_methods(self, &ctors, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                midsema_func_is_ctor);
+
+    return ctors;
+}
+
+static bool is_implicit_ctor(const struct midast_FuncDecl *func)
+{
+    return !func->quals.is_explicit && midsema_func_is_ctor(func);
 }
 
 struct midast_FuncDeclPVec
 midsema_class_implicit_ctors(const struct midast_Class *self)
 {
-    return get_class_ctors(self, true, nullptr);
+    struct midast_FuncDeclPVec ctors = {};
+
+    get_methods(self, &ctors, FIELD_DISCRIMINATOR_ONLY_FALSE, is_implicit_ctor);
+
+    return ctors;
 }
 
 struct midast_FuncDeclPVec
 midsema_class_copy_ctors(const struct midast_Class *self)
 {
-    return get_class_ctors(self, false, midsema_func_is_copy_ctor);
+    struct midast_FuncDeclPVec ctors = {};
+
+    noninherited_methods(self, &ctors, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                         midsema_func_is_copy_ctor);
+
+    return ctors;
 }
 
 struct midast_FuncDeclPVec
 midsema_class_move_ctors(const struct midast_Class *self)
 {
-    return get_class_ctors(self, false, midsema_func_is_move_ctor);
+    struct midast_FuncDeclPVec ctors = {};
+
+    noninherited_methods(self, &ctors, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                         midsema_func_is_move_ctor);
+
+    return ctors;
+}
+
+static bool is_move_or_copy_ctor(const struct midast_FuncDecl *func)
+{
+    return midsema_func_is_move_ctor(func) || midsema_func_is_copy_ctor(func);
+}
+
+struct midast_FuncDeclPVec
+midsema_class_move_and_copy_ctors(const struct midast_Class *self)
+{
+    struct midast_FuncDeclPVec ctors = {};
+
+    noninherited_methods(self, &ctors, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                         is_move_or_copy_ctor);
+
+    return ctors;
 }
 
 struct midast_FuncDecl *midsema_class_dtor(const struct midast_Class *self)
 {
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midast_Node *child = self->childs.arr[i];
-        if (child->kind != MIDAST_NODE_FUNC_DECL)
-            continue;
+    struct midast_FuncDeclPVec dtors = {};
 
-        struct midast_FuncDecl *func = &child->func_decl;
-        if (func->is_dtor)
-            return func;
-    }
+    noninherited_methods(self, &dtors, FIELD_DISCRIMINATOR_ONLY_FALSE,
+                         midsema_func_is_dtor);
 
-    return nullptr;
+    // there may be multiple due to whatever wonky stuff the user's tried to do
+    struct midast_FuncDecl *ret = dtors.len > 0 ? dtors.arr[0] : nullptr;
+
+    midgen_dyndeinit(&dtors);
+    return ret;
 }
 
 bool midsema_class_has_explicit_ctors(const struct midast_Class *self)
@@ -1122,7 +1232,7 @@ static bool get_default_ctor_init_list_value(const struct midast_Class *self,
         return false;
 
     const struct midsema_Scope *scope =
-        midast_func_ident(ctor)->func_info.def_scope;
+        midsema_deref_identptr(&ctor->ident)->func_info.def_scope;
     if (!scope)
         return false;
 
@@ -1222,8 +1332,9 @@ static bool can_convert_from(const struct midast_Class *self,
     if (type_is_of_class(src_type, self))
         return true;
 
-    struct midast_FuncDeclPVec ctors =
-        get_class_ctors(self, only_implicit, nullptr);
+    struct midast_FuncDeclPVec ctors = only_implicit
+                                           ? midsema_class_implicit_ctors(self)
+                                           : midsema_class_ctors(self);
 
     struct midast_Expr *arg =
         &(struct midast_Expr){.ret = *src_type, .val_cat = src_val_cat};
@@ -1292,11 +1403,6 @@ bool midsema_class_can_explicit_convert_from(
         out_conversion_func, scope, diags);
 }
 
-static bool is_move_or_copy_ctor(const struct midast_FuncDecl *func)
-{
-    return midsema_func_is_copy_ctor(func) || midsema_func_is_move_ctor(func);
-}
-
 bool midsema_class_can_copy_init_ex(const struct midast_Class *self,
                                     const struct midast_Type *src_type,
                                     enum midast_ExprValueCat src_val_cat,
@@ -1308,8 +1414,7 @@ bool midsema_class_can_copy_init_ex(const struct midast_Class *self,
     if (out_ctor)
         *out_ctor = nullptr;
 
-    struct midast_FuncDeclPVec ctors =
-        get_class_ctors(self, false, is_move_or_copy_ctor);
+    struct midast_FuncDeclPVec ctors = midsema_class_move_and_copy_ctors(self);
 
     struct midast_Expr *arg =
         &(struct midast_Expr){.ret = *src_type, .val_cat = src_val_cat};
@@ -2553,16 +2658,7 @@ midsema_class_nonstatic_methods(const struct midast_Class *self)
 {
     struct midast_FuncDeclPVec methods = {};
 
-    for (mid_isize i = 0; i < self->childs.len; ++i) {
-        struct midast_Node *child = self->childs.arr[i];
-        if (child->err)
-            continue;
-        if (child->kind != MIDAST_NODE_FUNC_DECL)
-            continue;
-
-        if (!already_found_func(&methods, &child->func_decl))
-            midgen_dynpush(&methods, &child->func_decl);
-    }
+    get_methods(self, &methods, FIELD_DISCRIMINATOR_ONLY_FALSE, nullptr);
 
     return methods;
 }
@@ -2675,7 +2771,7 @@ static void define_implicit_copy_or_move_ctor(struct midast_FuncDecl *ctor,
                                               struct midast_Allocators *allocs)
 {
     struct midsema_Scope *scope = midsema_setup_func_def_scope(ctor, allocs);
-    midast_func_ident(ctor)->func_info.def_scope = scope;
+    midsema_deref_identptr(&ctor->ident)->func_info.def_scope = scope;
 
     struct midast_Class *class = midsema_get_method_class(ctor);
     if (class->kind == MIDAST_CLASS_UNION)
@@ -2746,7 +2842,7 @@ void midsema_class_define_implicit_default_ctor(
         return;
     ctor->default_body_generated = true;
 
-    midast_func_ident(ctor)->func_info.def_scope =
+    midsema_deref_identptr(&ctor->ident)->func_info.def_scope =
         midsema_setup_func_def_scope(ctor, allocs);
 }
 
@@ -2915,7 +3011,7 @@ static void create_closure_call_op_body(struct midast_FuncDecl *call_op,
         parent, MIDAST_GET_NODE(call_op), allocs, MIDSEMA_SCOPETYPE_FUNC);
     midgen_dynpush(&parent->childs, body_scope);
 
-    midast_func_ident(call_op)->func_info.def_scope = body_scope;
+    midsema_deref_identptr(&call_op->ident)->func_info.def_scope = body_scope;
 
     struct mid_DiagVec diag_mask = {};
 
@@ -2945,7 +3041,9 @@ static void create_closure_call_op(struct midast_ExprLambda *lambda,
     *op = (struct midast_FuncDecl){
         .ret = midast_copy_type(&lambda->ret),
         .def_start = MIDAST_GET_START(closure),
-        .ident_idx = scope->idents.len,
+        // we dont subtract one from the nr of idents cuz we're about to add
+        // another one to the scope.
+        .ident = {.parent = scope, .idx = scope->idents.len},
         .is_op_overload = true,
         .op_overload = MIDAST_EXPR_FUNC_CALL,
         .has_def = true,

@@ -115,7 +115,7 @@ static struct FuncArgValVec get_func_arg_vals(
     for (int i = args->len; i < func->params.len; ++i) {
         const struct midast_VarDecl *param = func->params.arr[i];
         const struct midast_VarDecl *def_arg =
-            midast_func_ident(func)->func_info.default_args[i];
+            midsema_deref_identptr(&func->ident)->func_info.default_args[i];
         assert(def_arg);
 
         struct FuncArgVal arg_val;
@@ -179,7 +179,8 @@ eval_regular_func_call(const struct midast_FuncDecl *func,
         return (struct midlit_Value){};
 
     struct midlit_Value val =
-        eval_expr(ret_stmt->expr, midast_func_ident(func)->func_info.def_scope,
+        eval_expr(ret_stmt->expr,
+                  midsema_deref_identptr(&func->ident)->func_info.def_scope,
                   deinit_queue, args, failed, recursion_depth + 1, steps);
     if (*failed)
         return (struct midlit_Value){};
@@ -425,7 +426,8 @@ static struct midlit_Value eval_struct_ctor_call(
                 struct_, dfields.arr[i]->name, field);
         } else {
             *field = eval_ctor_memb_init(
-                memb_init, args, midast_func_ident(ctor)->func_info.def_scope,
+                memb_init, args,
+                midsema_deref_identptr(&ctor->ident)->func_info.def_scope,
                 deinit_queue, failed, recursion_depth, steps);
         }
 
