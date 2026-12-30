@@ -3380,7 +3380,7 @@ static struct mid_Diag out_of_line_wo_def_err(const struct midlex_Token *tok)
 {
     return middiag_create_simple(
         MIDDIAG_TYPE_ERROR, tok,
-        "an out of line declaration of a member must be its definition");
+        "an out-of-line declaration of a member must be its definition");
 }
 
 static struct mid_Diag tor_outside_class_err(const struct midlex_Token *tok)
@@ -3396,7 +3396,8 @@ void midsema_typecheck_func_decl(struct midast_FuncDecl *func,
     if (func->quals.is_constexpr)
         verify_constexpr_suitability(func, false, diags);
 
-    if (func->has_qualified_name && !func->has_def) {
+    if (func->has_qualified_name && !func->has_def &&
+        midsema_func_is_method(func)) {
         midgen_dynpush(diags, out_of_line_wo_def_err(MIDAST_GET_START(func)));
         MIDAST_GET_ERR(func) = true;
     }

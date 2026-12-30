@@ -674,7 +674,7 @@ out_of_line_func_no_previous_declaration(const struct midast_FuncDecl *func)
         assert(func->name);
         return middiag_create_simple(
             MIDDIAG_TYPE_ERROR, tok,
-            "out-of-line declaration of the function '%s' doesn't match nay "
+            "out-of-line declaration of the function '%s' doesn't match any "
             "previous declarations",
             func->name);
     }

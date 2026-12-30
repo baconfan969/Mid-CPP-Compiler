@@ -847,6 +847,8 @@ midlex_TokenIter midpar_parse_type_cast_overload(
     struct midsema_Scope *res = scope;
     midlex_TokenIter type_start = start + 1;
     if (midpar_is_scope_res(start)) {
+        self->has_qualified_name = true;
+
         struct midpar_ScopeResResult scope_res =
             midpar_parse_scope_res(start, &type_start, scope, diags);
         // we shouldn't have ever gotten this far if the scope res wasnt valid
