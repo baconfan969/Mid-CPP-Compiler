@@ -518,14 +518,10 @@ static bool are_idents_equiv(const struct midsema_Ident *a,
         return are_func_decls_same(&a->decl->func_decl, &b->decl->func_decl);
     }
 
-    if (!a->name != !b->name)
-        return false;
-    else if (a->name && strcmp(a->name, b->name))
+    if (!a->name || !b->name)
         return false;
 
-    if (a->type == MIDSEMA_IDENTTYPE_FUNC &&
-        b->type == MIDSEMA_IDENTTYPE_FUNC &&
-        !are_func_decls_same(&a->decl->func_decl, &b->decl->func_decl))
+    if (strcmp(a->name, b->name))
         return false;
 
     return true;
@@ -577,7 +573,7 @@ struct midsema_Ident *midsema_add_ident(struct midsema_Scope *scope,
 
     ident->parent = scope;
     midgen_dynpush(&scope->idents, *ident);
-    return NULL;
+    return nullptr;
 }
 
 struct midsema_Ident *midsema_add_ident_copy(struct midsema_Scope *scope,
@@ -738,7 +734,7 @@ struct midsema_Ident *midsema_add_var_to_scope(struct midast_VarDecl *var,
     struct midsema_Ident *old = midsema_add_ident(
         scope, &(struct midsema_Ident){.name = var->name,
                                        .decl = MIDAST_GET_NODE(var),
-                                       .def = NULL,
+                                       .def = nullptr,
                                        .type = var->type.squals.is_typedef
                                                    ? MIDSEMA_IDENTTYPE_TYPEDEF
                                                    : MIDSEMA_IDENTTYPE_VAR});

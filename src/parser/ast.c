@@ -40,18 +40,29 @@ static midlex_TokenIter skip_typequals(midlex_TokenIter start)
 }
 
 static bool is_ctor_start(midlex_TokenIter start,
-                          const struct midast_Node *parent)
+                          const struct midsema_Scope *parent)
 {
-    if (midpar_is_scope_res(start))
-        start = midpar_skip_scope_res(start);
+    if (midpar_is_scope_res(start)) {
+        struct midpar_ScopeResResult res =
+            midpar_parse_scope_res(start, &start, parent, nullptr);
+        if (res.failed || res.is_operator)
+            return false;
 
-    if (start->type != MIDLEX_TOKENTYPE_IDENTIFIER)
+        parent = res.ident->parent;
+        --start;
+    } else if (start->type != MIDLEX_TOKENTYPE_IDENTIFIER) {
         return false;
+    }
+
     if ((start + 1)->type != MIDLEX_TOKENTYPE_L_PAREN)
         return false;
 
-    assert(parent->kind == MIDAST_NODE_CLASS);
-    return !strcmp(start->ident, parent->class_.name);
+    if (parent->type != MIDSEMA_SCOPETYPE_CLASS)
+        return false;
+    if (!parent->node->class_.name)
+        return false;
+
+    return !strcmp(start->ident, parent->node->class_.name);
 }
 
 static bool is_dtor_start(midlex_TokenIter start)
@@ -108,7 +119,7 @@ void midpar_parse_node(struct midast_NodePVec *out, midlex_TokenIter start,
         node = alloc_node(start, parent, MIDAST_NODE_CLASS, allocs);
         end = midpar_parse_class(&node->class_, scope, start, flags.skip_def,
                                  allocs, diags);
-    } else if (is_ctor_start(check_type, parent)) {
+    } else if (is_ctor_start(check_type, scope)) {
         LOG_NODE(printf("CTOR NODE\n"));
         node = alloc_node(start, parent, MIDAST_NODE_FUNC_DECL, allocs);
         end = midpar_parse_tor(&node->func_decl, start, scope, flags.skip_def,
