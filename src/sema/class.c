@@ -391,7 +391,7 @@ static void noninherited_methods(const struct midast_Class *self,
         .cap = methods->cap,
     };
 
-    noninherited_fields(self, &nodes, false, static_discrim,
+    noninherited_fields(self, &nodes, true, static_discrim,
                         FIELD_DISCRIMINATOR_DONT_CARE, nullptr, cond);
 
     *methods = (struct midast_FuncDeclPVec){

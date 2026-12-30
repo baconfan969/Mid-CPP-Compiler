@@ -1,6 +1,6 @@
 #pragma once
 
-// son im crine
+// lots of macros
 
 #include "common.h"
 #include <assert.h>
@@ -146,6 +146,11 @@ extern "C" {
 // void midgen_dynpush(midgen_dynarray<elem_type> *self, elem_type elem)
 #define midgen_dynpush(self_arg, elem_arg)                                     \
     do {                                                                       \
+        /* uncomment to generate a stack trace when a diagnostic is pushed */  \
+        /* _Generic((self_arg),                                                \
+            struct mid_DiagVec *: *(volatile int *)1 = 0,                      \
+            default: 0); */                                                    \
+                                                                               \
         typeof(self_arg) self_super_specific_name______ = self_arg;            \
         typeof(elem_arg) elem_super_specific_name______ = elem_arg;            \
         ++self_super_specific_name______->len;                                 \

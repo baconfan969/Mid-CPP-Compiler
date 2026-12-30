@@ -20,6 +20,8 @@ enum middiag_WarnFlag {
 
     MIDDIAG_WARN_DUPLICATE_DECL_SPECIFIER,
 
+    MIDDIAG_WARN_DEFAULTED_FUNCTION_DELETED,
+
     MIDDIAG_WARN_END, // unused, just marks the end of the enum so it can be
                       // iterated over.
 };

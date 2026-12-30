@@ -704,10 +704,10 @@ void midsema_add_func_to_scope(struct midsema_Scope *scope,
 
         if (is_definition && old->def) {
             if (diags) {
-                midgen_dynpush(diags, middiag_ident_redefined_err(
-                                          func->name, MIDAST_GET_START(func)));
-                midgen_dynpush(diags, middiag_ident_defined_here_note(
-                                          func->name, old->def->start));
+                midgen_dynpush(diags, middiag_func_redefined_err(func));
+                midgen_dynpush(diags, middiag_create_simple(MIDDIAG_TYPE_NOTE,
+                                                            old->def->start,
+                                                            "defined here"));
             }
         } else if (is_definition) {
             old->def = MIDAST_GET_NODE(func);

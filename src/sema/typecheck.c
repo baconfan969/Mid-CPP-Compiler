@@ -3419,9 +3419,9 @@ static struct mid_Diag
 defaulted_func_is_deleted_warn(const char *func_kind,
                                const struct midlex_Token *tok)
 {
-    return middiag_create_simple(
-        MIDDIAG_TYPE_WARNING, tok,
-        "explicitly defaulted %s is implicitly deleted", func_kind);
+    return middiag_create_warn(MIDDIAG_WARN_DEFAULTED_FUNCTION_DELETED, tok,
+                               "explicitly defaulted %s is implicitly deleted",
+                               func_kind);
 }
 
 static void typecheck_defaulted_func(struct midast_FuncDecl *func,

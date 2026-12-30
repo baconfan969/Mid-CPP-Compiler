@@ -59,6 +59,9 @@ struct mid_Diag middiag_create_simple(enum middiag_Type type,
                                       const struct midlex_Token *tok,
                                       const char *restrict fmt, ...)
 {
+    assert(type != MIDDIAG_TYPE_WARNING &&
+           "use middiag_create_warn for warnings instead");
+
     va_list args;
     va_start(args, fmt);
 
@@ -272,6 +275,9 @@ const char *middiag_warn_flag_to_str(enum middiag_WarnFlag flag)
 
     case MIDDIAG_WARN_DUPLICATE_DECL_SPECIFIER:
         return "duplicate-decl-specifier";
+
+    case MIDDIAG_WARN_DEFAULTED_FUNCTION_DELETED:
+        return "defaulted-function-deleted";
 
     case MIDDIAG_WARN_END:
     case MIDDIAG_WARN_PEDANTIC_START:
