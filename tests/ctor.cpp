@@ -10,11 +10,9 @@ public:
 namespace NM {
 class Test {
 public:
-    // Test();
+    Test();
 };
 } // namespace NM
-
-NM::Test::Test() {}
 
 int main()
 {

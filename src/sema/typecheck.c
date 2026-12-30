@@ -3383,11 +3383,12 @@ static struct mid_Diag out_of_line_wo_def_err(const struct midlex_Token *tok)
         "an out-of-line declaration of a member must be its definition");
 }
 
-static struct mid_Diag tor_outside_class_err(const struct midlex_Token *tok)
+static struct mid_Diag tor_outside_class_err(bool is_dtor,
+                                             const struct midlex_Token *tok)
 {
-    return middiag_create_simple(
-        MIDDIAG_TYPE_ERROR, tok,
-        "a constructor cant be declared outside a class");
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "a %s cant be declared outside a class",
+                                 is_dtor ? "destructor" : "constructor");
 }
 
 void midsema_typecheck_func_decl(struct midast_FuncDecl *func,
@@ -3403,7 +3404,8 @@ void midsema_typecheck_func_decl(struct midast_FuncDecl *func,
     }
 
     if (func->is_tor && !midsema_func_is_method(func)) {
-        midgen_dynpush(diags, tor_outside_class_err(MIDAST_GET_START(func)));
+        midgen_dynpush(diags, tor_outside_class_err(func->is_dtor,
+                                                    MIDAST_GET_START(func)));
         MIDAST_GET_ERR(func) = true;
     }
 }

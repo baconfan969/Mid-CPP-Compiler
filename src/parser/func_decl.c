@@ -3,6 +3,7 @@
 #include "ast/ast.h"
 #include "ast/ast_vec.h"
 #include "ast/expr_kind.h"
+#include "ast/type.h"
 #include "diag.h"
 #include "generics/bumpalloc.h"
 #include "generics/dynarray.h"
@@ -592,6 +593,20 @@ static struct mid_Diag bad_tor_name_err(const char *name,
         is_dtor ? "destructor" : "constructor", name, class_name);
 }
 
+static struct mid_Diag expected_ctor_err(const struct midlex_Token *tok)
+{
+    return middiag_create_simple(MIDDIAG_TYPE_ERROR, tok,
+                                 "expected a constructor");
+}
+
+static bool ident_is_ctor(const struct midsema_Ident *ident)
+{
+    if (ident->type != MIDSEMA_IDENTTYPE_FUNC)
+        return false;
+
+    return midsema_func_is_ctor(&ident->decl->func_decl);
+}
+
 static midlex_TokenIter parse_tor_type(struct midast_FuncDecl *self,
                                        midlex_TokenIter start,
                                        struct midast_Class **out_class,
@@ -611,14 +626,23 @@ static midlex_TokenIter parse_tor_type(struct midast_FuncDecl *self,
             midpar_parse_scope_res(start, &end, parent_scope, diags);
         self->has_qualified_name = true;
 
-        // we shouldn't have ever gotten here unless this is known to be a tor
-        assert(!scope_res.is_operator);
-        assert(scope_res.ident);
-        assert(scope_res.ident->type == MIDSEMA_IDENTTYPE_FUNC);
-        assert(scope_res.ident->parent->type == MIDSEMA_SCOPETYPE_CLASS);
+        self->is_dtor = scope_res.is_dtor;
 
-        self->is_dtor = scope_res.ident->decl->func_decl.is_dtor;
-        class_ = &scope_res.ident->parent->node->class_;
+        class_ = nullptr;
+        if (scope_res.failed || scope_res.is_operator) {
+            // if its a dtor the scope res parser would already have logged an
+            // error
+            if (!scope_res.is_dtor) {
+                midgen_dynpush(
+                    diags, middiag_expected_token_err("identifier", end - 1));
+                MIDAST_GET_ERR(self) = true;
+            }
+        } else if (!scope_res.is_dtor && !ident_is_ctor(scope_res.ident)) {
+            midgen_dynpush(diags, expected_ctor_err(end - 1));
+            MIDAST_GET_ERR(self) = true;
+        } else {
+            class_ = &scope_res.ident->parent->node->class_;
+        }
     } else {
         midlex_TokenIter name = start;
         if (start->type == MIDLEX_TOKENTYPE_BITWISE_NOT) {
@@ -638,7 +662,11 @@ static midlex_TokenIter parse_tor_type(struct midast_FuncDecl *self,
 
     if (out_class)
         *out_class = class_;
-    self->ret = midsema_node_type(MIDAST_GET_NODE(class_));
+
+    if (class_)
+        self->ret = midsema_node_type(MIDAST_GET_NODE(class_));
+    else
+        self->ret = midast_create_unknown_type();
 
     return end;
 }
@@ -829,7 +857,8 @@ midpar_parse_tor(struct midast_FuncDecl *self, midlex_TokenIter start,
         parse_trailing_func_quals(rparen + 1, &self->quals, diags);
 
     struct midsema_Scope *c_scope =
-        midsema_deref_identptr(&class_->ident)->class_info.def_scope;
+        class_ ? midsema_deref_identptr(&class_->ident)->class_info.def_scope
+               : parent_scope;
     midsema_add_func_to_scope(c_scope, self, false, diags);
 
     return parse_func_decl_end(self, body_start, skip_def, allocs, diags);

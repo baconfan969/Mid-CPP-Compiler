@@ -111,7 +111,8 @@ unary_scope_res(midlex_TokenIter start, midlex_TokenIter *out_end,
             push_diag(diags, middiag_ident_undeclared_err(ident->ident, ident));
     }
 
-    return (struct midpar_ScopeResResult){.ident = ret, .failed = !ret};
+    return (struct midpar_ScopeResResult){
+        .ident = ret, .failed = !ret, .is_dtor = is_dtor};
 }
 
 static const struct midsema_Scope *
@@ -195,7 +196,7 @@ bin_scope_res(midlex_TokenIter start, midlex_TokenIter *out_end,
     if (out_end)
         *out_end = ident + 1;
 
-    struct midsema_Ident *ret = find_ctor(ident, scope);
+    struct midsema_Ident *ret = is_dtor ? nullptr : find_ctor(ident, scope);
     if (!ret && is_dtor) {
         ret = find_dtor(ident, scope, diags);
     } else if (!ret) {
@@ -204,7 +205,8 @@ bin_scope_res(midlex_TokenIter start, midlex_TokenIter *out_end,
             push_diag(diags, middiag_ident_undeclared_err(ident->ident, ident));
     }
 
-    return (struct midpar_ScopeResResult){.ident = ret, .failed = !ret};
+    return (struct midpar_ScopeResResult){
+        .ident = ret, .failed = !ret, .is_dtor = is_dtor};
 }
 
 struct midpar_ScopeResResult

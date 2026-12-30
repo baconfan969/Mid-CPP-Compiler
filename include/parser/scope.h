@@ -20,6 +20,8 @@ struct midpar_ScopeResResult {
 
     bool is_operator; // did the scope res end in the operator keyword?
                       // example:         A::B::operator int()
+    bool is_dtor;     // true if the scope resolution refers to a dtor
+                      // example:         A::B::~B()
     bool failed;
 };
 
