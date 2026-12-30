@@ -36,8 +36,6 @@ enum midpar_ASTNodeType {
 
 const char *midpar_ast_node_type_to_str(enum midpar_ASTNodeType type);
 
-// TODO: move var decls and func decls into a common decl node
-
 struct midpar_ASTNode {
     // NOTE: THIS UNION MUST GO FIRST TO ALLOW CASTING BETWEEN POINTER TYPES
     union {
